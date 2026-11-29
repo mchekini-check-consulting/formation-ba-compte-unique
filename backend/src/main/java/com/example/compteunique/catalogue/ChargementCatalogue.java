@@ -194,6 +194,16 @@ public class ChargementCatalogue {
 	}
 
 	/**
+	 * CU-377, environnements de test uniquement (seule la page /test/execution l'appelle) : publie « catalogue mis à
+	 * jour » pour la date métier du jour, sans charger de fichier, pour lancer la chaîne de nuit.
+	 */
+	@Transactional
+	public void publierMisAJour() {
+		kafka.enregistrer(Topic.CATALOGUE, "CatalogueMisAJour", dateMetier.aujourdhui().toString(),
+				Map.of("ajoutes", 0, "modifies", 0, "retires", 0, "rejetees", 0));
+	}
+
+	/**
 	 * CU-383 / CU-412, environnements de test uniquement (seule la page de test l'appelle, absente en preprod et
 	 * prod) : efface les supports et leurs valeurs liquidatives pour recharger un fichier de référence. Le journal du
 	 * batch, les fichiers déposés et les événements sont gardés pour la traçabilité.

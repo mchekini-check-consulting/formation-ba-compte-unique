@@ -1,7 +1,6 @@
 package com.example.compteunique.gestion;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -20,9 +19,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.compteunique.arrondi.Arrondi;
 import com.example.compteunique.catalogue.Adequation;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
+import com.example.compteunique.catalogue.FondsEuros;
 import com.example.compteunique.catalogue.SupportsEligibles;
 import com.example.compteunique.catalogue.SupportsEligibles.SupportEligible;
 import com.example.compteunique.compte.CompteService;
@@ -170,6 +171,12 @@ public class ModeDeGestion {
 	@Transactional(readOnly = true)
 	public Optional<String> numeroContrat(UUID customerId, Produit produit) {
 		return contrats.findByCustomerIdAndProduit(customerId, produit).map(ContratGestion::getNumeroContrat);
+	}
+
+	/** CU-377 : produit d'un contrat (fonds en euros du PER ou de l'assurance vie), vide pour un contrat inconnu. */
+	@Transactional(readOnly = true)
+	public Optional<Produit> produit(String numeroContrat) {
+		return contrats.findByNumeroContrat(numeroContrat).map(ContratGestion::getProduit);
 	}
 
 	@Transactional
@@ -345,7 +352,8 @@ public class ModeDeGestion {
 				: Allocation.calculer(eligibles, c.partMinNonCotePct(), c.partMinFaibleRisquePct());
 		Map<String, BigDecimal> actuel = new HashMap<>();
 		for (String isin : positions.encoursParSupport(numero).keySet()) {
-			if (!assuranceVie || !nonCote(isin)) {
+			// CU-377 : le fonds en euros n'est pas arbitré par la gestion pilotée (aucune story ne le demande).
+			if (!FondsEuros.est(isin) && (!assuranceVie || !nonCote(isin))) {
 				actuel.put(isin, ordres.montantDisponible(numero, isin));
 			}
 		}
@@ -492,7 +500,7 @@ public class ModeDeGestion {
 
 	private BigDecimal encours(String numeroContrat) {
 		return positions.encoursParSupport(numeroContrat).values().stream().reduce(BigDecimal.ZERO, BigDecimal::add)
-				.setScale(2, RoundingMode.HALF_EVEN);
+				.setScale(2, Arrondi.MODE);
 	}
 
 	/** PER : années avant la retraite selon la date métier (jamais négatif) ; vide sans année de départ. */

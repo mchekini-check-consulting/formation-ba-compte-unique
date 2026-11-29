@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.compteunique.catalogue.FondsEuros;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.evenements.EvenementADistribuer;
 import com.example.compteunique.evenements.Evenements;
@@ -65,7 +66,8 @@ public class OrdresTestController {
 
 	public record OrdreVue(UUID id, String numeroContrat, String type, String supportDepart, String supportArrivee,
 			BigDecimal montant, BigDecimal nombreParts, String demandeLe, LocalDate dateExecutionPrevue,
-			String statut, String annuleLe, BigDecimal montantDisponible, EvenementVue evenement) {
+			String statut, String annuleLe, BigDecimal montantReel, BigDecimal partsReelles, String motifRejet,
+			BigDecimal montantDisponible, EvenementVue evenement) {
 	}
 
 	public record PositionDemandee(String numeroContrat, String codeIsin, BigDecimal montant, BigDecimal nombreParts) {
@@ -110,6 +112,9 @@ public class OrdresTestController {
 		BigDecimal valeur = enEuros ? position.montant() : position.nombreParts();
 		if (enEuros == (position.nombreParts() != null) || valeur.signum() <= 0) {
 			throw new DemandeInvalide("Indiquez un montant en euros ou un nombre de parts, positif.");
+		}
+		if (!enEuros && FondsEuros.est(isin)) {
+			throw new DemandeInvalide("Le fonds en euros n'a pas de parts : indiquez un montant en euros.");
 		}
 		positions.enregistrerPositionTest(contrat, isin, position.montant(), position.nombreParts());
 		return disponible(contrat, isin);
@@ -163,7 +168,8 @@ public class OrdresTestController {
 		return new OrdreVue(ordre.getId(), ordre.getNumeroContrat(), ordre.getType().name(), ordre.getSupportDepart(),
 				ordre.getSupportArrivee(), ordre.getMontant(), ordre.getNombreParts(), paris(ordre.getDemandeLe()),
 				ordre.getDateExecutionPrevue(), ordre.getStatut().name(),
-				ordre.getAnnuleLe() == null ? null : paris(ordre.getAnnuleLe()),
+				ordre.getAnnuleLe() == null ? null : paris(ordre.getAnnuleLe()), ordre.getMontantReel(),
+				ordre.getPartsReelles(), ordre.getMotifRejet(),
 				service.montantDisponible(ordre.getNumeroContrat(), support), evenement);
 	}
 

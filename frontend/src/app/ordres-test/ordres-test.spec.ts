@@ -159,6 +159,23 @@ describe('OrdresTest (CU-376)', () => {
     expect(page.querySelector('[role="alert"]')!.textContent).toContain('L’ordre n’a pas pu être enregistré');
   });
 
+  it('CU-377 : montant réel et motif de rejet affichés ; le fonds en euros est proposé (D2)', async () => {
+    const { page } = await pagePrete(
+      [
+        { ...ORDRE, statut: 'EXECUTE', montantReel: 1980, partsReelles: 80 },
+        { ...ORDRE, id: 'o2', statut: 'EXECUTE', montantReel: 500, partsReelles: null },
+        { ...ORDRE, id: 'o3', statut: 'REJETE', motifRejet: 'Support suspendu' },
+      ],
+      [],
+    );
+    const reels = page.querySelectorAll('[data-test="reel"]');
+    expect(reels).toHaveLength(2);
+    expect(reels[0].textContent).toContain('80 parts');
+    expect(reels[1].textContent).toContain('500,00');
+    expect(page.textContent).toContain('Rejeté : Support suspendu');
+    expect(page.querySelector('[data-test="supports-proposes"] option')!.getAttribute('value')).toBe('FONDS_EUROS');
+  });
+
   it('refuse un montant illisible sans appeler le backend', async () => {
     const { fixture, http, page } = await pagePrete([], []);
     saisir(page, 'contrat', 'AV-TEST-0001');

@@ -1,9 +1,9 @@
 package com.example.compteunique.ordres;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.TreeMap;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +11,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.compteunique.arrondi.Arrondi;
+import com.example.compteunique.arrondi.DecimalesParts;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.SupportUc;
 import com.example.compteunique.datemetier.DateMetier;
@@ -28,14 +30,16 @@ public class PositionsContrat {
 	private final PositionTestRepository positionsTest;
 	private final CatalogueService catalogue;
 	private final DateMetier dateMetier;
+	private final DecimalesParts decimales;
 	private final boolean positionsDeTestActives;
 
 	@Autowired
 	public PositionsContrat(PositionTestRepository positionsTest, CatalogueService catalogue, DateMetier dateMetier,
-			@Value("${app.test.ordres-simules:false}") boolean positionsDeTestActives) {
+			DecimalesParts decimales, @Value("${app.test.ordres-simules:false}") boolean positionsDeTestActives) {
 		this.positionsTest = positionsTest;
 		this.catalogue = catalogue;
 		this.dateMetier = dateMetier;
+		this.decimales = decimales;
 		this.positionsDeTestActives = positionsDeTestActives;
 	}
 
@@ -50,7 +54,7 @@ public class PositionsContrat {
 			total = total.add(position.getMontant() != null ? position.getMontant()
 					: valoriser(position.getNombreParts(), codeIsin));
 		}
-		return total.setScale(2, RoundingMode.HALF_EVEN);
+		return total.setScale(2, Arrondi.MODE);
 	}
 
 	/**
@@ -67,8 +71,29 @@ public class PositionsContrat {
 			parSupport.merge(position.getCodeIsin(), position.getMontant() != null ? position.getMontant()
 					: valoriser(position.getNombreParts(), position.getCodeIsin()), BigDecimal::add);
 		}
-		parSupport.replaceAll((isin, montant) -> montant.setScale(2, RoundingMode.HALF_EVEN));
+		parSupport.replaceAll((isin, montant) -> montant.setScale(2, Arrondi.MODE));
 		return parSupport;
+	}
+
+	/**
+	 * CU-377 : parts du contrat détenues sur un support (une vente ne peut pas en vendre plus). Une position de test en
+	 * euros est convertie à la dernière VL. Vide si le support n'a pas de VL connue.
+	 */
+	@Transactional(readOnly = true)
+	public BigDecimal parts(String numeroContrat, String codeIsin) {
+		BigDecimal total = BigDecimal.ZERO;
+		if (!positionsDeTestActives) {
+			return total;
+		}
+		Optional<BigDecimal> vl = catalogue.support(codeIsin).map(SupportUc::valeurLiquidative);
+		for (PositionTest position : positionsTest.findByNumeroContratAndCodeIsin(numeroContrat, codeIsin)) {
+			if (position.getNombreParts() != null) {
+				total = total.add(position.getNombreParts());
+			} else if (vl.isPresent()) {
+				total = total.add(decimales.parts(position.getMontant(), vl.get()));
+			}
+		}
+		return total;
 	}
 
 	private BigDecimal valoriser(BigDecimal parts, String codeIsin) {

@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { CAS_DE_TEST } from '../identification/etape-identite';
@@ -37,7 +39,7 @@ describe('scenarioChoisi (D4)', () => {
 describe('ScenariosTest (/test/scenarios)', () => {
   beforeEach(() => {
     localStorage.clear();
-    TestBed.configureTestingModule({ imports: [ScenariosTest], providers: [provideRouter([])] });
+    TestBed.configureTestingModule({ imports: [ScenariosTest], providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()] });
   });
 
   async function afficher() {

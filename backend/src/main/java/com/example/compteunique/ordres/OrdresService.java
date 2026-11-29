@@ -1,7 +1,6 @@
 package com.example.compteunique.ordres;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.DayOfWeek;
@@ -22,8 +21,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.compteunique.arrondi.Arrondi;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.SupportUc;
+import com.example.compteunique.catalogue.FondsEuros;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.evenements.ConfigurationKafka.Topic;
 import com.example.compteunique.evenements.Evenements;
@@ -167,7 +168,7 @@ public class OrdresService {
 	/** Parts × dernière valeur liquidative du catalogue, en euros ; vide si la VL n'est pas connue. */
 	private Optional<BigDecimal> valoriser(BigDecimal parts, String codeIsin) {
 		return catalogue.support(codeIsin).map(SupportUc::valeurLiquidative)
-				.map(vl -> parts.multiply(vl).setScale(2, RoundingMode.HALF_EVEN));
+				.map(vl -> parts.multiply(vl).setScale(2, Arrondi.MODE));
 	}
 
 	/** Les 50 derniers ordres (page de test). */
@@ -246,6 +247,7 @@ public class OrdresService {
 			throw new DemandeInvalide("Le type d'ordre est obligatoire : versement, rachat ou arbitrage.");
 		}
 		validerQuantite(demande);
+		refuserPartsDuFondsEnEuros(demande);
 		boolean depart = demande.type() != TypeOrdre.VERSEMENT;
 		boolean arrivee = demande.type() != TypeOrdre.RACHAT;
 		if (depart != (demande.supportDepart() != null) || arrivee != (demande.supportArrivee() != null)) {
@@ -256,9 +258,16 @@ public class OrdresService {
 			throw new DemandeInvalide("Un arbitrage doit changer de support.");
 		}
 		for (String support : new String[] { demande.supportDepart(), demande.supportArrivee() }) {
-			if (support != null && catalogue.support(support).isEmpty()) {
+			if (support != null && !FondsEuros.est(support) && catalogue.support(support).isEmpty()) {
 				throw new DemandeInvalide("Support inconnu : " + support + ".");
 			}
+		}
+	}
+
+	// Décision PO du 29/11/2026 (D2) : le fonds en euros n'a pas de parts.
+	private static void refuserPartsDuFondsEnEuros(DemandeOrdre demande) {
+		if (demande.nombreParts() != null && FondsEuros.est(demande.supportDepart())) {
+			throw new DemandeInvalide("Le fonds en euros n'a pas de parts : indiquez un montant en euros.");
 		}
 	}
 

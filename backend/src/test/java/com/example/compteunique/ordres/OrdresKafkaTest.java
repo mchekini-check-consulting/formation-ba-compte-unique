@@ -53,7 +53,7 @@ class OrdresKafkaTest {
 	private final List<EvenementADistribuer> boite = boiteDEnvoi.contenu();
 	private final RelaisEvenements relais = boiteDEnvoi.relais();
 	private final OrdresService service = new OrdresService(ordres,
-			new PositionsContrat(mock(PositionTestRepository.class), catalogue, dateMetier, true), boiteDEnvoi.evenements(),
+			new PositionsContrat(mock(PositionTestRepository.class), catalogue, dateMetier, new com.example.compteunique.arrondi.DecimalesParts(6), true), boiteDEnvoi.evenements(),
 			dateMetier, catalogue, LocalTime.NOON);
 
 	@BeforeEach

@@ -66,7 +66,7 @@ class OrdresServiceTest {
 	private final List<Ordre> baseOrdres = new ArrayList<>();
 	private final List<PositionTest> basePositions = new ArrayList<>();
 
-	private final PositionsContrat positions = new PositionsContrat(positionsTest, catalogue, dateMetier, true);
+	private final PositionsContrat positions = new PositionsContrat(positionsTest, catalogue, dateMetier, new com.example.compteunique.arrondi.DecimalesParts(6), true);
 	private final OrdresService service = new OrdresService(ordres, positions, evenements, dateMetier, catalogue,
 			LocalTime.NOON);
 
@@ -284,7 +284,7 @@ class OrdresServiceTest {
 			+ "ne sont jamais lues")
 	void critere10PositionsDeTestRefuseesEnProduction() {
 		basePositions.add(new PositionTest(CONTRAT, UC, new BigDecimal("3000"), null, MARDI_10H.toOffsetDateTime()));
-		PositionsContrat production = new PositionsContrat(positionsTest, catalogue, dateMetier, false);
+		PositionsContrat production = new PositionsContrat(positionsTest, catalogue, dateMetier, new com.example.compteunique.arrondi.DecimalesParts(6), false);
 
 		assertThatThrownBy(() -> production.enregistrerPositionTest(CONTRAT, UC, BigDecimal.ONE, null))
 				.isInstanceOf(PositionsContrat.PositionsDeTestRefusees.class);

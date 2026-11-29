@@ -40,6 +40,7 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
           <p class="vide">
             L’heure limite (12 h) suit la date métier. <a routerLink="/test/date-metier">Changer la date métier</a> ·
             <a routerLink="/test/evenements">Boîte d’envoi Kafka</a> ·
+            <a routerLink="/test/execution">Exécution</a> ·
             <a routerLink="/test/catalogue">Catalogue</a> ·
             <a routerLink="/test/contrats">Créer un contrat de test</a>
           </p>
@@ -51,10 +52,14 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
             <p class="erreur" role="alert">{{ erreur() }}</p>
           }
 
+          <datalist id="supports-proposes" data-test="supports-proposes">
+            <option value="FONDS_EUROS">Fonds en euros (ni code ISIN, ni parts)</option>
+          </datalist>
+
           <h2>1. Enregistrer une position de test</h2>
           <form data-test="position" class="grille" (submit)="enregistrerPosition($event)">
             <label>Contrat <input id="position-contrat" name="positionContrat" maxlength="30" [value]="contratPosition()" (change)="contratPosition.set(valeur($event))" /></label>
-            <label>Code ISIN <input id="position-isin" name="positionIsin" maxlength="12" [value]="isinPosition()" (change)="isinPosition.set(valeur($event))" /></label>
+            <label>Code ISIN <input id="position-isin" name="positionIsin" maxlength="12" list="supports-proposes" [value]="isinPosition()" (change)="isinPosition.set(valeur($event))" /></label>
             <label>Unité
               <select id="position-unite" name="positionUnite" (change)="unitePosition.set(valeur($event) === 'parts' ? 'parts' : 'euros')">
                 <option value="euros" [selected]="unitePosition() === 'euros'">Montant en euros</option>
@@ -76,10 +81,10 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
               </select>
             </label>
             @if (type() !== 'VERSEMENT') {
-              <label>Support vendu (ISIN) <input id="depart" name="depart" maxlength="12" [value]="depart()" (change)="depart.set(valeur($event))" /></label>
+              <label>Support vendu (ISIN) <input id="depart" name="depart" maxlength="12" list="supports-proposes" [value]="depart()" (change)="depart.set(valeur($event))" /></label>
             }
             @if (type() !== 'RACHAT') {
-              <label>Support acheté (ISIN) <input id="arrivee" name="arrivee" maxlength="12" [value]="arrivee()" (change)="arrivee.set(valeur($event))" /></label>
+              <label>Support acheté (ISIN) <input id="arrivee" name="arrivee" maxlength="12" list="supports-proposes" [value]="arrivee()" (change)="arrivee.set(valeur($event))" /></label>
             }
             @if (type() !== 'VERSEMENT') {
               <label>Unité
@@ -124,8 +129,13 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
                       <td>{{ o.numeroContrat }}</td>
                       <td>{{ libelleType(o.type) }}</td>
                       <td>{{ o.supportDepart ?? '—' }} → {{ o.supportArrivee ?? '—' }}</td>
-                      <td>{{ quantite(o) }}</td>
-                      <td>{{ libelleStatut(o.statut) }}</td>
+                      <td>
+                        {{ quantite(o) }}
+                        @if (reel(o); as texte) {
+                          <br /><span data-test="reel">Réel : {{ texte }}</span>
+                        }
+                      </td>
+                      <td>{{ libelleStatut(o.statut) }}{{ o.motifRejet ? ' : ' + o.motifRejet : '' }}</td>
                       <td>{{ jour(o.dateExecutionPrevue) }}</td>
                       <td>{{ o.annuleLe ? afficher(o.annuleLe) : '—' }}</td>
                       <td>{{ euros(o.montantDisponible) }}</td>
@@ -299,6 +309,16 @@ export class OrdresTest {
     return ordre.nombreParts !== null
       ? `${ordre.nombreParts.toLocaleString('fr-FR', { maximumFractionDigits: 6 })} parts`
       : this.euros(ordre.montant ?? 0);
+  }
+
+  /** CU-377 : montant réel (et parts) qui remplace l'estimation ; vide tant que l'ordre n'est pas exécuté. */
+  protected reel(ordre: OrdreTest): string {
+    if (ordre.montantReel === null || ordre.montantReel === undefined) {
+      return '';
+    }
+    const parts = ordre.partsReelles ?? null;
+    const suite = parts === null ? '' : `, ${parts.toLocaleString('fr-FR', { maximumFractionDigits: 6 })} parts`;
+    return this.euros(ordre.montantReel) + suite;
   }
 
   protected annuler(ordre: OrdreTest): void {

@@ -41,6 +41,10 @@ export interface OrdreTest {
   statut: 'DEMANDE' | 'EN_COURS' | 'EXECUTE' | 'REJETE' | 'ANNULE';
   /** Date et heure métier de l'annulation (Paris) ; vide si l'ordre n'est pas annulé. */
   annuleLe: string | null;
+  /** CU-377 : montant et parts réellement exécutés, qui remplacent l'estimation ; motif d'un rejet. */
+  montantReel?: number | null;
+  partsReelles?: number | null;
+  motifRejet?: string | null;
   montantDisponible: number;
   evenement: EvenementOrdre | null;
 }

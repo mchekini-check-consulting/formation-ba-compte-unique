@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.example.compteunique.arrondi.Arrondi;
 import com.example.compteunique.catalogue.SupportsEligibles.SupportEligible;
 
 /**
@@ -135,7 +136,7 @@ public final class Allocation {
 		for (int i = 0; i < nombre - 1; i++) {
 			parts.add(part);
 		}
-		parts.add(total.subtract(part.multiply(BigDecimal.valueOf(nombre - 1L))).setScale(2, RoundingMode.HALF_EVEN));
+		parts.add(total.subtract(part.multiply(BigDecimal.valueOf(nombre - 1L))).setScale(2, Arrondi.MODE));
 		return parts;
 	}
 

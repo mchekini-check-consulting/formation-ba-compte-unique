@@ -1,5 +1,6 @@
 import { Component, computed } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ScenarioSocieteDeGestion } from '../execution-test/scenario-societe';
 import { CAS_FISCAUX, CAS_SANCTIONS } from '../identification/bouchons-identite';
 import { CAS_DE_TEST } from '../identification/etape-identite';
 import { SCENARIOS_PIECE } from '../identification/etape-piece';
@@ -42,7 +43,7 @@ export const GROUPES: { parcours: string; ancre: string; groupes: Groupe[] }[] =
 // s'appliquent au prochain envoi de l'étape concernée. Sans choix : le cas nominal (premier de chaque liste).
 @Component({
   selector: 'app-scenarios-test',
-  imports: [RouterLink],
+  imports: [RouterLink, ScenarioSocieteDeGestion],
   template: `
     <main class="scenarios-test">
       <a routerLink="/">← Retour au site</a>
@@ -76,6 +77,12 @@ export const GROUPES: { parcours: string; ancre: string; groupes: Groupe[] }[] =
           </fieldset>
         }
       }
+      <h2 id="placements">PER et assurance vie</h2>
+      <p>
+        Enregistré sur le serveur : s’applique à la prochaine <a routerLink="/test/execution">exécution des ordres</a>, pour
+        tous les navigateurs.
+      </p>
+      <app-scenario-societe />
     </main>
   `,
   styles: `
