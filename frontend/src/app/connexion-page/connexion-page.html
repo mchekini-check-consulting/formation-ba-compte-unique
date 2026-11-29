@@ -57,7 +57,7 @@
     </div>
 
     <!-- Lot 7 : le refus, mot pour mot, juste sous les champs qu'il concerne, relié à eux. -->
-    <app-erreur-champ pour="connexion" [message]="erreur()" />
+    <app-erreur-champ pour="connexion" titre="Connexion impossible" [message]="erreur()" />
     @if (erreur() && invitation()) {
       <p class="hint" data-test="invitation">{{ invitation() }}</p>
     }
