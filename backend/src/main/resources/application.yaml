@@ -142,16 +142,41 @@ app:
       frais-gestion: ${FONDS_EUROS_AV_FRAIS_GESTION:}
       # D7 du PO : taux servi du fonds en euros, non fixé par une story (vide, non affiché).
       taux-servi: ${FONDS_EUROS_AV_TAUX_SERVI:}
-    # D1 du PO : fonds en euros du PER, frais de gestion 0,65 % (PER-09) ; taux visé et servi non fixés (D7).
+    # D1 et décision PO du 28/11/2026 : fonds en euros du PER, taux brut visé et date (mis à jour chaque 1er janvier,
+    # par ce paramètre), frais de gestion de PER-09 ; taux servi non fixé (D7).
     fonds-euros-per:
-      taux-brut-vise: ${FONDS_EUROS_PER_TAUX_BRUT_VISE:}
-      date-mise-a-jour: ${FONDS_EUROS_PER_DATE_MISE_A_JOUR:}
+      taux-brut-vise: ${FONDS_EUROS_PER_TAUX_BRUT_VISE:2.90}
+      date-mise-a-jour: ${FONDS_EUROS_PER_DATE_MISE_A_JOUR:2026-01-01}
       frais-gestion: ${FONDS_EUROS_PER_FRAIS_GESTION:0.65}
       taux-servi: ${FONDS_EUROS_PER_TAUX_SERVI:}
     # Lot 6, D7 du PO : regroupement des catégories du catalogue en familles (Monétaire, Obligations, Diversifiés,
     # Actions, Immobilier, Non coté, Produits structurés), non validé : vide. Format « Catégorie:Famille;... ».
     # Vide : l'écran filtre sur la catégorie d'origine. Le fichier du catalogue n'est jamais modifié.
     familles: ${CATALOGUE_FAMILLES:}
+    # Lot 7 : frais d'entrée, en % (carte publique de l'assurance vie : « Frais d'entrée 0 % »). Vide : non affiché.
+    frais-entree:
+      per: ${CATALOGUE_FRAIS_ENTREE_PER:}
+      av: ${CATALOGUE_FRAIS_ENTREE_AV:0}
+  # Lot 7 (PO, 28/11/2026) : mentions réglementaires, textes proposés par le PO, à valider par la conformité.
+  # Modifiables sans toucher au code (variables MENTION_* de helm.yaml) ; vide : la mention n'est pas affichée.
+  mentions:
+    taux-non-garanti: "${MENTION_TAUX_NON_GARANTI:Taux non garanti.}"
+    perte-capital-uc: "${MENTION_PERTE_CAPITAL_UC:Les unités de compte présentent un risque de perte en capital. L'assureur ne s'engage que sur le nombre d'unités de compte, et non sur leur valeur, qui peut évoluer à la hausse comme à la baisse.}"
+    performances-passees: "${MENTION_PERFORMANCES_PASSEES:Les performances passées ne préjugent pas des performances futures.}"
+    capital-garanti-fonds-euros: "${MENTION_CAPITAL_GARANTI_FONDS_EUROS:Le capital net investi sur le fonds en euros est garanti par l'assureur.}"
+    non-cote: "${MENTION_NON_COTE:Ce support non coté peut être difficile à revendre : le délai de sortie peut être long et sa valeur peut baisser. Le capital investi n'est pas garanti.}"
+  # Lot 7 (PO, 29/11/2026) : info-bulles d'une phrase, textes proposés pour relecture du PO puis validation de la
+  # conformité ; modifiables sans toucher au code (variables INFOBULLE_* de helm.yaml) ; vide : pas d'info-bulle.
+  # {cle} est remplacé par la mention de même clé (une seule source, ex. {capital-garanti-fonds-euros}).
+  infobulles:
+    unite-de-compte: "${INFOBULLE_UNITE_DE_COMPTE:Une unité de compte est un support d'investissement (actions, obligations, immobilier…) dont la valeur peut monter comme baisser.}"
+    valeur-liquidative: "${INFOBULLE_VALEUR_LIQUIDATIVE:La valeur liquidative est le prix d'une part d'un support, calculé à une date donnée.}"
+    niveau-risque: "${INFOBULLE_NIVEAU_RISQUE:Le niveau de risque va de 1 (le plus faible) à 7 (le plus élevé) : plus il est haut, plus la valeur du support peut varier.}"
+    non-cote: "${INFOBULLE_NON_COTE:Un support non coté investit dans des actifs qui ne s'échangent pas en Bourse, comme l'immobilier ou des entreprises non cotées.}"
+    fonds-euros: "${INFOBULLE_FONDS_EUROS:Support sécurisé : {capital-garanti-fonds-euros} Le taux servi chaque année n'est pas garanti à l'avance.}"
+    gestion-pilotee: "${INFOBULLE_GESTION_PILOTEE:En gestion pilotée, la banque répartit votre épargne entre les supports selon votre profil de gestion.}"
+    gestion-libre: "${INFOBULLE_GESTION_LIBRE:En gestion libre, vous choisissez vous-même les supports sur lesquels votre épargne est investie.}"
+    plafond-retraite: "${INFOBULLE_PLAFOND_RETRAITE:Le plafond épargne retraite est le montant de versements sur un PER que vous pouvez déduire de vos revenus, indiqué sur votre avis d'imposition.}"
   virements:
     # CU-147 critère 5 : plafond d'un virement en centimes, à valider avec la conformité. 0 = pas de plafond.
     plafond-centimes: ${VIREMENTS_PLAFOND_CENTIMES:0}

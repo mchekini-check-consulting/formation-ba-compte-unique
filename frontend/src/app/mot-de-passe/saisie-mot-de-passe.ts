@@ -1,3 +1,4 @@
+import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { Component, computed, input, output, signal } from '@angular/core';
 
 export const MESSAGE_TROP_COURT = 'Votre mot de passe doit contenir au moins 12 caractères';
@@ -35,16 +36,15 @@ export function erreurDeSaisie({ motDePasse, confirmation }: SaisieMotDePasse): 
 // autorisé pour les gestionnaires de mots de passe). Le serveur refait les mêmes contrôles.
 @Component({
   selector: 'app-saisie-mot-de-passe',
+  imports: [ErreurChamp],
   template: `
     <form (submit)="soumettre($event, motDePasse, confirmation)">
-      @if (erreur()) {
-        <div role="alert" class="msg err"><p>{{ erreur() }}</p></div>
-      }
       <div class="field">
         <label for="motDePasse">Nouveau mot de passe</label>
         <div class="input">
           <input #motDePasse id="motDePasse" name="motDePasse" [type]="visible().motDePasse ? 'text' : 'password'"
-            autocomplete="new-password" placeholder="Votre nouveau mot de passe" aria-describedby="regles" required />
+            autocomplete="new-password" placeholder="Votre nouveau mot de passe" required
+            [attr.aria-describedby]="erreur() ? 'mot-de-passe-erreur regles' : 'regles'" [attr.aria-invalid]="!!erreur()" />
           <button class="eye" type="button" aria-controls="motDePasse" [attr.aria-pressed]="visible().motDePasse"
             (click)="basculer('motDePasse')">{{ visible().motDePasse ? 'Masquer' : 'Afficher' }}</button>
         </div>
@@ -53,11 +53,14 @@ export function erreurDeSaisie({ motDePasse, confirmation }: SaisieMotDePasse): 
         <label for="confirmation">Confirmer le mot de passe</label>
         <div class="input">
           <input #confirmation id="confirmation" name="confirmation" [type]="visible().confirmation ? 'text' : 'password'"
-            autocomplete="new-password" placeholder="Le même mot de passe" required />
+            autocomplete="new-password" placeholder="Le même mot de passe" required
+            [attr.aria-describedby]="erreur() ? 'mot-de-passe-erreur' : null" [attr.aria-invalid]="!!erreur()" />
           <button class="eye" type="button" aria-controls="confirmation" [attr.aria-pressed]="visible().confirmation"
             (click)="basculer('confirmation')">{{ visible().confirmation ? 'Masquer' : 'Afficher' }}</button>
         </div>
       </div>
+      <!-- Lot 7 : le refus, mot pour mot, sous les deux champs qu'il concerne, relié à eux. -->
+      <app-erreur-champ pour="mot-de-passe" [message]="erreur()" />
       <ul class="regles" id="regles">
         <li>Au moins 12 caractères, dont une majuscule, une minuscule, un chiffre et un caractère spécial</li>
         <li>Pas un mot de passe courant</li>

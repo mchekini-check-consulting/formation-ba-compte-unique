@@ -1,3 +1,4 @@
+import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, inject, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -6,7 +7,8 @@ import { formaterSolde } from '../comptes/comptes';
 import { montantEnCentimes } from './virements-test';
 import { Recapitulatif, VirementsService } from './virements';
 
-type Message = { texte: string; erreur: boolean };
+/** Lot 7 : champ = id du champ concerné ; le message d'erreur s'affiche alors juste sous lui (composant commun). */
+type Message = { texte: string; erreur: boolean; champ?: string };
 type Liste = { lue: false } | { lue: true; erreur: boolean; beneficiaires: Beneficiaire[] };
 
 const INDISPONIBLE = 'Le virement est momentanément indisponible. Veuillez réessayer plus tard.';
@@ -18,12 +20,14 @@ const LIBELLE_MAX = 140;
 // 3. Récapitulatif et code reçu par SMS : le virement n'est exécuté qu'avec le bon code (critères 9 à 12).
 @Component({
   selector: 'app-formulaire-virement',
-  imports: [RouterLink],
+  imports: [RouterLink, ErreurChamp],
   template: `
     <section class="virement" aria-label="Virement vers un bénéficiaire">
       <h3>Virement vers un bénéficiaire</h3>
       @if (message(); as m) {
-        <p class="message" [class.ko]="m.erreur" [attr.role]="m.erreur ? 'alert' : 'status'">{{ m.texte }}</p>
+        @if (!m.champ) {
+          <p class="message" [class.ko]="m.erreur" [attr.role]="m.erreur ? 'alert' : 'status'">{{ m.texte }}</p>
+        }
       }
       @if (liste(); as l) {
         @if (!l.lue) {
@@ -44,7 +48,9 @@ const LIBELLE_MAX = 140;
             </dl>
             <p>{{ r.message }}</p>
             <label for="vir-code">Code reçu par SMS</label>
-            <input #code id="vir-code" name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" />
+            <input #code id="vir-code" name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"
+              [attr.aria-invalid]="!!erreurDe('vir-code')" [attr.aria-describedby]="erreurDe('vir-code') ? 'vir-code-erreur' : null" />
+            <app-erreur-champ pour="vir-code" [message]="erreurDe('vir-code')" />
             <div class="actions">
               <button type="submit" [disabled]="envoi()">Valider le virement</button>
               <button type="button" class="secondaire" (click)="annuler()">Annuler</button>
@@ -62,9 +68,14 @@ const LIBELLE_MAX = 140;
               <p class="verifie">{{ b.nomVerifie }} · {{ b.ibanMasque }}</p>
             }
             <label for="vir-montant">Montant (€)</label>
-            <input #montant id="vir-montant" name="montant" inputmode="decimal" autocomplete="off" />
+            <input #montant id="vir-montant" name="montant" inputmode="decimal" autocomplete="off"
+              [attr.aria-invalid]="!!erreurDe('vir-montant')" [attr.aria-describedby]="erreurDe('vir-montant') ? 'vir-montant-erreur' : null" />
+            <app-erreur-champ pour="vir-montant" [message]="erreurDe('vir-montant')" />
             <label for="vir-libelle">Libellé</label>
-            <input #libelle id="vir-libelle" name="libelle" autocomplete="off" />
+            <input #libelle id="vir-libelle" name="libelle" autocomplete="off"
+              [attr.aria-invalid]="!!erreurDe('vir-libelle')" [attr.aria-describedby]="erreurDe('vir-libelle') ? 'vir-libelle-erreur' : null" />
+            <app-erreur-champ pour="vir-libelle" [message]="erreurDe('vir-libelle')" />
+            <app-erreur-champ pour="vir-saisie" [message]="erreurDe('vir-saisie')" />
             <button type="submit" [disabled]="envoi()">Continuer</button>
           </form>
         }
@@ -137,11 +148,11 @@ export class FormulaireVirement implements OnInit {
       return;
     }
     if (montantEnCentimes(montant) === null) {
-      this.message.set({ texte: 'Montant invalide', erreur: true });
+      this.message.set({ texte: 'Montant invalide', erreur: true, champ: 'vir-montant' });
       return;
     }
     if (libelle.trim().length > LIBELLE_MAX) {
-      this.message.set({ texte: 'Libellé trop long', erreur: true });
+      this.message.set({ texte: 'Libellé trop long', erreur: true, champ: 'vir-libelle' });
       return;
     }
     this.envoi.set(true);
@@ -151,7 +162,7 @@ export class FormulaireVirement implements OnInit {
         this.envoi.set(false);
         this.recap.set(recap);
       },
-      error: (erreur: HttpErrorResponse) => this.refus(erreur),
+      error: (erreur: HttpErrorResponse) => this.refus(erreur, 'vir-saisie'),
     });
   }
 
@@ -171,7 +182,7 @@ export class FormulaireVirement implements OnInit {
         this.execute.emit();
       },
       error: (erreur: HttpErrorResponse) => {
-        if (this.refus(erreur)?.termine) {
+        if (this.refus(erreur, 'vir-code')?.termine) {
           this.recap.set(null);
         }
       },
@@ -183,14 +194,21 @@ export class FormulaireVirement implements OnInit {
     this.message.set(null);
   }
 
-  private refus(erreur: HttpErrorResponse): { termine: boolean } | null {
+  /** Message d'erreur du champ, vide sinon. */
+  protected erreurDe(champ: string): string {
+    const m = this.message();
+    return m?.erreur && m.champ === champ ? m.texte : '';
+  }
+
+  // Refus du serveur, mot pour mot, sous le champ envoyé ; parcours terminé (formulaire refermé) : en haut.
+  private refus(erreur: HttpErrorResponse, champ: string): { termine: boolean } | null {
     this.envoi.set(false);
     // 401 : retour à la connexion par l'intercepteur sessionFermee (CU-169).
     if (erreur.status === 401) {
       return null;
     }
     const refus = refusDe(erreur, INDISPONIBLE);
-    this.message.set({ texte: refus.texte, erreur: true });
+    this.message.set({ texte: refus.texte, erreur: true, champ: refus.termine ? undefined : champ });
     return refus;
   }
 }

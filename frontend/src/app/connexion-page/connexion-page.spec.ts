@@ -45,9 +45,10 @@ describe('ConnexionPage', () => {
       .expectOne('/api/backend/connexion')
       .flush({ message: 'Identifiant ou mot de passe incorrect', invitation: null }, { status: 401, statusText: 'Unauthorized' });
     await fixture.whenStable();
-    const alerte = page.querySelectorAll('[role=alert] p');
+    const alerte = page.querySelectorAll('[data-erreur="connexion"], [data-test="invitation"]');
     expect(alerte.length).toBe(1);
-    expect(alerte[0].textContent).toBe('Identifiant ou mot de passe incorrect');
+    expect(alerte[0].querySelector('.titre')?.textContent).toBe('Connexion impossible');
+    expect(alerte[0].textContent).toBe('Connexion impossibleIdentifiant ou mot de passe incorrect');
     expect(page.querySelector<HTMLInputElement>('input[name=motDePasse]')!.value).toBe('');
   });
 
@@ -63,9 +64,13 @@ describe('ConnexionPage', () => {
         { status: 401, statusText: 'Unauthorized' },
       );
     await fixture.whenStable();
-    const alerte = page.querySelectorAll('[role=alert] p');
-    expect(alerte[0].textContent).toBe('Identifiant ou mot de passe incorrect');
+    const alerte = page.querySelectorAll('[data-erreur="connexion"], [data-test="invitation"]');
+    expect(alerte[0].querySelector('.titre')?.textContent).toBe('Connexion impossible');
+    expect(alerte[0].textContent).toBe('Connexion impossibleIdentifiant ou mot de passe incorrect');
     expect(alerte[1].textContent).toBe('Utilisez le lien reçu.');
+    // Lot 7 : le refus, mot pour mot, sous les champs, relié à l'identifiant et au mot de passe.
+    expect(page.querySelector('#identifiant')?.getAttribute('aria-describedby')).toContain('connexion-erreur');
+    expect(page.querySelector('#motDePasse')?.getAttribute('aria-describedby')).toBe('connexion-erreur');
   });
 
   it('signale une panne sans parler des identifiants', async () => {
@@ -89,9 +94,9 @@ describe('ConnexionPage', () => {
     soumettre(page);
     http.expectOne('/api/backend/connexion').flush({ message, invitation: null }, { status, statusText: 'Refus' });
     await fixture.whenStable();
-    const alerte = page.querySelectorAll('[role=alert] p');
+    const alerte = page.querySelectorAll('[data-erreur="connexion"], [data-test="invitation"]');
     expect(alerte.length).toBe(1);
-    expect(alerte[0].textContent).toBe(message);
+    expect(alerte[0].textContent).toBe(`Connexion impossible${message}`);
     expect(page.querySelector<HTMLInputElement>('input[name=motDePasse]')!.value).toBe('');
   });
 
@@ -210,7 +215,7 @@ describe('ConnexionPage', () => {
       .expectOne('/api/backend/connexion')
       .flush({ message, invitation: null, reessayerDansSecondes: secondes }, { status: 429, statusText: 'Too Many Requests' });
     await fixture.whenStable();
-    expect(page.querySelector('[role=alert] p')?.textContent).toBe(attendu);
+    expect(page.querySelector('[data-erreur="connexion"]')?.textContent).toBe(`Connexion impossible${attendu}`);
   });
 });
 

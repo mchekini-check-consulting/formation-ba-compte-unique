@@ -10,6 +10,8 @@ export interface Produit {
   description: string;
   taux?: string;
   tauxDetail?: string;
+  /** PO 28/11 : garantie du capital du fonds en euros, sur la ligne sous le taux (paramètre). */
+  tauxGarantie?: string;
   /** Libellé placé avant le taux (« Taux brut visé en 2026 : »), facultatif. */
   tauxAvant?: string;
   minimum?: string;
@@ -61,7 +63,8 @@ export const EPARGNE: Produit[] = [
     categorie: 'Placement',
     teinte: 'blue',
     description:
-      "Un contrat de placement et de transmission, avec fonds en euros et unités de compte. Frais d'entrée de 0 %.",
+      // Lot 7 : « Frais d'entrée de … » ajouté par l'espace depuis le paramètre CATALOGUE_FRAIS_ENTREE_AV (rien en dur).
+      'Un contrat de placement et de transmission, avec fonds en euros et unités de compte.',
     // CU-24 : taux brut visé du fonds en euros lu dans les paramètres publics du backend (espace.ts), jamais en dur.
     minimum: 'Versement minimum : 100 €',
     note: 'Frais de gestion détaillés avant signature',

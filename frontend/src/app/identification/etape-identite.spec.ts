@@ -104,8 +104,11 @@ describe('EtapeIdentite', () => {
 
   it('bloque la suite et signale les champs manquants, sans appeler les backends', async () => {
     await valider();
-    expect(page.querySelector('[role=alert]')?.textContent).toContain('Corrigez les champs signalés');
+    expect([...page.querySelectorAll('[role=alert]')].some((a) => a.textContent?.includes('Corrigez les champs signalés'))).toBe(true);
     expect(page.querySelector('#id-nomNaissance')?.getAttribute('aria-invalid')).toBe('true');
+    // Lot 7 : message mot pour mot sous le champ, relié à lui (composant commun).
+    expect(page.querySelector('#id-nomNaissance')?.getAttribute('aria-describedby')).toBe('id-nomNaissance-erreur');
+    expect(page.querySelector('#id-nomNaissance-erreur')?.textContent).toBe('Nom de naissance obligatoire');
     expect(page.textContent).toContain('Nom de naissance obligatoire');
     expect(validee).toBeUndefined();
     http.expectNone(IDENTITE);

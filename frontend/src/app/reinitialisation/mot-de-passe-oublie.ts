@@ -1,3 +1,4 @@
+import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AccesLayout } from '../acces/acces-layout';
@@ -9,7 +10,7 @@ const MESSAGE_INDISPONIBLE = 'Demande impossible pour le moment, réessayez plus
 // message est le même, qu'un compte existe ou non.
 @Component({
   selector: 'app-mot-de-passe-oublie',
-  imports: [AccesLayout, RouterLink],
+  imports: [AccesLayout, RouterLink, ErreurChamp],
   template: `
     <app-acces-layout
       titre="Mot de passe oublié ? Retrouvez l'accès à votre espace."
@@ -24,16 +25,14 @@ const MESSAGE_INDISPONIBLE = 'Demande impossible pour le moment, réessayez plus
         <a class="btn" routerLink="/connexion">Retour à la connexion</a>
       } @else {
         <p class="sub">Saisissez l'identifiant de votre espace client.</p>
-        @if (erreur()) {
-          <div role="alert" class="msg err"><p>{{ erreur() }}</p></div>
-        }
         <form (submit)="demander($event, identifiant)">
           <div class="field">
             <label for="identifiant">Identifiant de connexion</label>
             <div class="input">
               <input #identifiant id="identifiant" name="identifiant" autocomplete="username" placeholder="8 chiffres"
-                aria-describedby="identifiant-aide" required />
+                [attr.aria-describedby]="erreur() ? 'identifiant-erreur identifiant-aide' : 'identifiant-aide'" [attr.aria-invalid]="!!erreur()" required />
             </div>
+            <app-erreur-champ pour="identifiant" [message]="erreur()" />
             <span class="hint" id="identifiant-aide">8 chiffres, envoyés par e-mail à l'ouverture de votre compte.</span>
           </div>
           <button class="btn" type="submit" [disabled]="enCours()">Recevoir un lien par SMS</button>

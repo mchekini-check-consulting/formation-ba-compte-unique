@@ -4,6 +4,8 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { ContratGestion, EtatGestion } from './gestion';
 import { GestionPage } from './gestion-page';
+import { of } from 'rxjs';
+import { SupportsService } from '../supports/supports';
 
 const URL = '/api/backend/gestion';
 
@@ -45,6 +47,8 @@ async function ouvrirPage(reponse: EtatGestion | null, produit = 'AV') {
       provideRouter([]),
       provideHttpClient(),
       provideHttpClientTesting(),
+      // Lot 7 : info-bulles des modes de gestion (paramètres publics) ; leurs textes sont testés à part.
+      { provide: SupportsService, useValue: { parametresPublics: () => of({}) } },
       { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({ produit }) } } },
     ],
   });

@@ -1,10 +1,12 @@
+import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { SuiviSession } from '../session/suivi-session';
 import { AjoutEnAttente, Beneficiaire, BeneficiairesService, refusDe } from './beneficiaires';
 
-type Message = { texte: string; erreur: boolean };
+/** Lot 7 : champ = id du champ concerné ; le message d'erreur s'affiche alors juste sous lui (composant commun). */
+type Message = { texte: string; erreur: boolean; champ?: string };
 type Liste = { lue: false } | { lue: true; erreur: boolean; beneficiaires: Beneficiaire[] };
 
 const INDISPONIBLE = 'Le service est momentanément indisponible. Veuillez réessayer plus tard.';
@@ -14,7 +16,7 @@ const INDISPONIBLE = 'Le service est momentanément indisponible. Veuillez rées
 // code reçu par SMS), modification du libellé et suppression. Les refus du backend sont affichés tels quels.
 @Component({
   selector: 'app-mes-beneficiaires',
-  imports: [RouterLink],
+  imports: [RouterLink, ErreurChamp],
   template: `
     <div class="page">
       <section class="block">
@@ -28,7 +30,9 @@ const INDISPONIBLE = 'Le service est momentanément indisponible. Veuillez rées
 
           <div class="beneficiaires">
             @if (message(); as m) {
-              <p class="message" [class.ko]="m.erreur" [attr.role]="m.erreur ? 'alert' : 'status'">{{ m.texte }}</p>
+              @if (!m.champ) {
+                <p class="message" [class.ko]="m.erreur" [attr.role]="m.erreur ? 'alert' : 'status'">{{ m.texte }}</p>
+              }
             }
 
             @if (attente(); as a) {
@@ -36,7 +40,9 @@ const INDISPONIBLE = 'Le service est momentanément indisponible. Veuillez rées
                 <h3>Confirmez l’ajout de {{ a.nomVerifie }}</h3>
                 <p>{{ a.message }}</p>
                 <label for="code-sms">Code reçu par SMS</label>
-                <input #code id="code-sms" name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" />
+                <input #code id="code-sms" name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"
+                  [attr.aria-invalid]="!!erreurDe('code-sms')" [attr.aria-describedby]="erreurDe('code-sms') ? 'code-sms-erreur' : null" />
+                <app-erreur-champ pour="code-sms" [message]="erreurDe('code-sms')" />
                 <div class="actions">
                   <button type="submit" [disabled]="envoi()">Confirmer</button>
                   <button type="button" class="secondaire" (click)="annulerAjout()">Annuler</button>
@@ -48,9 +54,12 @@ const INDISPONIBLE = 'Le service est momentanément indisponible. Veuillez rées
                 <label for="benef-iban">IBAN</label>
                 <input #iban id="benef-iban" name="iban" maxlength="42" autocomplete="off" />
                 <label for="benef-nom">Nom du titulaire du compte</label>
-                <input #nom id="benef-nom" name="nom" maxlength="70" autocomplete="off" />
+                <input #nom id="benef-nom" name="nom" maxlength="70" autocomplete="off"
+                  [attr.aria-invalid]="!!erreurDe('benef-nom')" [attr.aria-describedby]="erreurDe('benef-nom') ? 'benef-nom-erreur' : null" />
+                <app-erreur-champ pour="benef-nom" [message]="erreurDe('benef-nom')" />
                 <label for="benef-libelle">Libellé (facultatif, par exemple « Papa »)</label>
                 <input #libelle id="benef-libelle" name="libelle" maxlength="70" autocomplete="off" />
+                <app-erreur-champ pour="benef-ajout" [message]="erreurDe('benef-ajout')" />
                 <div class="actions">
                   <button type="submit" [disabled]="envoi()">Vérifier et recevoir le code</button>
                   <button type="button" class="secondaire" (click)="ajout.set(false)">Annuler</button>
@@ -74,7 +83,9 @@ const INDISPONIBLE = 'Le service est momentanément indisponible. Veuillez rées
                       @if (enEdition() === b.id) {
                         <form class="renommer" (submit)="renommer($event, b, nouveau.value)">
                           <label [for]="'libelle-' + b.id">Libellé</label>
-                          <input #nouveau [id]="'libelle-' + b.id" name="libelle" maxlength="70" [value]="b.libelle" />
+                          <input #nouveau [id]="'libelle-' + b.id" name="libelle" maxlength="70" [value]="b.libelle"
+                            [attr.aria-invalid]="!!erreurDe('libelle-' + b.id)" [attr.aria-describedby]="erreurDe('libelle-' + b.id) ? 'libelle-' + b.id + '-erreur' : null" />
+                          <app-erreur-champ [pour]="'libelle-' + b.id" [message]="erreurDe('libelle-' + b.id)" />
                           <button type="submit" [disabled]="envoi()">Enregistrer</button>
                           <button type="button" class="secondaire" (click)="enEdition.set(null)">Annuler</button>
                         </form>
@@ -183,7 +194,7 @@ export class MesBeneficiaires {
   protected ajouter(evenement: Event, iban: string, nom: string, libelle: string): void {
     evenement.preventDefault();
     if (!nom.trim()) {
-      this.message.set({ texte: 'Indiquez un nom pour ce bénéficiaire', erreur: true });
+      this.message.set({ texte: 'Indiquez un nom pour ce bénéficiaire', erreur: true, champ: 'benef-nom' });
       return;
     }
     this.envoi.set(true);
@@ -193,7 +204,7 @@ export class MesBeneficiaires {
         this.envoi.set(false);
         this.attente.set(attente);
       },
-      error: (erreur: HttpErrorResponse) => this.refus(erreur),
+      error: (erreur: HttpErrorResponse) => this.refus(erreur, 'benef-ajout'),
     });
   }
 
@@ -215,7 +226,7 @@ export class MesBeneficiaires {
         this.charger();
       },
       error: (erreur: HttpErrorResponse) => {
-        const refus = this.refus(erreur);
+        const refus = this.refus(erreur, 'code-sms');
         if (refus?.termine) {
           this.attente.set(null);
         }
@@ -246,7 +257,7 @@ export class MesBeneficiaires {
         this.message.set({ texte: 'Libellé modifié.', erreur: false });
         this.charger();
       },
-      error: (erreur: HttpErrorResponse) => this.refus(erreur),
+      error: (erreur: HttpErrorResponse) => this.refus(erreur, 'libelle-' + beneficiaire.id),
     });
   }
 
@@ -268,14 +279,21 @@ export class MesBeneficiaires {
     });
   }
 
-  private refus(erreur: HttpErrorResponse): { termine: boolean } | null {
+  /** Message d'erreur du champ, vide sinon. */
+  protected erreurDe(champ: string): string {
+    const m = this.message();
+    return m?.erreur && m.champ === champ ? m.texte : '';
+  }
+
+  // Refus du serveur, mot pour mot, sous le champ envoyé ; parcours terminé (formulaire refermé) ou suppression : en haut.
+  private refus(erreur: HttpErrorResponse, champ?: string): { termine: boolean } | null {
     this.envoi.set(false);
     // 401 : retour à la connexion par l'intercepteur sessionFermee (CU-169).
     if (erreur.status === 401) {
       return null;
     }
     const refus = refusDe(erreur, INDISPONIBLE);
-    this.message.set({ texte: refus.texte, erreur: true });
+    this.message.set({ texte: refus.texte, erreur: true, champ: refus.termine ? undefined : champ });
     return refus;
   }
 }

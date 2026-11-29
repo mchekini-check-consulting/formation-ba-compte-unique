@@ -7,6 +7,7 @@ import { vi } from 'vitest';
 import { SuiviSession } from '../session/suivi-session';
 import { EtatProfil, Profil, ProfilService, Reponses } from './profil';
 import { ProfilPage } from './profil-page';
+import { SupportsService } from '../supports/supports';
 
 const REPONSES: Reponses = {
   statutMatrimonial: 'VEUF',
@@ -56,6 +57,8 @@ describe('ProfilPage (CU-10)', () => {
         provideRouter([]),
         { provide: ProfilService, useValue: service },
         { provide: SuiviSession, useValue: suivi },
+        // Lot 7 : info-bulle du plafond épargne retraite (paramètres publics).
+        { provide: SupportsService, useValue: { parametresPublics: () => of({}) } },
       ],
     }).compileComponents();
   });

@@ -1,3 +1,4 @@
+import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { Component, OnInit, inject, input, output, signal } from '@angular/core';
 import { switchMap } from 'rxjs';
 import { BouchonsIdentiteService } from '../identification/bouchons-identite';
@@ -20,6 +21,7 @@ export const MESSAGE_SIGNATURE_ANNULEE = 'La signature de votre convention est a
 // reprend au même endroit (landing.ts).
 @Component({
   selector: 'app-etape-signature',
+  imports: [ErreurChamp],
   templateUrl: './etape-signature.html',
 })
 export class EtapeSignature implements OnInit {

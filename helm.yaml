@@ -56,6 +56,36 @@ applications:
       # CU-295 : « Simuler l'expiration du délai » de l'administration fiscale (/test/livret-a/...) en dev et qualif.
       - key: LIVRET_A_SIMULE
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
+      # Lot 7 (PO, 28/11/2026) : mentions réglementaires, textes proposés par le PO, à valider par la conformité.
+      # Modifiables ici sans toucher au code ; une valeur vide retire la mention de l'écran.
+      - key: MENTION_TAUX_NON_GARANTI
+        value: "Taux non garanti."
+      - key: MENTION_CAPITAL_GARANTI_FONDS_EUROS
+        value: "Le capital net investi sur le fonds en euros est garanti par l'assureur."
+      - key: MENTION_PERTE_CAPITAL_UC
+        value: "Les unités de compte présentent un risque de perte en capital. L'assureur ne s'engage que sur le nombre d'unités de compte, et non sur leur valeur, qui peut évoluer à la hausse comme à la baisse."
+      - key: MENTION_PERFORMANCES_PASSEES
+        value: "Les performances passées ne préjugent pas des performances futures."
+      - key: MENTION_NON_COTE
+        value: "Ce support non coté peut être difficile à revendre : le délai de sortie peut être long et sa valeur peut baisser. Le capital investi n'est pas garanti."
+      # Lot 7 (PO, 29/11/2026) : info-bulles d'une phrase, à relire par le PO puis valider par la conformité.
+      # {cle} reprend la mention de même clé (une seule source) ; une valeur vide retire l'info-bulle.
+      - key: INFOBULLE_UNITE_DE_COMPTE
+        value: "Une unité de compte est un support d'investissement (actions, obligations, immobilier…) dont la valeur peut monter comme baisser."
+      - key: INFOBULLE_VALEUR_LIQUIDATIVE
+        value: "La valeur liquidative est le prix d'une part d'un support, calculé à une date donnée."
+      - key: INFOBULLE_NIVEAU_RISQUE
+        value: "Le niveau de risque va de 1 (le plus faible) à 7 (le plus élevé) : plus il est haut, plus la valeur du support peut varier."
+      - key: INFOBULLE_NON_COTE
+        value: "Un support non coté investit dans des actifs qui ne s'échangent pas en Bourse, comme l'immobilier ou des entreprises non cotées."
+      - key: INFOBULLE_FONDS_EUROS
+        value: "Support sécurisé : {capital-garanti-fonds-euros} Le taux servi chaque année n'est pas garanti à l'avance."
+      - key: INFOBULLE_GESTION_PILOTEE
+        value: "En gestion pilotée, la banque répartit votre épargne entre les supports selon votre profil de gestion."
+      - key: INFOBULLE_GESTION_LIBRE
+        value: "En gestion libre, vous choisissez vous-même les supports sur lesquels votre épargne est investie."
+      - key: INFOBULLE_PLAFOND_RETRAITE
+        value: "Le plafond épargne retraite est le montant de versements sur un PER que vous pouvez déduire de vos revenus, indiqué sur votre avis d'imposition."
       # CU-380 (TECH-12) : date métier modifiable (/test/date-metier) en dev et qualif ; heure réelle de Paris, non modifiable, en preprod et prod.
       - key: DATE_METIER_MODIFIABLE
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}

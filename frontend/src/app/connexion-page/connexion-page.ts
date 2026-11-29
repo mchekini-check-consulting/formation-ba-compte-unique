@@ -1,3 +1,4 @@
+import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -31,7 +32,7 @@ export function messageDeRefus(refus: RefusConnexion): string {
 // Écran « Me connecter » (CU-15), d'après la maquette « Connexion Hi-Tech Bank ».
 @Component({
   selector: 'app-connexion-page',
-  imports: [AccesLayout, RouterLink],
+  imports: [AccesLayout, RouterLink, ErreurChamp],
   templateUrl: './connexion-page.html',
 })
 export class ConnexionPage {

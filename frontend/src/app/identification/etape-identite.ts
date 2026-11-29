@@ -1,3 +1,4 @@
+import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
@@ -60,7 +61,7 @@ export const CAS_DE_TEST: { code: CasDeTest; libelle: string }[] = [
 // enregistrement du résultat des contrôles et du statut du dossier (backend).
 @Component({
   selector: 'app-etape-identite',
-  imports: [RouterLink],
+  imports: [RouterLink, ErreurChamp],
   templateUrl: './etape-identite.html',
 })
 export class EtapeIdentite {

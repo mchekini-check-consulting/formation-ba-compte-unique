@@ -47,6 +47,8 @@ describe('MotDePasseOublie (CU-46)', () => {
     http.expectOne('/api/backend/reinitialisation/demande').flush('', { status: 500, statusText: 'Erreur' });
     await fixture.whenStable();
     expect(page.querySelector('[role="alert"]')?.textContent).toContain('réessayez plus tard');
+    // Lot 7 : sous le champ Identifiant, relié à lui.
+    expect(page.querySelector('#identifiant')?.getAttribute('aria-describedby')).toContain('identifiant-erreur');
     expect(page.querySelector('form')).not.toBeNull();
   });
 });
