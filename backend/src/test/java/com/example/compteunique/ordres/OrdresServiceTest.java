@@ -36,6 +36,8 @@ import com.example.compteunique.catalogue.CatalogueService.SupportUc;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.evenements.ConfigurationKafka.Topic;
 import com.example.compteunique.evenements.Evenements;
+import com.example.compteunique.registre.RegistreEnMemoire;
+import com.example.compteunique.souscription.ContratsSouscrits;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.example.compteunique.ordres.OrdresService.AnnulationImpossible;
@@ -58,21 +60,23 @@ class OrdresServiceTest {
 	static final String UC_ARRIVEE = "US0378331005";
 
 	private final OrdreRepository ordres = mock(OrdreRepository.class);
-	private final PositionTestRepository positionsTest = mock(PositionTestRepository.class);
 	private final CatalogueService catalogue = mock(CatalogueService.class);
 	private final DateMetier dateMetier = mock(DateMetier.class);
 	private final Evenements evenements = mock(Evenements.class);
+	/** Les mouvements publient aussi des événements : séparés de ceux des ordres, vérifiés ici. */
+	private final Evenements evenementsDuRegistre = mock(Evenements.class);
 
 	private final List<Ordre> baseOrdres = new ArrayList<>();
-	private final List<PositionTest> basePositions = new ArrayList<>();
-
-	private final PositionsContrat positions = new PositionsContrat(positionsTest, catalogue, dateMetier, new com.example.compteunique.arrondi.DecimalesParts(6), true);
+	private final RegistreEnMemoire registre = new RegistreEnMemoire(catalogue, evenementsDuRegistre, dateMetier);
+	private final PositionsContrat positions = new PositionsContrat(registre.registre(true), catalogue,
+			mock(ContratsSouscrits.class), true);
 	private final OrdresService service = new OrdresService(ordres, positions, evenements, dateMetier, catalogue,
 			LocalTime.NOON);
 
 	@BeforeEach
 	void baseEnMemoire() {
 		when(dateMetier.maintenant()).thenReturn(MARDI_10H);
+		when(dateMetier.aujourdhui()).thenReturn(MARDI_10H.toLocalDate());
 		when(catalogue.support(anyString())).thenAnswer(appel -> Optional.of(support(appel.getArgument(0), "25.00")));
 		when(ordres.findById(any())).thenAnswer(
 				appel -> baseOrdres.stream().filter(o -> o.getId().equals(appel.getArgument(0))).findFirst());
@@ -93,19 +97,6 @@ class OrdresServiceTest {
 			baseOrdres.clear();
 			return null;
 		}).when(ordres).deleteAllInBatch();
-		when(positionsTest.save(any())).thenAnswer(appel -> {
-			basePositions.add(appel.getArgument(0));
-			return appel.getArgument(0);
-		});
-		when(positionsTest.findByNumeroContratAndCodeIsin(anyString(), anyString())).thenAnswer(appel -> basePositions
-				.stream()
-				.filter(p -> p.getNumeroContrat().equals(appel.getArgument(0))
-						&& p.getCodeIsin().equals(appel.getArgument(1)))
-				.toList());
-		doAnswer(appel -> {
-			basePositions.clear();
-			return null;
-		}).when(positionsTest).deleteAllInBatch();
 		when(evenements.enregistrer(any(), anyString(), anyString(), any())).thenAnswer(appel -> UUID.randomUUID());
 	}
 
@@ -283,8 +274,9 @@ class OrdresServiceTest {
 	@DisplayName("Critère 10 : hors environnement de test, les positions de test ne peuvent pas être enregistrées et "
 			+ "ne sont jamais lues")
 	void critere10PositionsDeTestRefuseesEnProduction() {
-		basePositions.add(new PositionTest(CONTRAT, UC, new BigDecimal("3000"), null, MARDI_10H.toOffsetDateTime()));
-		PositionsContrat production = new PositionsContrat(positionsTest, catalogue, dateMetier, new com.example.compteunique.arrondi.DecimalesParts(6), false);
+		positions.enregistrerPositionTest(CONTRAT, UC, new BigDecimal("3000"), null);
+		PositionsContrat production = new PositionsContrat(registre.registre(false), catalogue,
+				mock(ContratsSouscrits.class), false);
 
 		assertThatThrownBy(() -> production.enregistrerPositionTest(CONTRAT, UC, BigDecimal.ONE, null))
 				.isInstanceOf(PositionsContrat.PositionsDeTestRefusees.class);
@@ -297,9 +289,8 @@ class OrdresServiceTest {
 	@Test
 	@DisplayName("CU-314 / CU-338 : encours du contrat par support, montants et parts valorisées additionnés")
 	void encoursParSupport() {
-		when(positionsTest.findByNumeroContrat(CONTRAT)).thenReturn(List.of(
-				new PositionTest(CONTRAT, UC, new BigDecimal("1000.00"), null, MARDI_10H.toOffsetDateTime()),
-				new PositionTest(CONTRAT, UC, new BigDecimal("500.004"), null, MARDI_10H.toOffsetDateTime())));
+		positions.enregistrerPositionTest(CONTRAT, UC, new BigDecimal("1000.00"), null);
+		positions.enregistrerPositionTest(CONTRAT, UC, new BigDecimal("500.004"), null);
 
 		assertThat(positions.encoursParSupport(CONTRAT)).containsExactly(java.util.Map.entry(UC,
 				new BigDecimal("1500.00")));
@@ -340,7 +331,7 @@ class OrdresServiceTest {
 		service.viderOrdresEtPositionsDeTest();
 
 		assertThat(baseOrdres).isEmpty();
-		assertThat(basePositions).isEmpty();
+		assertThat(registre.taille()).isZero();
 		assertThat(service.montantDisponible(CONTRAT, UC)).isEqualByComparingTo("0");
 	}
 
@@ -375,7 +366,8 @@ class OrdresServiceTest {
 
 		when(catalogue.support(UC)).thenReturn(Optional.of(support(UC, "30.00")));
 
-		assertThat(service.montantDisponible(CONTRAT, UC)).isEqualByComparingTo("1800");
+		// CU-378 : la position est en parts (120), elle suit aussi la VL : 3 600 − 1 200.
+		assertThat(service.montantDisponible(CONTRAT, UC)).isEqualByComparingTo("2400");
 	}
 
 	@Test

@@ -123,8 +123,8 @@ public class OrdresTestController {
 	@GetMapping("/positions")
 	public List<PositionVue> listerPositions() {
 		return positions.positionsDeTest().stream()
-				.map(p -> new PositionVue(p.getNumeroContrat(), p.getCodeIsin(), p.getMontant(), p.getNombreParts(),
-						paris(p.getEnregistreeLe())))
+				.map(p -> new PositionVue(p.numeroContrat(), p.codeIsin(), p.montant(), p.nombreParts(),
+						paris(p.enregistreeLe())))
 				.toList();
 	}
 

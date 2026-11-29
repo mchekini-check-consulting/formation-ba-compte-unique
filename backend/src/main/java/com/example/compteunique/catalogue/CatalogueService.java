@@ -82,6 +82,13 @@ public class CatalogueService {
 				.map(h -> new ValeurLiquidative(h.getDateVl(), h.getValeurLiquidative(), h.getSource()));
 	}
 
+	/** CU-378 : dernière valeur liquidative connue à une date (primes nettes au moment d'un rachat). */
+	@Transactional(readOnly = true)
+	public Optional<ValeurLiquidative> derniereValeurLiquidative(String codeIsin, LocalDate jusquA) {
+		return historique.findFirstBySupportCodeIsinAndDateVlLessThanEqualOrderByDateVlDesc(codeIsin, jusquA)
+				.map(h -> new ValeurLiquidative(h.getDateVl(), h.getValeurLiquidative(), h.getSource()));
+	}
+
 	/** Une valeur liquidative de l'historique : valeur, date et source (nom du fichier chargé). */
 	public record ValeurLiquidative(LocalDate dateVl, BigDecimal valeur, String source) {
 	}

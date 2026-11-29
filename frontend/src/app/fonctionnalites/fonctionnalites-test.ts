@@ -38,6 +38,7 @@ export const PAGES_DE_TEST: { parcours: string; pages: PageDeTest[] }[] = [
       { lien: '/test/contrats', libelle: 'Contrats de test PER et assurance vie' },
       { lien: '/test/ordres', libelle: 'Ordres et positions de test' },
       { lien: '/test/execution', libelle: 'Exécution des ordres et société de gestion' },
+      { lien: '/test/positions', libelle: 'Registre des mouvements et positions' },
       { lien: '/test/catalogue', libelle: 'Catalogue des unités de compte' },
     ],
   },

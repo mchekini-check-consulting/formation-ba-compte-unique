@@ -40,7 +40,7 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
           <p class="vide">
             L’heure limite (12 h) suit la date métier. <a routerLink="/test/date-metier">Changer la date métier</a> ·
             <a routerLink="/test/evenements">Boîte d’envoi Kafka</a> ·
-            <a routerLink="/test/execution">Exécution</a> ·
+            <a routerLink="/test/execution">Exécution</a> · <a routerLink="/test/positions">Positions</a> ·
             <a routerLink="/test/catalogue">Catalogue</a> ·
             <a routerLink="/test/contrats">Créer un contrat de test</a>
           </p>
@@ -181,7 +181,7 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
                     <tr>
                       <td>{{ p.numeroContrat }}</td>
                       <td>{{ p.codeIsin }}</td>
-                      <td>{{ p.montant !== null ? euros(p.montant) : p.nombreParts + ' parts' }}</td>
+                      <td>{{ p.montant !== null ? euros(p.montant) : "" }}{{ p.nombreParts !== null ? " (" + p.nombreParts + " parts)" : "" }}</td>
                       <td>{{ afficher(p.enregistreeLe) }}</td>
                     </tr>
                   }
@@ -192,7 +192,7 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
 
           <h2>Remise à zéro</h2>
           @if (confirmerVidage()) {
-            <p class="erreur">Tous les ordres et positions de test seront effacés. Confirmez-vous ?</p>
+            <p class="erreur">Tous les ordres (souscriptions comprises) seront effacés, ainsi que tous les mouvements des contrats de test qui ont une position de test. Confirmez-vous ?</p>
             <div class="ligne">
               <button type="button" class="danger" data-test="confirmer-vider" (click)="vider()">Oui, tout effacer</button>
               <button type="button" class="secondaire" data-test="annuler-vider" (click)="confirmerVidage.set(false)">Annuler</button>

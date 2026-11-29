@@ -16,6 +16,9 @@ interface HistoriqueVlRepository extends JpaRepository<HistoriqueVl, Long> {
 	Optional<HistoriqueVl> findFirstBySupportCodeIsinAndDateVlBetweenOrderByDateVl(String codeIsin, LocalDate debut,
 			LocalDate fin);
 
+	Optional<HistoriqueVl> findFirstBySupportCodeIsinAndDateVlLessThanEqualOrderByDateVlDesc(String codeIsin,
+			LocalDate jusquA);
+
 	List<HistoriqueVl> findBySupportCodeIsinOrderByDateVlDesc(String codeIsin);
 
 }

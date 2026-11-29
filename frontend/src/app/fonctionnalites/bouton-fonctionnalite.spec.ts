@@ -103,7 +103,7 @@ describe('Outils de test (D4)', () => {
     const page = fixture.nativeElement as HTMLElement;
     const lignes = [...page.querySelectorAll('[data-test="interrupteurs"] tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent).join(' '));
     expect(lignes).toEqual(['messagerie Bientôt', 'outils-test Disponible']);
-    expect(page.querySelectorAll('[data-test="pages"] a').length).toBe(15);
+    expect(page.querySelectorAll('[data-test="pages"] a').length).toBe(16);
     expect([...page.querySelectorAll('[data-test="pages"] h2')].map((h) => h.textContent)).toEqual([
       'Ouverture de compte',
       'Ouverture d’un Livret A',

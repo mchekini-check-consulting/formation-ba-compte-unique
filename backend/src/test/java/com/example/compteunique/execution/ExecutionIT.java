@@ -184,7 +184,9 @@ class ExecutionIT {
 		assertThat(relire(autre).getStatut()).isEqualTo(StatutOrdre.REJETE);
 		assertThat(alertes.dernieres()).anySatisfy(a -> assertThat(a.getMessage()).contains("AV-TEST-IT1"));
 		bouchon.choisir(new Scenario(ReponseSimulee.ACCEPTATION, null));
-		assertThat(positions.encours("AV-TEST-IT1", UC)).isEqualByComparingTo("0");
+		// CU-378 : le registre a ajouté le mouvement de l'ordre exécuté ; le versement rejeté n'en ajoute pas.
+		await().atMost(DELAI)
+				.until(() -> positions.encours("AV-TEST-IT1", UC).compareTo(new BigDecimal("1000")) == 0);
 	}
 
 	@Test
