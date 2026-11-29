@@ -198,10 +198,7 @@
   /* Cartes, messages */
   .carte { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 20px; line-height: 1.6; }
   .erreur { color: var(--erreur); font-weight: 700; }
-  /* Lot 7 : message d.erreur placé à côté du champ concerné, mot pour mot, rendu plus visible ; champ en erreur encadré. */
-  .champ-erreur { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0 10px; padding: 8px 12px; border-radius: 10px; background: #fef3f2; border-left: 4px solid var(--erreur); }
-  .champ-erreur::before { content: "!"; flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--erreur); color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
-  input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--erreur) !important; box-shadow: 0 0 0 1px var(--erreur); }
+  /* Lot 7 : champ en erreur encadré (message sous le champ : composant app-erreur-champ). */
   .succes { color: var(--succes); font-weight: 700; }
   .btn:disabled, .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; transform: none; box-shadow: none; }
   /* Lot 4 : synthèse de l'espace (compte courant, livrets, contrats, à faire, actions rapides) */

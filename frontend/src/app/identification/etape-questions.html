@@ -3,7 +3,7 @@
   <p class="muted">Ces réponses sont obligatoires pour ouvrir votre compte.</p>
 
   @for (q of questions; track q.cle) {
-    <fieldset class="q">
+    <fieldset class="q" [attr.aria-describedby]="erreurQuestion(q.cle) ? 'q-' + q.cle + '-erreur' : null">
       <legend class="qt">{{ q.titre }}</legend>
       <div class="opts">
         @for (choix of q.choix; track choix) {
@@ -26,15 +26,11 @@
         @for (ligne of reponses().residences; track $index; let i = $index) {
           <div class="sub-field">
             <label [for]="'pays-' + i">Pays de résidence fiscale</label>
-            <input [id]="'pays-' + i" placeholder="Pays" [value]="ligne.pays" (input)="saisirResidence(i, 'pays', $event)" [attr.aria-invalid]="afficherErreurs() && !!erreurs().residences?.[i]?.pays">
-            @if (afficherErreurs() && erreurs().residences?.[i]?.pays; as e) {
-              <div class="msg-err">{{ e }}</div>
-            }
+            <input [id]="'pays-' + i" placeholder="Pays" [value]="ligne.pays" (input)="saisirResidence(i, 'pays', $event)" [attr.aria-invalid]="afficherErreurs() && !!erreurs().residences?.[i]?.pays" [attr.aria-describedby]="afficherErreurs() && erreurs().residences?.[i]?.pays ? 'pays-' + i + '-erreur' : null" [attr.aria-describedby]="afficherErreurs() && erreurs().residences?.[i]?.pays ? 'pays-' + i + '-erreur' : null">
+            <app-erreur-champ [pour]="'pays-' + i" [message]="afficherErreurs() ? erreurs().residences?.[i]?.pays : ''" />
             <label [for]="'nif-' + i" class="suite">Numéro d'identification fiscale</label>
-            <input [id]="'nif-' + i" placeholder="NIF" [value]="ligne.nif" (input)="saisirResidence(i, 'nif', $event)" [attr.aria-invalid]="afficherErreurs() && !!erreurs().residences?.[i]?.nif">
-            @if (afficherErreurs() && erreurs().residences?.[i]?.nif; as e) {
-              <div class="msg-err">{{ e }}</div>
-            }
+            <input [id]="'nif-' + i" placeholder="NIF" [value]="ligne.nif" (input)="saisirResidence(i, 'nif', $event)" [attr.aria-invalid]="afficherErreurs() && !!erreurs().residences?.[i]?.nif" [attr.aria-describedby]="afficherErreurs() && erreurs().residences?.[i]?.nif ? 'nif-' + i + '-erreur' : null" [attr.aria-describedby]="afficherErreurs() && erreurs().residences?.[i]?.nif ? 'nif-' + i + '-erreur' : null">
+            <app-erreur-champ [pour]="'nif-' + i" [message]="afficherErreurs() ? erreurs().residences?.[i]?.nif : ''" />
             @if (reponses().residences.length > 1) {
               <button type="button" class="lien" (click)="retirerResidence(i)">Retirer ce pays</button>
             }
@@ -42,9 +38,7 @@
         }
         <div class="sub-field"><button type="button" class="lien" (click)="ajouterResidence()">+ Ajouter un pays</button></div>
       }
-      @if (erreurQuestion(q.cle); as e) {
-        <div class="msg-err" role="alert">{{ e }}</div>
-      }
+      <app-erreur-champ [pour]="'q-' + q.cle" [message]="erreurQuestion(q.cle)" />
     </fieldset>
   }
 </section>

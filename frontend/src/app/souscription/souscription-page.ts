@@ -5,6 +5,7 @@ import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { PROFILS } from '../gestion/gestion';
 import { BrouillonSouscription } from '../tunnel/brouillon';
 import { CleEtape, Tunnel, lienEtape, pageSuivante } from '../tunnel/tunnel';
+import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { Observable } from 'rxjs';
 import { eurosAuCentime } from '../livret-a/parametres';
 import { Beneficiaire, DOCUMENTS_NON_LUS, EtatSouscription, ORIGINES, OrigineFonds, Produit, SouscriptionService } from './souscription';
@@ -54,7 +55,7 @@ const ligneComplete = (l: Ligne) =>
 // puis signature par code SMS (valable 5 minutes ; 3 codes erronés : 30 minutes de blocage). Refus : message du backend.
 @Component({
   selector: 'app-souscription-page',
-  imports: [BoutonFonctionnalite, RouterLink, Tunnel],
+  imports: [BoutonFonctionnalite, RouterLink, Tunnel, ErreurChamp],
   template: `
     <div class="page souscription">
       <app-tunnel [produit]="produit" [etape]="etapeTunnel()" [etat]="donnees()" [autonome]="false">
@@ -99,11 +100,11 @@ const ligneComplete = (l: Ligne) =>
               <h2>{{ textes.versement }}</h2>
               <p>Prélevé sur votre compte courant Hi-Tech Bank à la signature{{ textes.compartiment }}.</p>
               <label>Montant (€)
-                <input data-test="montant" inputmode="decimal" [value]="montant()" (input)="montant.set(valeur($event))"
-                  [attr.aria-invalid]="sousLeMinimum()" [attr.aria-describedby]="sousLeMinimum() ? 'erreur-minimum' : null" />
+                <input id="montant" data-test="montant" inputmode="decimal" [value]="montant()" (input)="montant.set(valeur($event))"
+                  [attr.aria-invalid]="sousLeMinimum()" [attr.aria-describedby]="sousLeMinimum() ? 'montant-erreur' : null" />
               </label>
               @if (sousLeMinimum()) {
-                <p class="erreur champ-erreur" id="erreur-minimum" role="alert" data-test="minimum">{{ textes.minimum }}</p>
+                <app-erreur-champ pour="montant" data-test="minimum" [message]="textes.minimum" />
               }
               <fieldset>
                 <legend>Origine des fonds</legend>
@@ -140,7 +141,7 @@ const ligneComplete = (l: Ligne) =>
                   @if (lignes().length === 0) {
                     <p>Sans bénéficiaire désigné, le capital entrera dans votre succession.</p>
                   } @else if (!totalCent()) {
-                    <p class="erreur champ-erreur" role="alert" data-test="quotes-parts">{{ quotesParts }}</p>
+                    <app-erreur-champ pour="clause" data-test="quotes-parts" [message]="quotesParts" />
                   }
                 </fieldset>
               }
@@ -152,10 +153,10 @@ const ligneComplete = (l: Ligne) =>
                 <app-bouton-fonctionnalite cle="versements-programmes" classe="lien">Programmer des versements</app-bouton-fonctionnalite>
               </p>
               @if (erreur() && zoneErreur() === 'versement') {
-                <p class="erreur champ-erreur" id="erreur-versement" role="alert" data-test="erreur-versement">{{ erreur() }}</p>
+                <app-erreur-champ pour="versement" data-test="erreur-versement" [message]="erreur()" />
               }
               <button class="btn p" type="submit" data-test="continuer" [disabled]="!peutContinuer() || envoi()"
-                [attr.aria-describedby]="erreur() && zoneErreur() === 'versement' ? 'erreur-versement' : null">Continuer</button>
+                [attr.aria-describedby]="erreur() && zoneErreur() === 'versement' ? 'versement-erreur' : null">Continuer</button>
             </form>
           } @else {
             <section class="carte" data-test="signature">
@@ -173,15 +174,15 @@ const ligneComplete = (l: Ligne) =>
               @if (donnees()!.codeEnvoyeLe) {
                 <form class="code" data-test="formulaire-code" (submit)="signer($event)">
                   <label>Code reçu par SMS
-                    <input inputmode="numeric" maxlength="6" autocomplete="one-time-code" [value]="code()" [attr.aria-invalid]="!!erreur() && zoneErreur() === 'code'"
-                      [attr.aria-describedby]="erreur() && zoneErreur() === 'code' ? 'erreur-code' : null"
+                    <input id="code-sms" inputmode="numeric" maxlength="6" autocomplete="one-time-code" [value]="code()" [attr.aria-invalid]="!!erreur() && zoneErreur() === 'code'"
+                      [attr.aria-describedby]="erreur() && zoneErreur() === 'code' ? 'code-sms-erreur' : null"
                       (input)="code.set(valeur($event))" />
                   </label>
                   <button class="btn p" type="submit" [disabled]="code().length !== 6 || envoi()">Signer</button>
                 </form>
               }
               @if (erreur() && zoneErreur() === 'code') {
-                <p class="erreur champ-erreur" id="erreur-code" role="alert" data-test="erreur-code">{{ erreur() }}</p>
+                <app-erreur-champ pour="code-sms" data-test="erreur-code" [message]="erreur()" />
               }
             </section>
           }

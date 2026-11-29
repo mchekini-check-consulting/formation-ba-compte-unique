@@ -37,11 +37,17 @@ export class Espace {
 
   /** CU-24 et PO 28/11 : taux du fonds en euros du PER et de l'assurance vie (paramètres publics), absents tant qu'ils ne sont pas lus. */
   private readonly fondsEuros = signal<{ PER: TauxAffiche | null; AV: TauxAffiche | null }>({ PER: null, AV: null });
+  /** Lot 7 : frais d'entrée de l'assurance vie (paramètre CATALOGUE_FRAIS_ENTREE_AV) ; vide : non affichés. */
+  private readonly fraisEntreeAv = signal<number | null>(null);
   protected readonly epargne = computed<Produit[]>(() => {
     const taux = this.fondsEuros();
+    const entree = this.fraisEntreeAv();
     return EPARGNE.map((p) => {
       const f = p.nom === 'PER' ? taux.PER : p.nom === 'Assurance-vie' ? taux.AV : null;
-      return f ? { ...p, tauxAvant: f.avant, taux: f.taux, tauxDetail: f.detail, tauxGarantie: f.garantie } : p;
+      const avecEntree = p.nom === 'Assurance-vie' && entree != null
+        ? { ...p, description: `${p.description} Frais d'entrée de ${entree.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %.` }
+        : p;
+      return f ? { ...avecEntree, tauxAvant: f.avant, taux: f.taux, tauxDetail: f.detail, tauxGarantie: f.garantie } : avecEntree;
     });
   });
   protected readonly credits: Produit[] = CREDITS;
@@ -95,6 +101,7 @@ export class Espace {
         this.supports.parametresPublics().subscribe({
           next: (p) => {
             this.fondsEuros.set({ PER: tauxFondsEurosPer(p), AV: tauxFondsEurosAv(p) });
+            this.fraisEntreeAv.set(p.fraisEntreePct?.AV ?? null);
             this.fraisUcPct.set(p.fraisUcPct ?? {});
           },
           error: () => undefined,

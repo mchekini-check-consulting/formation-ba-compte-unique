@@ -1,3 +1,4 @@
+import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { Component, computed, output, signal } from '@angular/core';
 import { ErreursReponses, MESSAGE_ANNULATION, Reponses, sansErreur, validerReponses } from './regles';
 
@@ -31,6 +32,7 @@ type CleQuestion = (typeof QUESTIONS)[number]['cle'];
 // message sous chaque question concernée.
 @Component({
   selector: 'app-etape-questions',
+  imports: [ErreurChamp],
   templateUrl: './etape-questions.html',
 })
 export class EtapeQuestions {

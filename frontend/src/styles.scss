@@ -14,3 +14,6 @@ body {
 
 // Lot 3 : texte lu par les lecteurs d'écran seulement (« Bientôt disponible »).
 .visuellement-cache { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+/* Lot 7 (PO, 29/11/2026) : dans toute l'application, un champ en erreur est encadré ; son message est juste dessous (composant app-erreur-champ). */
+input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: #b42318 !important; box-shadow: 0 0 0 1px #b42318; }

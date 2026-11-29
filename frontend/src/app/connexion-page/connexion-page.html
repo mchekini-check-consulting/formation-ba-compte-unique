@@ -18,16 +18,6 @@
     </div>
   }
 
-  @if (erreur()) {
-    <div role="alert" class="msg err">
-      <b>Connexion impossible</b>
-      <p>{{ erreur() }}</p>
-      @if (invitation()) {
-        <p>{{ invitation() }}</p>
-      }
-    </div>
-  }
-
   <form (submit)="connecter($event, identifiant, motDePasse)">
     <div class="field">
       <label for="identifiant">Identifiant de connexion</label>
@@ -38,7 +28,8 @@
           name="identifiant"
           autocomplete="username"
           placeholder="8 chiffres"
-          aria-describedby="identifiant-aide"
+          [attr.aria-describedby]="erreur() ? 'identifiant-aide connexion-erreur' : 'identifiant-aide'"
+          [attr.aria-invalid]="!!erreur()"
           required
         />
       </div>
@@ -54,6 +45,8 @@
           name="motDePasse"
           [type]="visible() ? 'text' : 'password'"
           autocomplete="current-password"
+          [attr.aria-describedby]="erreur() ? 'connexion-erreur' : null"
+          [attr.aria-invalid]="!!erreur()"
           placeholder="Votre mot de passe"
           required
         />
@@ -63,6 +56,11 @@
       </div>
     </div>
 
+    <!-- Lot 7 : le refus, mot pour mot, juste sous les champs qu'il concerne, relié à eux. -->
+    <app-erreur-champ pour="connexion" [message]="erreur()" />
+    @if (erreur() && invitation()) {
+      <p class="hint" data-test="invitation">{{ invitation() }}</p>
+    }
     <button class="btn" type="submit" [disabled]="enCours()">Me connecter</button>
   </form>
 

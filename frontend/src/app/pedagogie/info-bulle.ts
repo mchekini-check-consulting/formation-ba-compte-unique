@@ -1,60 +1,49 @@
-import { Component, computed, input, signal } from '@angular/core';
+import { Component, computed, inject, input, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { catchError, of } from 'rxjs';
+import { ParametresPublics, SupportsService } from '../supports/supports';
 
 /**
- * Lot 7 (PO, 28/11/2026) : une phrase par terme technique, au même endroit pour toute l'application. Textes
- * pédagogiques proposés pour validation du PO ; les mentions réglementaires, elles, sont des paramètres (app-mention).
+ * Lot 7 (PO, 28 et 29/11/2026) : termes techniques expliqués par une info-bulle. Seul le nom du terme (pour le lecteur
+ * d'écran) est ici : la phrase est un paramètre (INFOBULLE_* de helm.yaml, lu par GET /catalogue/parametres-publics),
+ * modifiable sans toucher au code. {cle} y est remplacé par la mention de même clé (une seule source).
  */
 export const GLOSSAIRE = {
-  'unite-de-compte': {
-    terme: 'Unité de compte',
-    phrase: 'Une unité de compte est un support d’investissement (actions, obligations, immobilier…) dont la valeur peut monter comme baisser.',
-  },
-  'valeur-liquidative': {
-    terme: 'Valeur liquidative',
-    phrase: 'La valeur liquidative est le prix d’une part d’un support, calculé à une date donnée.',
-  },
-  'niveau-risque': {
-    terme: 'Niveau de risque',
-    phrase: 'Le niveau de risque va de 1 (le plus faible) à 7 (le plus élevé) : plus il est haut, plus la valeur du support peut varier.',
-  },
-  'non-cote': {
-    terme: 'Non coté',
-    phrase: 'Un support non coté investit dans des actifs qui ne s’échangent pas en Bourse, comme l’immobilier ou des entreprises non cotées.',
-  },
-  'fonds-euros': {
-    terme: 'Fonds en euros',
-    phrase: 'Le fonds en euros est la partie du contrat dont le capital est garanti, avec des intérêts crédités une fois par an.',
-  },
-  'gestion-pilotee': {
-    terme: 'Gestion pilotée',
-    phrase: 'En gestion pilotée, la banque répartit votre épargne entre les supports selon votre profil de gestion.',
-  },
-  'gestion-libre': {
-    terme: 'Gestion libre',
-    phrase: 'En gestion libre, vous choisissez vous-même les supports sur lesquels votre épargne est investie.',
-  },
-  'plafond-retraite': {
-    terme: 'Plafond épargne retraite',
-    phrase: 'Le plafond épargne retraite est le montant de versements sur un PER que vous pouvez déduire de vos revenus, indiqué sur votre avis d’imposition.',
-  },
+  'unite-de-compte': { terme: 'Unité de compte' },
+  'valeur-liquidative': { terme: 'Valeur liquidative' },
+  'niveau-risque': { terme: 'Niveau de risque' },
+  'non-cote': { terme: 'Non coté' },
+  'fonds-euros': { terme: 'Fonds en euros' },
+  'gestion-pilotee': { terme: 'Gestion pilotée' },
+  'gestion-libre': { terme: 'Gestion libre' },
+  'plafond-retraite': { terme: 'Plafond épargne retraite' },
 } as const;
 
 export type Terme = keyof typeof GLOSSAIRE;
 
+/** Phrase d'une info-bulle : le paramètre, chaque {cle} remplacé par la mention de même clé ; '' sans paramètre. */
+export function phraseInfoBulle(terme: Terme, p: Pick<ParametresPublics, 'infoBulles' | 'mentions'> | null): string {
+  const modele = p?.infoBulles?.[terme] ?? '';
+  return modele.replace(/\{([a-z-]+)\}/g, (_, cle: string) => p?.mentions?.[cle] ?? '').replace(/\s+/g, ' ').trim();
+}
+
 let numero = 0;
 
 // Lot 7 : info-bulle d'un terme technique : bouton « ? » à côté du terme, phrase affichée au survol, au focus clavier
-// ou au clic, refermée par Échap ; la phrase est reliée au bouton (aria-describedby) pour les lecteurs d'écran.
+// ou au clic, refermée par Échap ; la phrase est reliée au bouton (aria-describedby) pour les lecteurs d'écran. Sans
+// phrase (paramètre vide ou illisible), rien ne s'affiche.
 @Component({
   selector: 'app-info',
   template: `
-    <span class="info-bulle" (mouseenter)="ouverte.set(true)" (mouseleave)="ouverte.set(false)">
-      <button type="button" class="info-bouton" [attr.aria-label]="'Qu’est-ce que : ' + entree().terme + ' ?'"
-        [attr.aria-describedby]="id" [attr.aria-expanded]="ouverte()" data-test="info"
-        (click)="basculer($event)" (focus)="ouverte.set(true)" (blur)="ouverte.set(false)"
-        (keydown.escape)="ouverte.set(false)">?</button>
-      <span class="info-texte" role="tooltip" [id]="id" [class.visible]="ouverte()">{{ entree().phrase }}</span>
-    </span>
+    @if (phrase(); as texte) {
+      <span class="info-bulle" (mouseenter)="ouverte.set(true)" (mouseleave)="ouverte.set(false)">
+        <button type="button" class="info-bouton" [attr.aria-label]="'Qu’est-ce que : ' + nom() + ' ?'"
+          [attr.aria-describedby]="id" [attr.aria-expanded]="ouverte()" data-test="info"
+          (click)="basculer($event)" (focus)="ouverte.set(true)" (blur)="ouverte.set(false)"
+          (keydown.escape)="ouverte.set(false)">?</button>
+        <span class="info-texte" role="tooltip" [id]="id" [class.visible]="ouverte()">{{ texte }}</span>
+      </span>
+    }
   `,
   styles: `
     .info-bulle { position: relative; display: inline-block; vertical-align: middle; margin-left: 6px; font-weight: 400; text-transform: none; letter-spacing: 0; }
@@ -66,7 +55,12 @@ let numero = 0;
 })
 export class InfoBulle {
   readonly terme = input.required<Terme>();
-  protected readonly entree = computed(() => GLOSSAIRE[this.terme()]);
+  private readonly parametres = toSignal(
+    inject(SupportsService).parametresPublics().pipe(catchError(() => of(null as ParametresPublics | null))),
+    { initialValue: null },
+  );
+  protected readonly nom = computed(() => GLOSSAIRE[this.terme()].terme);
+  protected readonly phrase = computed(() => phraseInfoBulle(this.terme(), this.parametres()));
   protected readonly ouverte = signal(false);
   protected readonly id = `info-${++numero}`;
 

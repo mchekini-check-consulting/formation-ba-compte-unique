@@ -106,6 +106,9 @@ describe('FormulaireVirement (CU-147)', () => {
     await envoyer('form.saisie');
     expect(virements.preparer).not.toHaveBeenCalled();
     expect(page.querySelector('[role=alert]')?.textContent).toBe('Montant invalide');
+    // Lot 7 : sous le champ Montant, relié à lui.
+    expect(page.querySelector('#vir-montant-erreur')?.textContent).toBe('Montant invalide');
+    expect(page.querySelector('#vir-montant')?.getAttribute('aria-describedby')).toBe('vir-montant-erreur');
   });
 
   it('critère 7 : un libellé de plus de 140 caractères est refusé, sans appel', async () => {
@@ -115,6 +118,7 @@ describe('FormulaireVirement (CU-147)', () => {
     await envoyer('form.saisie');
     expect(virements.preparer).not.toHaveBeenCalled();
     expect(page.querySelector('[role=alert]')?.textContent).toBe('Libellé trop long');
+    expect(page.querySelector('[data-erreur^="vir-libelle"], [data-erreur^="libelle-"]')?.textContent).toBe('Libellé trop long');
   });
 
   it.each([

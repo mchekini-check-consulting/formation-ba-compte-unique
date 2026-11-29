@@ -27,12 +27,11 @@
       @default {
         <div class="field">
           <label for="code-signature">Code de signature reçu par SMS *</label>
-          <input id="code-signature" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 chiffres" [value]="code()" (input)="saisirCode($event)">
-          <div class="hint">Valable 5 minutes. Trois erreurs annulent l'opération de signature.</div>
+          <input id="code-signature" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 chiffres" [value]="code()" (input)="saisirCode($event)"
+            [attr.aria-invalid]="!!message()" [attr.aria-describedby]="message() ? 'code-signature-erreur' : 'code-signature-aide'">
+          <app-erreur-champ pour="code-signature" [message]="message()" />
+          <div class="hint" id="code-signature-aide">Valable 5 minutes. Trois erreurs annulent l'opération de signature.</div>
         </div>
-        @if (message()) {
-          <div class="notice err" role="alert">{{ message() }}</div>
-        }
         <div class="actions">
           <button type="button" class="pbtn ghost" [disabled]="enCours()" (click)="demanderAnnulation()">Annuler la signature</button>
           <button type="button" class="pbtn" [disabled]="enCours()" (click)="signer()">{{ enCours() ? 'Signature en cours…' : 'Signer' }}</button>

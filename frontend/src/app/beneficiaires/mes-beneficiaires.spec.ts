@@ -129,6 +129,8 @@ describe('MesBeneficiaires (CU-146)', () => {
     await envoyer('form.ajout');
     expect(service.ajouter).not.toHaveBeenCalled();
     expect(page.querySelector('[role=alert]')?.textContent).toBe('Indiquez un nom pour ce bénéficiaire');
+    // Lot 7 : sous le champ du nom, relié à lui.
+    expect(page.querySelector('#benef-nom')?.getAttribute('aria-describedby')).toBe('benef-nom-erreur');
   });
 
   it.each([
@@ -191,6 +193,7 @@ describe('MesBeneficiaires (CU-146)', () => {
     await cliquer('Modifier le libellé');
     await envoyer('form.renommer');
     expect(page.querySelector('[role=alert]')?.textContent).toBe('Libellé trop long');
+    expect(page.querySelector('[data-erreur^="vir-libelle"], [data-erreur^="libelle-"]')?.textContent).toBe('Libellé trop long');
     await cliquer('Annuler');
     expect(page.querySelector('form.renommer')).toBeNull();
   });

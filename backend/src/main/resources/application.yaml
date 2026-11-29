@@ -161,10 +161,22 @@ app:
   # Modifiables sans toucher au code (variables MENTION_* de helm.yaml) ; vide : la mention n'est pas affichée.
   mentions:
     taux-non-garanti: "${MENTION_TAUX_NON_GARANTI:Taux non garanti.}"
-    perte-capital-uc: "${MENTION_PERTE_CAPITAL_UC:Les unités de compte présentent un risque de perte en capital.}"
+    perte-capital-uc: "${MENTION_PERTE_CAPITAL_UC:Les unités de compte présentent un risque de perte en capital. L'assureur ne s'engage que sur le nombre d'unités de compte, et non sur leur valeur, qui peut évoluer à la hausse comme à la baisse.}"
     performances-passees: "${MENTION_PERFORMANCES_PASSEES:Les performances passées ne préjugent pas des performances futures.}"
     capital-garanti-fonds-euros: "${MENTION_CAPITAL_GARANTI_FONDS_EUROS:Le capital net investi sur le fonds en euros est garanti par l'assureur.}"
     non-cote: "${MENTION_NON_COTE:Ce support non coté peut être difficile à revendre : le délai de sortie peut être long et sa valeur peut baisser. Le capital investi n'est pas garanti.}"
+  # Lot 7 (PO, 29/11/2026) : info-bulles d'une phrase, textes proposés pour relecture du PO puis validation de la
+  # conformité ; modifiables sans toucher au code (variables INFOBULLE_* de helm.yaml) ; vide : pas d'info-bulle.
+  # {cle} est remplacé par la mention de même clé (une seule source, ex. {capital-garanti-fonds-euros}).
+  infobulles:
+    unite-de-compte: "${INFOBULLE_UNITE_DE_COMPTE:Une unité de compte est un support d'investissement (actions, obligations, immobilier…) dont la valeur peut monter comme baisser.}"
+    valeur-liquidative: "${INFOBULLE_VALEUR_LIQUIDATIVE:La valeur liquidative est le prix d'une part d'un support, calculé à une date donnée.}"
+    niveau-risque: "${INFOBULLE_NIVEAU_RISQUE:Le niveau de risque va de 1 (le plus faible) à 7 (le plus élevé) : plus il est haut, plus la valeur du support peut varier.}"
+    non-cote: "${INFOBULLE_NON_COTE:Un support non coté investit dans des actifs qui ne s'échangent pas en Bourse, comme l'immobilier ou des entreprises non cotées.}"
+    fonds-euros: "${INFOBULLE_FONDS_EUROS:Support sécurisé : {capital-garanti-fonds-euros} Le taux servi chaque année n'est pas garanti à l'avance.}"
+    gestion-pilotee: "${INFOBULLE_GESTION_PILOTEE:En gestion pilotée, la banque répartit votre épargne entre les supports selon votre profil de gestion.}"
+    gestion-libre: "${INFOBULLE_GESTION_LIBRE:En gestion libre, vous choisissez vous-même les supports sur lesquels votre épargne est investie.}"
+    plafond-retraite: "${INFOBULLE_PLAFOND_RETRAITE:Le plafond épargne retraite est le montant de versements sur un PER que vous pouvez déduire de vos revenus, indiqué sur votre avis d'imposition.}"
   virements:
     # CU-147 critère 5 : plafond d'un virement en centimes, à valider avec la conformité. 0 = pas de plafond.
     plafond-centimes: ${VIREMENTS_PLAFOND_CENTIMES:0}

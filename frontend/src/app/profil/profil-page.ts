@@ -4,6 +4,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { SuiviSession } from '../session/suivi-session';
 import { Tunnel, pageSuivante } from '../tunnel/tunnel';
 import { InfoBulle } from '../pedagogie/info-bulle';
+import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { EtatProfil, LIBELLES_PROFIL, LIBELLES_STATUT, Profil, ProfilService, QUESTIONS, Question, reponsesDe } from './profil';
 
 type Message = { texte: string; erreur: boolean };
@@ -24,7 +25,7 @@ export function formaterJour(date: string): string {
 // des versions avec leur date.
 @Component({
   selector: 'app-profil-page',
-  imports: [Tunnel, InfoBulle],
+  imports: [Tunnel, InfoBulle, ErreurChamp],
   template: `
     <div class="page">
       <app-tunnel [produit]="produit ?? 'PER'" etape="profil" [actif]="produit !== null">
@@ -83,9 +84,7 @@ export function formaterJour(date: string): string {
                         @if (q.aide) {
                           <small>{{ q.aide }}</small>
                         }
-                        @if (erreurs()[q.id]; as erreur) {
-                          <span class="ko" [id]="q.id + '-erreur'">{{ erreur }}</span>
-                        }
+                        <app-erreur-champ [pour]="q.id" [message]="erreurs()[q.id]" />
                       </div>
                     }
                   </fieldset>

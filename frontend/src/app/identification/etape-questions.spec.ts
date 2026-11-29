@@ -53,7 +53,7 @@ describe('EtapeQuestions', () => {
   it('garde le bouton grisé et affiche un message sous chaque question sans réponse', async () => {
     expect(boutonInactif()).toBe(true);
     await continuer();
-    expect(page.querySelectorAll('.msg-err').length).toBe(4);
+    expect(page.querySelectorAll('.erreur-champ').length).toBe(4);
     expect(page.textContent).toContain("Vous devez accepter le traitement de vos données d'identité pour continuer.");
     expect(validees).toBeUndefined();
   });

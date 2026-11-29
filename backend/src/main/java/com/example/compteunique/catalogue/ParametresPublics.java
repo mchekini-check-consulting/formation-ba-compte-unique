@@ -34,10 +34,14 @@ public class ParametresPublics {
 	/** Seuls champs exposés sans connexion (aucune donnée de cliente). */
 	public record Vue(Map<Produit, BigDecimal> fraisUcPct, FondsEuros fondsEurosAv, FondsEuros fondsEurosPer,
 			Map<String, String> famillesCategories, Map<Produit, BigDecimal> fraisEntreePct,
-			Map<String, String> mentions) {
+			Map<String, String> mentions, Map<String, String> infoBulles) {
 	}
 
 	/** Lot 7 : mentions réglementaires (app.mentions.*, variables MENTION_* de helm.yaml). */
+	/** Lot 7 (PO, 29/11/2026) : info-bulles d'une phrase (app.infobulles.*, variables INFOBULLE_* de helm.yaml). */
+	static final List<String> INFO_BULLES = List.of("unite-de-compte", "valeur-liquidative", "niveau-risque", "non-cote",
+			"fonds-euros", "gestion-pilotee", "gestion-libre", "plafond-retraite");
+
 	static final List<String> MENTIONS = List.of("taux-non-garanti", "capital-garanti-fonds-euros",
 			"perte-capital-uc", "performances-passees", "non-cote");
 
@@ -47,6 +51,7 @@ public class ParametresPublics {
 	private final Map<String, String> familles;
 	private final Map<Produit, BigDecimal> fraisEntree = new EnumMap<>(Produit.class);
 	private final Map<String, String> mentions = new LinkedHashMap<>();
+	private final Map<String, String> infoBulles = new LinkedHashMap<>();
 
 	@Autowired
 	public ParametresPublics(SupportsEligibles eligibles,
@@ -71,6 +76,12 @@ public class ParametresPublics {
 				this.mentions.put(cle, texte);
 			}
 		}
+		for (String cle : INFO_BULLES) {
+			String texte = configuration.getProperty("app.infobulles." + cle, "").strip();
+			if (!texte.isEmpty()) {
+				this.infoBulles.put(cle, texte);
+			}
+		}
 	}
 
 	/** Fonds en euros de l'assurance vie seul (les autres paramètres vides). */
@@ -84,7 +95,7 @@ public class ParametresPublics {
 			frais.put(p, eligibles.fraisContrat(p));
 		}
 		return new Vue(frais, fondsEurosAv, fondsEurosPer, familles, Collections.unmodifiableMap(fraisEntree),
-				Collections.unmodifiableMap(mentions));
+				Collections.unmodifiableMap(mentions), Collections.unmodifiableMap(infoBulles));
 	}
 
 	private static FondsEuros fonds(String tauxBrutVise, String date, String frais, String tauxServi) {

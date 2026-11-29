@@ -46,7 +46,7 @@ class ParametresPublicsTest {
 		JsonNode json = JsonMapper.builder().build().valueToTree(reponse.getBody());
 
 		assertThat(champs(json)).containsExactlyInAnyOrder("fraisUcPct", "fondsEurosAv", "fondsEurosPer",
-				"famillesCategories", "fraisEntreePct", "mentions");
+				"famillesCategories", "fraisEntreePct", "mentions", "infoBulles");
 		assertThat(champs(json.get("fraisUcPct"))).containsExactlyInAnyOrder("PER", "AV");
 		assertThat(champs(json.get("fondsEurosAv"))).containsExactlyInAnyOrder("tauxBrutVisePct", "dateMiseAJour",
 				"fraisGestionPct", "tauxServiPct");
@@ -97,6 +97,18 @@ class ParametresPublicsTest {
 		assertThat(vue.mentions()).containsOnly(java.util.Map.entry("taux-non-garanti", "Taux non garanti."));
 		assertThat(vue.fraisEntreePct().get(Produit.AV)).isEqualByComparingTo("0");
 		assertThat(vue.fraisEntreePct().get(Produit.PER)).isNull();
+	}
+
+	@Test
+	@DisplayName("Lot 7 (PO 29/11) : info-bulles lues dans la configuration, la mention entre accolades est gardée telle quelle")
+	void infoBulles() {
+		var configuration = new MockEnvironment()
+				.withProperty("app.infobulles.fonds-euros", "Support sécurisé : {capital-garanti-fonds-euros}")
+				.withProperty("app.infobulles.non-cote", "");
+		var vue = new ParametresPublics(eligibles, "2.90", "", "", "", "", "", "", "", "", configuration).lire();
+
+		assertThat(vue.infoBulles()).containsOnly(
+				java.util.Map.entry("fonds-euros", "Support sécurisé : {capital-garanti-fonds-euros}"));
 	}
 
 }

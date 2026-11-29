@@ -42,19 +42,19 @@
             <option [selected]="identite().civilite === 'Mme'">Mme</option>
           </select></div>
         <div class="field"><label for="id-nomNaissance">Nom de naissance <span class="req">*</span></label>
-          <input id="id-nomNaissance" autocomplete="family-name" [value]="identite().nomNaissance" (input)="maj('nomNaissance', $event)" [attr.aria-invalid]="!!erreurs().nomNaissance">
-          <div class="error">{{ erreurs().nomNaissance }}</div></div>
+          <input id="id-nomNaissance" autocomplete="family-name" [value]="identite().nomNaissance" (input)="maj('nomNaissance', $event)" [attr.aria-invalid]="!!erreurs().nomNaissance" [attr.aria-describedby]="erreurs().nomNaissance ? 'id-nomNaissance-erreur' : null">
+          <app-erreur-champ pour="id-nomNaissance" [message]="erreurs().nomNaissance" /></div>
         <div class="field"><label for="id-nomUsage">Nom d'usage</label>
           <input id="id-nomUsage" [value]="identite().nomUsage" (input)="maj('nomUsage', $event)"><div class="hint">Facultatif</div></div>
         <div class="field"><label for="id-prenoms">Prénoms <span class="req">*</span></label>
-          <input id="id-prenoms" autocomplete="given-name" [value]="identite().prenoms" (input)="maj('prenoms', $event)" [attr.aria-invalid]="!!erreurs().prenoms">
-          <div class="error">{{ erreurs().prenoms }}</div></div>
+          <input id="id-prenoms" autocomplete="given-name" [value]="identite().prenoms" (input)="maj('prenoms', $event)" [attr.aria-invalid]="!!erreurs().prenoms" [attr.aria-describedby]="erreurs().prenoms ? 'id-prenoms-erreur' : null">
+          <app-erreur-champ pour="id-prenoms" [message]="erreurs().prenoms" /></div>
         <div class="field"><label for="id-dateNaissance">Date de naissance <span class="req">*</span></label>
-          <input id="id-dateNaissance" class="mono" placeholder="JJ/MM/AAAA" [value]="identite().dateNaissance" (input)="maj('dateNaissance', $event)" [attr.aria-invalid]="!!erreurs().dateNaissance">
-          <div class="error">{{ erreurs().dateNaissance }}</div></div>
+          <input id="id-dateNaissance" class="mono" placeholder="JJ/MM/AAAA" [value]="identite().dateNaissance" (input)="maj('dateNaissance', $event)" [attr.aria-invalid]="!!erreurs().dateNaissance" [attr.aria-describedby]="erreurs().dateNaissance ? 'id-dateNaissance-erreur' : null">
+          <app-erreur-champ pour="id-dateNaissance" [message]="erreurs().dateNaissance" /></div>
         <div class="field"><label for="id-communeNaissance">Commune de naissance <span class="req">*</span></label>
-          <input id="id-communeNaissance" [value]="identite().communeNaissance" (input)="maj('communeNaissance', $event)" [attr.aria-invalid]="!!erreurs().communeNaissance">
-          <div class="error">{{ erreurs().communeNaissance }}</div></div>
+          <input id="id-communeNaissance" [value]="identite().communeNaissance" (input)="maj('communeNaissance', $event)" [attr.aria-invalid]="!!erreurs().communeNaissance" [attr.aria-describedby]="erreurs().communeNaissance ? 'id-communeNaissance-erreur' : null">
+          <app-erreur-champ pour="id-communeNaissance" [message]="erreurs().communeNaissance" /></div>
         <div class="field full"><label for="id-paysNaissance">Pays de naissance <span class="req">*</span></label>
           <select id="id-paysNaissance" (change)="maj('paysNaissance', $event)">
             @for (p of paysNaissance; track p.code) {
@@ -64,13 +64,13 @@
       </div>
       <div class="field nationalite">
         <span class="lab" id="lab-nationalite">Nationalité <span class="req">*</span></span>
-        <div class="checks" role="radiogroup" aria-labelledby="lab-nationalite">
+        <div class="checks" role="radiogroup" aria-labelledby="lab-nationalite" [attr.aria-describedby]="erreurs().nationalite ? 'id-nationalite-erreur' : null">
           @for (n of nationalites; track n.code; let premier = $first) {
             <label><input type="radio" name="nationalite" [id]="premier ? 'id-nationalite' : 'id-nationalite-' + n.code" [value]="n.code" [checked]="identite().nationalite === n.code" (change)="maj('nationalite', $event)"> {{ n.libelle }}</label>
           }
         </div>
         <div class="hint">Une seule catégorie possible</div>
-        <div class="error">{{ erreurs().nationalite }}</div>
+        <app-erreur-champ pour="id-nationalite" [message]="erreurs().nationalite" />
       </div>
     </fieldset>
 
@@ -78,16 +78,16 @@
       <legend>Adresse postale</legend>
       <div class="grid">
         <div class="field full"><label for="id-voie">Numéro et voie <span class="req">*</span></label>
-          <input id="id-voie" autocomplete="address-line1" [value]="identite().voie" (input)="maj('voie', $event)" [attr.aria-invalid]="!!erreurs().voie">
-          <div class="error">{{ erreurs().voie }}</div></div>
+          <input id="id-voie" autocomplete="address-line1" [value]="identite().voie" (input)="maj('voie', $event)" [attr.aria-invalid]="!!erreurs().voie" [attr.aria-describedby]="erreurs().voie ? 'id-voie-erreur' : null">
+          <app-erreur-champ pour="id-voie" [message]="erreurs().voie" /></div>
         <div class="field full"><label for="id-complement">Complément d'adresse</label>
           <input id="id-complement" autocomplete="address-line2" [value]="identite().complement" (input)="maj('complement', $event)"><div class="hint">Facultatif : bâtiment, étage, boîte</div></div>
         <div class="field"><label for="id-codePostal">Code postal <span class="req">*</span></label>
-          <input id="id-codePostal" class="mono" inputmode="numeric" maxlength="5" autocomplete="postal-code" [value]="identite().codePostal" (input)="maj('codePostal', $event)" [attr.aria-invalid]="!!erreurs().codePostal">
-          <div class="error">{{ erreurs().codePostal }}</div></div>
+          <input id="id-codePostal" class="mono" inputmode="numeric" maxlength="5" autocomplete="postal-code" [value]="identite().codePostal" (input)="maj('codePostal', $event)" [attr.aria-invalid]="!!erreurs().codePostal" [attr.aria-describedby]="erreurs().codePostal ? 'id-codePostal-erreur' : null">
+          <app-erreur-champ pour="id-codePostal" [message]="erreurs().codePostal" /></div>
         <div class="field"><label for="id-ville">Ville <span class="req">*</span></label>
-          <input id="id-ville" autocomplete="address-level2" [value]="identite().ville" (input)="maj('ville', $event)" [attr.aria-invalid]="!!erreurs().ville">
-          <div class="error">{{ erreurs().ville }}</div></div>
+          <input id="id-ville" autocomplete="address-level2" [value]="identite().ville" (input)="maj('ville', $event)" [attr.aria-invalid]="!!erreurs().ville" [attr.aria-describedby]="erreurs().ville ? 'id-ville-erreur' : null">
+          <app-erreur-champ pour="id-ville" [message]="erreurs().ville" /></div>
         <div class="field full"><label for="id-paysAdresse">Pays de l'adresse <span class="req">*</span></label>
           <select id="id-paysAdresse" (change)="maj('paysAdresse', $event)">
             @for (p of paysAdresse; track p) {
@@ -101,17 +101,17 @@
       <legend>Contact</legend>
       <div class="grid">
         <div class="field full"><label for="id-email">Adresse e-mail <span class="req">*</span></label>
-          <input id="id-email" type="email" autocomplete="email" [value]="identite().email" (input)="maj('email', $event)" [attr.aria-invalid]="!!erreurs().email">
+          <input id="id-email" type="email" autocomplete="email" [value]="identite().email" (input)="maj('email', $event)" [attr.aria-invalid]="!!erreurs().email" [attr.aria-describedby]="erreurs().email ? 'id-email-erreur' : null">
           <div class="hint">Votre identifiant vous sera envoyé à cette adresse</div>
-          <div class="error">{{ erreurs().email }}</div></div>
+          <app-erreur-champ pour="id-email" [message]="erreurs().email" /></div>
         <div class="field"><label for="id-mobile">Téléphone mobile <span class="req">*</span></label>
-          <input id="id-mobile" class="mono" type="tel" autocomplete="tel" placeholder="06 00 00 00 00" [value]="identite().mobile" (input)="maj('mobile', $event)" [attr.aria-invalid]="!!erreurs().mobile">
+          <input id="id-mobile" class="mono" type="tel" autocomplete="tel" placeholder="06 00 00 00 00" [value]="identite().mobile" (input)="maj('mobile', $event)" [attr.aria-invalid]="!!erreurs().mobile" [attr.aria-describedby]="erreurs().mobile ? 'id-mobile-erreur' : null">
           <div class="hint">Reçoit le code de signature</div>
-          <div class="error">{{ erreurs().mobile }}</div></div>
+          <app-erreur-champ pour="id-mobile" [message]="erreurs().mobile" /></div>
         <div class="field"><label for="id-fixe">Téléphone fixe</label>
-          <input id="id-fixe" class="mono" type="tel" [value]="identite().fixe" (input)="maj('fixe', $event)" [attr.aria-invalid]="!!erreurs().fixe">
+          <input id="id-fixe" class="mono" type="tel" [value]="identite().fixe" (input)="maj('fixe', $event)" [attr.aria-invalid]="!!erreurs().fixe" [attr.aria-describedby]="erreurs().fixe ? 'id-fixe-erreur' : null">
           <div class="hint">Facultatif</div>
-          <div class="error">{{ erreurs().fixe }}</div></div>
+          <app-erreur-champ pour="id-fixe" [message]="erreurs().fixe" /></div>
       </div>
     </fieldset>
 
@@ -127,11 +127,11 @@
           </select>
           <div class="hint">Le passeport n'est pas accepté.</div></div>
         <div class="field"><label for="id-numeroPiece">Numéro de la pièce <span class="req">*</span></label>
-          <input id="id-numeroPiece" class="mono" [value]="identite().numeroPiece" (input)="maj('numeroPiece', $event)" [attr.aria-invalid]="!!erreurs().numeroPiece">
-          <div class="error">{{ erreurs().numeroPiece }}</div></div>
+          <input id="id-numeroPiece" class="mono" [value]="identite().numeroPiece" (input)="maj('numeroPiece', $event)" [attr.aria-invalid]="!!erreurs().numeroPiece" [attr.aria-describedby]="erreurs().numeroPiece ? 'id-numeroPiece-erreur' : null">
+          <app-erreur-champ pour="id-numeroPiece" [message]="erreurs().numeroPiece" /></div>
         <div class="field"><label for="id-dateExpiration">Date d'expiration <span class="req">*</span></label>
-          <input id="id-dateExpiration" class="mono" placeholder="JJ/MM/AAAA" [value]="identite().dateExpiration" (input)="maj('dateExpiration', $event)" [attr.aria-invalid]="!!erreurs().dateExpiration">
-          <div class="error">{{ erreurs().dateExpiration }}</div></div>
+          <input id="id-dateExpiration" class="mono" placeholder="JJ/MM/AAAA" [value]="identite().dateExpiration" (input)="maj('dateExpiration', $event)" [attr.aria-invalid]="!!erreurs().dateExpiration" [attr.aria-describedby]="erreurs().dateExpiration ? 'id-dateExpiration-erreur' : null">
+          <app-erreur-champ pour="id-dateExpiration" [message]="erreurs().dateExpiration" /></div>
       </div>
       <div class="notice info">Une carte nationale d'identité ou un titre de séjour en cours de validité vous rend résidente française.</div>
     </fieldset>

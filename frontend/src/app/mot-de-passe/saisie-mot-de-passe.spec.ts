@@ -51,6 +51,8 @@ describe('SaisieMotDePasseComponent', () => {
   it('signale une confirmation différente, sans rien transmettre et sans vider les champs', async () => {
     await valider(CONFORME, 'Abcdefghij1?');
     expect(alerte()).toContain(MESSAGE_CONFIRMATION_DIFFERENTE);
+    // Lot 7 : sous les deux champs, relié à eux.
+    expect(page.querySelector('#confirmation')?.getAttribute('aria-describedby')).toBe('mot-de-passe-erreur');
     expect(emis).toEqual([]);
     expect(champ('motDePasse').value).toBe(CONFORME);
     await valider(CONFORME, CONFORME);

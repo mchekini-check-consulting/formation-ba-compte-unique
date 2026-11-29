@@ -43,6 +43,8 @@ export interface ParametresPublics {
   fraisEntreePct?: Record<Produit, number | null>;
   /** Lot 7 : mentions réglementaires renseignées (taux-non-garanti, perte-capital-uc, performances-passees, non-cote). */
   mentions?: Record<string, string>;
+  /** Lot 7 (PO 29/11) : phrases des info-bulles par terme, {cle} = mention de même clé. */
+  infoBulles?: Record<string, string>;
 }
 
 /** Fonds en euros d'un produit ; un champ null n'est pas affiché (D7 : taux servi non fixé). */
