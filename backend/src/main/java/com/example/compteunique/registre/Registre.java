@@ -107,10 +107,13 @@ public class Registre {
 						.orElse(null));
 	}
 
-	/** Positions avec leur prix moyen en pleine précision. */
+	/**
+	 * Positions du jour, avec leur prix moyen en pleine précision. Décision PO du 30/11/2026 : un mouvement dont la date
+	 * de valeur est postérieure à la date métier ne compte pas encore.
+	 */
 	@Transactional(readOnly = true)
 	List<Position> positionsDetaillees(String numeroContrat) {
-		return CalculPositions.positions(mouvements(numeroContrat));
+		return CalculPositions.positions(auPlusTard(mouvements(numeroContrat), dateMetier.aujourdhui()));
 	}
 
 	/** Mouvements du contrat, annulés compris, dans l'ordre. Hors dev et qualif, jamais de reprise de test. */
@@ -286,7 +289,12 @@ public class Registre {
 
 	/** Mouvements connus à l'instantané : enregistrés avant lui, et pas datés d'un jour métier postérieur. */
 	private static List<MouvementRegistre> jusquA(List<MouvementRegistre> tous, LocalDate jour, long dernier) {
-		return tous.stream().filter(m -> m.getId() <= dernier && !m.getDateMetier().isAfter(jour)).toList();
+		return auPlusTard(tous, jour).stream().filter(m -> m.getId() <= dernier && !m.getDateMetier().isAfter(jour)).toList();
+	}
+
+	/** Mouvements dont la date de valeur est atteinte à ce jour. */
+	private static List<MouvementRegistre> auPlusTard(List<MouvementRegistre> tous, LocalDate jour) {
+		return tous.stream().filter(m -> !m.getDateValeur().isAfter(jour)).toList();
 	}
 
 	private static boolean identiques(List<Position> a, List<Position> b) {
