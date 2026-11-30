@@ -1,7 +1,6 @@
 package com.example.compteunique.ordres;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.DayOfWeek;
@@ -9,12 +8,14 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,12 +23,15 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.compteunique.arrondi.Arrondi;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.SupportUc;
+import com.example.compteunique.catalogue.FondsEuros;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.evenements.ConfigurationKafka.Topic;
 import com.example.compteunique.evenements.Evenements;
 import com.example.compteunique.logging.Loggable;
+import com.example.compteunique.ordres.OrdreRepository.NombreParContrat;
 
 /**
  * CU-376 (TECH-08) : fonctions publiques du module Ordres (ADR-001, sections 2 à 4).
@@ -167,7 +171,7 @@ public class OrdresService {
 	/** Parts × dernière valeur liquidative du catalogue, en euros ; vide si la VL n'est pas connue. */
 	private Optional<BigDecimal> valoriser(BigDecimal parts, String codeIsin) {
 		return catalogue.support(codeIsin).map(SupportUc::valeurLiquidative)
-				.map(vl -> parts.multiply(vl).setScale(2, RoundingMode.HALF_EVEN));
+				.map(vl -> parts.multiply(vl).setScale(2, Arrondi.MODE));
 	}
 
 	/** Les 50 derniers ordres (page de test). */
@@ -176,11 +180,35 @@ public class OrdresService {
 		return ordres.findTop50ByOrderByDemandeLeDesc();
 	}
 
-	/** Dev et qualif seulement : efface les ordres et les positions de test (refusé ailleurs). */
+	/** Ordres d'un contrat face à la remise à zéro de test : supprimés (contrat de test) ou conservés, par statut. */
+	public record Vidage(String numeroContrat, boolean supprime, Map<StatutOrdre, Long> ordres) {
+	}
+
+	/** Dev et qualif seulement : ce que la remise à zéro supprimerait et conserverait, par contrat. */
+	@Transactional(readOnly = true)
+	public List<Vidage> apercuVidage() {
+		Set<String> deTest = positions.contratsDeTest(
+				ordres.compterParContrat().stream().map(NombreParContrat::getNumeroContrat).distinct().toList());
+		Map<String, Map<StatutOrdre, Long>> parContrat = new TreeMap<>();
+		for (NombreParContrat n : ordres.compterParContrat()) {
+			parContrat.computeIfAbsent(n.getNumeroContrat(), c -> new EnumMap<>(StatutOrdre.class)).put(n.getStatut(),
+					n.getNombre());
+		}
+		return parContrat.entrySet().stream()
+				.map(e -> new Vidage(e.getKey(), deTest.contains(e.getKey()), e.getValue())).toList();
+	}
+
+	/**
+	 * Dev et qualif seulement (refusé ailleurs) : efface les positions de test et les ordres des contrats de test. Jamais
+	 * un ordre de souscription (décision PO du 30/11/2026, D11 option C).
+	 */
 	@Transactional
 	public void viderOrdresEtPositionsDeTest() {
+		List<String> contrats = apercuVidage().stream().filter(Vidage::supprime).map(Vidage::numeroContrat).toList();
 		positions.viderPositionsDeTest();
-		ordres.deleteAllInBatch();
+		if (!contrats.isEmpty()) {
+			ordres.supprimerContrats(contrats);
+		}
 	}
 
 	/**
@@ -246,6 +274,7 @@ public class OrdresService {
 			throw new DemandeInvalide("Le type d'ordre est obligatoire : versement, rachat ou arbitrage.");
 		}
 		validerQuantite(demande);
+		refuserPartsDuFondsEnEuros(demande);
 		boolean depart = demande.type() != TypeOrdre.VERSEMENT;
 		boolean arrivee = demande.type() != TypeOrdre.RACHAT;
 		if (depart != (demande.supportDepart() != null) || arrivee != (demande.supportArrivee() != null)) {
@@ -256,9 +285,16 @@ public class OrdresService {
 			throw new DemandeInvalide("Un arbitrage doit changer de support.");
 		}
 		for (String support : new String[] { demande.supportDepart(), demande.supportArrivee() }) {
-			if (support != null && catalogue.support(support).isEmpty()) {
+			if (support != null && !FondsEuros.est(support) && catalogue.support(support).isEmpty()) {
 				throw new DemandeInvalide("Support inconnu : " + support + ".");
 			}
+		}
+	}
+
+	// Décision PO du 29/11/2026 (D2) : le fonds en euros n'a pas de parts.
+	private static void refuserPartsDuFondsEnEuros(DemandeOrdre demande) {
+		if (demande.nombreParts() != null && FondsEuros.est(demande.supportDepart())) {
+			throw new DemandeInvalide("Le fonds en euros n'a pas de parts : indiquez un montant en euros.");
 		}
 	}
 

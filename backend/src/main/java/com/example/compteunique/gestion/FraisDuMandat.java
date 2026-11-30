@@ -1,13 +1,13 @@
 package com.example.compteunique.gestion;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.util.List;
 import java.util.Map;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.compteunique.arrondi.Arrondi;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.SupportUc;
 import com.example.compteunique.datemetier.DateMetier;
@@ -62,11 +62,11 @@ public class FraisDuMandat {
 					.orElse(BigDecimal.ZERO);
 			coutSupports = coutSupports.add(position.getValue().multiply(fraisSupport));
 		}
-		BigDecimal fraisCliente = encours.multiply(taux).divide(CENT, 2, RoundingMode.HALF_EVEN);
-		BigDecimal coutReel = coutSupports.divide(CENT, 2, RoundingMode.HALF_EVEN);
+		BigDecimal fraisCliente = encours.multiply(taux).divide(CENT, 2, Arrondi.MODE);
+		BigDecimal coutReel = coutSupports.divide(CENT, 2, Arrondi.MODE);
 		BigDecimal ecart = coutReel.subtract(fraisCliente).max(BigDecimal.ZERO);
 		return frais.save(new FraisMandat(contrat.getNumeroContrat(), dateMetier.maintenant().toOffsetDateTime(),
-				encours.setScale(2, RoundingMode.HALF_EVEN), taux, fraisCliente, coutReel, ecart));
+				encours.setScale(2, Arrondi.MODE), taux, fraisCliente, coutReel, ecart));
 	}
 
 	/** Les 50 derniers calculs (route de test). */

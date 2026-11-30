@@ -111,9 +111,15 @@ app:
     # CU-376 (TECH-08) : page /test/ordres (passer des ordres sur des contrats de test) et positions de test, en test
     # (local, dev, qualif) ; false en preprod et prod (helm.yaml) : routes absentes, positions de test jamais lues.
     ordres-simules: ${ORDRES_SIMULES:true}
+    # CU-377 (TECH-09) : page /test/execution (lancer la chaîne, réponse simulée de la société de gestion) en test
+    # (local, dev, qualif) ; false en preprod et prod (helm.yaml) : routes absentes, réponse toujours « acceptée ».
+    execution-simulee: ${EXECUTION_SIMULEE:true}
   ordres:
     # CU-376 : heure limite de prise en compte des ordres, selon la date métier (« 12 h, à confirmer », ADR-001 §7).
     heure-limite: ${ORDRES_HEURE_LIMITE:12:00}
+  parts:
+    # Décision PO du 29/11/2026 : nombre de décimales des parts (6 au plus).
+    decimales: ${PARTS_DECIMALES:6}
   alertes:
     # CU-382 : adresse de l'équipe pour les alertes (traitements en échec). Vide : alerte journalisée, pas d'e-mail.
     email: ${ALERTE_EQUIPE_EMAIL:alertes-equipe@hitechbank.test}
@@ -164,6 +170,8 @@ app:
     perte-capital-uc: "${MENTION_PERTE_CAPITAL_UC:Les unités de compte présentent un risque de perte en capital. L'assureur ne s'engage que sur le nombre d'unités de compte, et non sur leur valeur, qui peut évoluer à la hausse comme à la baisse.}"
     performances-passees: "${MENTION_PERFORMANCES_PASSEES:Les performances passées ne préjugent pas des performances futures.}"
     capital-garanti-fonds-euros: "${MENTION_CAPITAL_GARANTI_FONDS_EUROS:Le capital net investi sur le fonds en euros est garanti par l'assureur.}"
+    # PO (30/11/2026) : étiquette affichée à la place du niveau de risque du fonds en euros ; vide : rien d'affiché.
+    etiquette-fonds-euros: "${MENTION_ETIQUETTE_FONDS_EUROS:Capital garanti}"
     non-cote: "${MENTION_NON_COTE:Ce support non coté peut être difficile à revendre : le délai de sortie peut être long et sa valeur peut baisser. Le capital investi n'est pas garanti.}"
   # Lot 7 (PO, 29/11/2026) : info-bulles d'une phrase, textes proposés pour relecture du PO puis validation de la
   # conformité ; modifiables sans toucher au code (variables INFOBULLE_* de helm.yaml) ; vide : pas d'info-bulle.

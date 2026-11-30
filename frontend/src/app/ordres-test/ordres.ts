@@ -41,6 +41,10 @@ export interface OrdreTest {
   statut: 'DEMANDE' | 'EN_COURS' | 'EXECUTE' | 'REJETE' | 'ANNULE';
   /** Date et heure métier de l'annulation (Paris) ; vide si l'ordre n'est pas annulé. */
   annuleLe: string | null;
+  /** CU-377 : montant et parts réellement exécutés, qui remplacent l'estimation ; motif d'un rejet. */
+  montantReel?: number | null;
+  partsReelles?: number | null;
+  motifRejet?: string | null;
   montantDisponible: number;
   evenement: EvenementOrdre | null;
 }
@@ -51,6 +55,13 @@ export interface PositionTest {
   montant: number | null;
   nombreParts: number | null;
   enregistreeLe: string;
+}
+
+/** Ordres d'un contrat face à la remise à zéro : supprimés (contrat de test) ou conservés, par statut. */
+export interface VidageContrat {
+  numeroContrat: string;
+  supprime: boolean;
+  ordres: Partial<Record<OrdreTest['statut'], number>>;
 }
 
 export interface Disponible {
@@ -90,6 +101,11 @@ export class OrdresTestService {
 
   positions(): Observable<PositionTest[]> {
     return this.http.get<PositionTest[]>(`${this.url}/positions`);
+  }
+
+  /** Ordres supprimés et conservés par la remise à zéro, par contrat (rien n'est effacé). */
+  apercuVidage(): Observable<VidageContrat[]> {
+    return this.http.get<VidageContrat[]>(`${this.url}/vidage`);
   }
 
   vider(): Observable<void> {

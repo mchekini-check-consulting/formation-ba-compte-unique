@@ -164,6 +164,9 @@ class OrdresTestControllerTest {
 	@Test
 	@DisplayName("Vider les ordres et positions de test")
 	void vider() {
+		when(service.apercuVidage()).thenReturn(List.of(new OrdresService.Vidage("AV-TEST-0001", true,
+				java.util.Map.of(StatutOrdre.DEMANDE, 2L))));
+		assertThat(routes.apercuVidage()).singleElement().satisfies(v -> assertThat(v.supprime()).isTrue());
 		routes.vider();
 
 		verify(service).viderOrdresEtPositionsDeTest();

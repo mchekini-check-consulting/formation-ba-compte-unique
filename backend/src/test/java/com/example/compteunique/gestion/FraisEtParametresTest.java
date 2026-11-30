@@ -121,24 +121,31 @@ class FraisEtParametresTest {
 				avant);
 		when(mandats.findById(Produit.PER)).thenReturn(Optional.of(mandat));
 
-		assertThat(parametres.modifierGrille(1L, new BigDecimal("20"), new BigDecimal("9.5"))
+		assertThat(parametres.modifierGrille(1L, new BigDecimal("20"), new BigDecimal("9.5"), new BigDecimal("30"))
 				.getPartMinNonCotePct()).isEqualByComparingTo("9.5");
 		assertThat(ligne.getModifieLe()).isEqualTo(LE.toOffsetDateTime());
 		assertThat(ligne.isAValider()).isTrue();
-		assertThat(parametres.modifierQuota(ProfilGestion.DYNAMIQUE, new BigDecimal("10")).getPartMinNonCotePct())
+		assertThat(parametres.modifierQuota(ProfilGestion.DYNAMIQUE, new BigDecimal("10"), null).getPartMinNonCotePct())
 				.isEqualByComparingTo("10");
 		assertThat(parametres.modifierMandat(Produit.PER, new BigDecimal("1.20"), new BigDecimal("30000.00"))
 				.getMontantMinimum()).isEqualByComparingTo("30000");
 
-		assertThatThrownBy(() -> parametres.modifierGrille(1L, new BigDecimal("60"), new BigDecimal("50")))
+		// Décision PO du 30/11/2026 : part du fonds en euros dans la grille, refusée au-delà de 100 % ensemble.
+		assertThat(ligne.getPartFondsEurosPct()).isEqualByComparingTo("30");
+		assertThat(quota.getPartFondsEurosPct()).isEqualByComparingTo("0");
+		assertThatThrownBy(() -> parametres.modifierGrille(1L, new BigDecimal("20"), new BigDecimal("30"), new BigDecimal("80")))
 				.isInstanceOf(DemandeInvalide.class).hasMessageContaining("100 %");
-		assertThatThrownBy(() -> parametres.modifierGrille(1L, null, BigDecimal.ONE))
+		assertThatThrownBy(() -> parametres.modifierQuota(ProfilGestion.DYNAMIQUE, BigDecimal.ONE, new BigDecimal("-1")))
+				.isInstanceOf(DemandeInvalide.class).hasMessageContaining("fonds en euros");
+		assertThatThrownBy(() -> parametres.modifierGrille(1L, new BigDecimal("60"), new BigDecimal("50"), null))
+				.isInstanceOf(DemandeInvalide.class).hasMessageContaining("100 %");
+		assertThatThrownBy(() -> parametres.modifierGrille(1L, null, BigDecimal.ONE, null))
 				.isInstanceOf(DemandeInvalide.class).hasMessageStartingWith("La part minimale d'actifs");
-		assertThatThrownBy(() -> parametres.modifierGrille(2L, BigDecimal.ONE, BigDecimal.ONE))
+		assertThatThrownBy(() -> parametres.modifierGrille(2L, BigDecimal.ONE, BigDecimal.ONE, null))
 				.isInstanceOf(DemandeInvalide.class).hasMessage("Ligne de grille inconnue.");
-		assertThatThrownBy(() -> parametres.modifierQuota(ProfilGestion.DYNAMIQUE, new BigDecimal("101")))
+		assertThatThrownBy(() -> parametres.modifierQuota(ProfilGestion.DYNAMIQUE, new BigDecimal("101"), null))
 				.isInstanceOf(DemandeInvalide.class).hasMessageStartingWith("Le quota");
-		assertThatThrownBy(() -> parametres.modifierQuota(ProfilGestion.PRUDENT, BigDecimal.ONE))
+		assertThatThrownBy(() -> parametres.modifierQuota(ProfilGestion.PRUDENT, BigDecimal.ONE, null))
 				.isInstanceOf(DemandeInvalide.class);
 		assertThatThrownBy(() -> parametres.modifierMandat(Produit.PER, new BigDecimal("1.234"), BigDecimal.ONE))
 				.isInstanceOf(DemandeInvalide.class).hasMessageStartingWith("Le taux");

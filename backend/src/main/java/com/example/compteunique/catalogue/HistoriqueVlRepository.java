@@ -12,6 +12,10 @@ interface HistoriqueVlRepository extends JpaRepository<HistoriqueVl, Long> {
 
 	Optional<HistoriqueVl> findBySupportCodeIsinAndDateVl(String codeIsin, LocalDate dateVl);
 
+	/** CU-377 : première valeur datée de ces jours (bornes comprises), la plus ancienne d'abord. */
+	Optional<HistoriqueVl> findFirstBySupportCodeIsinAndDateVlBetweenOrderByDateVl(String codeIsin, LocalDate debut,
+			LocalDate fin);
+
 	List<HistoriqueVl> findBySupportCodeIsinOrderByDateVlDesc(String codeIsin);
 
 }

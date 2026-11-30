@@ -72,6 +72,16 @@ public class CatalogueService {
 		return historique.findBySupportCodeIsinAndDateVl(codeIsin, date).map(HistoriqueVl::getValeurLiquidative);
 	}
 
+	/**
+	 * CU-377 (décision PO du 29/11/2026, D1) : première valeur liquidative datée de `aPartirDe` ou après, sans dépasser
+	 * `jusquA`. Couvre les jours fériés, les VL mensuelles et le décalage du fichier de nuit. Vide : pas encore chargée.
+	 */
+	@Transactional(readOnly = true)
+	public Optional<ValeurLiquidative> premiereValeurLiquidative(String codeIsin, LocalDate aPartirDe, LocalDate jusquA) {
+		return historique.findFirstBySupportCodeIsinAndDateVlBetweenOrderByDateVl(codeIsin, aPartirDe, jusquA)
+				.map(h -> new ValeurLiquidative(h.getDateVl(), h.getValeurLiquidative(), h.getSource()));
+	}
+
 	/** Une valeur liquidative de l'historique : valeur, date et source (nom du fichier chargé). */
 	public record ValeurLiquidative(LocalDate dateVl, BigDecimal valeur, String source) {
 	}

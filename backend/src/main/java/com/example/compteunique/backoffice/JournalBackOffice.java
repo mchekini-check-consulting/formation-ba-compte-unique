@@ -15,7 +15,7 @@ import com.example.compteunique.logging.Loggable;
 
 /**
  * CU-382 (TECH-14) : journal back-office, premier module lecteur de Kafka et modèle pour les suivants. Il lit les
- * topics profil-client et catalogue sous son propre groupe (préfixe + « -journal ») et garde une trace de chaque
+ * topics profil-client, catalogue, ordres-executes et mouvements (CU-377, CU-378) sous son propre groupe (préfixe + « -journal ») et garde une trace de chaque
  * événement reçu. Un message n'est marqué « lu » qu'après l'enregistrement en base (validation après le traitement) ;
  * reçu deux fois, il n'est enregistré qu'une fois (règle 3 de l'ADR-001). La date gardée est la date métier du
  * message, jamais l'heure d'envoi de Kafka.
@@ -40,7 +40,8 @@ public class JournalBackOffice {
 	}
 
 	@KafkaListener(id = "journal-back-office",
-			topics = { "#{@configurationKafka.nomDe('PROFIL_CLIENT')}", "#{@configurationKafka.nomDe('CATALOGUE')}" },
+			topics = { "#{@configurationKafka.nomDe('PROFIL_CLIENT')}", "#{@configurationKafka.nomDe('CATALOGUE')}",
+					"#{@configurationKafka.nomDe('ORDRES_EXECUTES')}", "#{@configurationKafka.nomDe('MOUVEMENTS')}" },
 			groupId = "#{@configurationKafka.groupe('" + MODULE + "')}")
 	@Transactional
 	public void recevoir(ConsumerRecord<String, String> message) {

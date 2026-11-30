@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.compteunique.catalogue.FondsEuros;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.evenements.EvenementADistribuer;
 import com.example.compteunique.evenements.Evenements;
@@ -30,6 +31,7 @@ import com.example.compteunique.ordres.OrdresService.DemandeOrdre;
 import com.example.compteunique.ordres.OrdresService.Enregistrement;
 import com.example.compteunique.ordres.OrdresService.MontantInsuffisant;
 import com.example.compteunique.ordres.OrdresService.OrdreIntrouvable;
+import com.example.compteunique.ordres.OrdresService.Vidage;
 
 // CU-376 (TECH-08) : page de test /test/ordres (sans session, comme les autres /test/...). Aucun écran client ne
 // passe encore d'ordre et les positions ne viendront qu'avec TECH-10 : la testeuse passe des ordres sur des contrats
@@ -42,7 +44,8 @@ import com.example.compteunique.ordres.OrdresService.OrdreIntrouvable;
 // POST   /test/ordres/positions       : enregistrer une position de test {numeroContrat, codeIsin, montant | nombreParts}.
 // GET    /test/ordres/positions       : les 50 dernières positions de test.
 // GET    /test/ordres/disponible      : montant disponible ?contrat=&support=.
-// DELETE /test/ordres                 : vider les ordres et positions de test.
+// GET    /test/ordres/vidage          : ordres supprimés et conservés par la remise à zéro, par contrat.
+// DELETE /test/ordres                 : vider les ordres des contrats de test et les positions de test.
 // Absente en preprod et prod (ORDRES_SIMULES=false, helm.yaml : 404).
 @RestController
 @RequestMapping("/test/ordres")
@@ -65,7 +68,8 @@ public class OrdresTestController {
 
 	public record OrdreVue(UUID id, String numeroContrat, String type, String supportDepart, String supportArrivee,
 			BigDecimal montant, BigDecimal nombreParts, String demandeLe, LocalDate dateExecutionPrevue,
-			String statut, String annuleLe, BigDecimal montantDisponible, EvenementVue evenement) {
+			String statut, String annuleLe, BigDecimal montantReel, BigDecimal partsReelles, String motifRejet,
+			BigDecimal montantDisponible, EvenementVue evenement) {
 	}
 
 	public record PositionDemandee(String numeroContrat, String codeIsin, BigDecimal montant, BigDecimal nombreParts) {
@@ -111,6 +115,9 @@ public class OrdresTestController {
 		if (enEuros == (position.nombreParts() != null) || valeur.signum() <= 0) {
 			throw new DemandeInvalide("Indiquez un montant en euros ou un nombre de parts, positif.");
 		}
+		if (!enEuros && FondsEuros.est(isin)) {
+			throw new DemandeInvalide("Le fonds en euros n'a pas de parts : indiquez un montant en euros.");
+		}
 		positions.enregistrerPositionTest(contrat, isin, position.montant(), position.nombreParts());
 		return disponible(contrat, isin);
 	}
@@ -126,6 +133,12 @@ public class OrdresTestController {
 	@GetMapping("/disponible")
 	public Disponible disponible(@RequestParam("contrat") String contrat, @RequestParam("support") String support) {
 		return new Disponible(contrat, support, service.montantDisponible(contrat, support));
+	}
+
+	/** Ce que la remise à zéro supprimerait et conserverait, par contrat : à relire avant de vider. */
+	@GetMapping("/vidage")
+	public List<Vidage> apercuVidage() {
+		return service.apercuVidage();
 	}
 
 	@DeleteMapping
@@ -163,7 +176,8 @@ public class OrdresTestController {
 		return new OrdreVue(ordre.getId(), ordre.getNumeroContrat(), ordre.getType().name(), ordre.getSupportDepart(),
 				ordre.getSupportArrivee(), ordre.getMontant(), ordre.getNombreParts(), paris(ordre.getDemandeLe()),
 				ordre.getDateExecutionPrevue(), ordre.getStatut().name(),
-				ordre.getAnnuleLe() == null ? null : paris(ordre.getAnnuleLe()),
+				ordre.getAnnuleLe() == null ? null : paris(ordre.getAnnuleLe()), ordre.getMontantReel(),
+				ordre.getPartsReelles(), ordre.getMotifRejet(),
 				service.montantDisponible(ordre.getNumeroContrat(), support), evenement);
 	}
 

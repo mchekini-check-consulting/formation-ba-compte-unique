@@ -3,7 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { afficherDate } from '../date-metier-test/date-metier';
-import { DemandeOrdre, OrdreTest, OrdresTestService, PositionTest, TypeOrdre } from './ordres';
+import { DemandeOrdre, OrdreTest, OrdresTestService, PositionTest, TypeOrdre, VidageContrat } from './ordres';
 
 type Etat = 'chargement' | 'affiche' | 'indisponible';
 
@@ -40,6 +40,7 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
           <p class="vide">
             L’heure limite (12 h) suit la date métier. <a routerLink="/test/date-metier">Changer la date métier</a> ·
             <a routerLink="/test/evenements">Boîte d’envoi Kafka</a> ·
+            <a routerLink="/test/execution">Exécution</a> ·
             <a routerLink="/test/catalogue">Catalogue</a> ·
             <a routerLink="/test/contrats">Créer un contrat de test</a>
           </p>
@@ -51,10 +52,14 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
             <p class="erreur" role="alert">{{ erreur() }}</p>
           }
 
+          <datalist id="supports-proposes" data-test="supports-proposes">
+            <option value="FONDS_EUROS">Fonds en euros (ni code ISIN, ni parts)</option>
+          </datalist>
+
           <h2>1. Enregistrer une position de test</h2>
           <form data-test="position" class="grille" (submit)="enregistrerPosition($event)">
             <label>Contrat <input id="position-contrat" name="positionContrat" maxlength="30" [value]="contratPosition()" (change)="contratPosition.set(valeur($event))" /></label>
-            <label>Code ISIN <input id="position-isin" name="positionIsin" maxlength="12" [value]="isinPosition()" (change)="isinPosition.set(valeur($event))" /></label>
+            <label>Code ISIN <input id="position-isin" name="positionIsin" maxlength="12" list="supports-proposes" [value]="isinPosition()" (change)="isinPosition.set(valeur($event))" /></label>
             <label>Unité
               <select id="position-unite" name="positionUnite" (change)="unitePosition.set(valeur($event) === 'parts' ? 'parts' : 'euros')">
                 <option value="euros" [selected]="unitePosition() === 'euros'">Montant en euros</option>
@@ -76,10 +81,10 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
               </select>
             </label>
             @if (type() !== 'VERSEMENT') {
-              <label>Support vendu (ISIN) <input id="depart" name="depart" maxlength="12" [value]="depart()" (change)="depart.set(valeur($event))" /></label>
+              <label>Support vendu (ISIN) <input id="depart" name="depart" maxlength="12" list="supports-proposes" [value]="depart()" (change)="depart.set(valeur($event))" /></label>
             }
             @if (type() !== 'RACHAT') {
-              <label>Support acheté (ISIN) <input id="arrivee" name="arrivee" maxlength="12" [value]="arrivee()" (change)="arrivee.set(valeur($event))" /></label>
+              <label>Support acheté (ISIN) <input id="arrivee" name="arrivee" maxlength="12" list="supports-proposes" [value]="arrivee()" (change)="arrivee.set(valeur($event))" /></label>
             }
             @if (type() !== 'VERSEMENT') {
               <label>Unité
@@ -124,8 +129,13 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
                       <td>{{ o.numeroContrat }}</td>
                       <td>{{ libelleType(o.type) }}</td>
                       <td>{{ o.supportDepart ?? '—' }} → {{ o.supportArrivee ?? '—' }}</td>
-                      <td>{{ quantite(o) }}</td>
-                      <td>{{ libelleStatut(o.statut) }}</td>
+                      <td>
+                        {{ quantite(o) }}
+                        @if (reel(o); as texte) {
+                          <br /><span data-test="reel">Réel : {{ texte }}</span>
+                        }
+                      </td>
+                      <td>{{ libelleStatut(o.statut) }}{{ o.motifRejet ? ' : ' + o.motifRejet : '' }}</td>
                       <td>{{ jour(o.dateExecutionPrevue) }}</td>
                       <td>{{ o.annuleLe ? afficher(o.annuleLe) : '—' }}</td>
                       <td>{{ euros(o.montantDisponible) }}</td>
@@ -182,13 +192,29 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
 
           <h2>Remise à zéro</h2>
           @if (confirmerVidage()) {
-            <p class="erreur">Tous les ordres et positions de test seront effacés. Confirmez-vous ?</p>
+            <p class="erreur">Les ordres des contrats de test et les positions de test seront effacés. Jamais un ordre de souscription. Confirmez-vous ?</p>
+            <div class="tableau" data-test="vidage">
+              <table>
+                <thead>
+                  <tr><th scope="col">Contrat</th><th scope="col">Ordres</th><th scope="col">Résultat</th></tr>
+                </thead>
+                <tbody>
+                  @for (v of vidage(); track v.numeroContrat) {
+                    <tr>
+                      <td>{{ v.numeroContrat }}</td>
+                      <td>{{ detailVidage(v) }}</td>
+                      <td>{{ v.supprime ? 'Supprimés' : 'Conservés' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
             <div class="ligne">
-              <button type="button" class="danger" data-test="confirmer-vider" (click)="vider()">Oui, tout effacer</button>
+              <button type="button" class="danger" data-test="confirmer-vider" (click)="vider()">Oui, effacer</button>
               <button type="button" class="secondaire" data-test="annuler-vider" (click)="confirmerVidage.set(false)">Annuler</button>
             </div>
           } @else {
-            <button type="button" class="secondaire" data-test="vider" (click)="confirmerVidage.set(true)">Vider les ordres et positions de test</button>
+            <button type="button" class="secondaire" data-test="vider" (click)="preparerVidage()">Vider les ordres et positions de test</button>
           }
         }
       }
@@ -227,6 +253,7 @@ export class OrdresTest {
   protected readonly erreur = signal<string | null>(null);
   protected readonly enCours = signal(false);
   protected readonly confirmerVidage = signal(false);
+  protected readonly vidage = signal<VidageContrat[]>([]);
   protected readonly dernier = signal<DemandeOrdre | null>(null);
   protected readonly contrat = signal('AV-TEST-0001');
   protected readonly type = signal<TypeOrdre>('RACHAT');
@@ -301,6 +328,16 @@ export class OrdresTest {
       : this.euros(ordre.montant ?? 0);
   }
 
+  /** CU-377 : montant réel (et parts) qui remplace l'estimation ; vide tant que l'ordre n'est pas exécuté. */
+  protected reel(ordre: OrdreTest): string {
+    if (ordre.montantReel === null || ordre.montantReel === undefined) {
+      return '';
+    }
+    const parts = ordre.partsReelles ?? null;
+    const suite = parts === null ? '' : `, ${parts.toLocaleString('fr-FR', { maximumFractionDigits: 6 })} parts`;
+    return this.euros(ordre.montantReel) + suite;
+  }
+
   protected annuler(ordre: OrdreTest): void {
     this.message.set(null);
     this.erreur.set(null);
@@ -367,6 +404,25 @@ export class OrdresTest {
       });
   }
 
+  protected detailVidage(v: VidageContrat): string {
+    return Object.entries(v.ordres)
+      .map(([statut, nombre]) => `${nombre} ${STATUTS[statut as OrdreTest['statut']].toLowerCase()}`)
+      .join(', ');
+  }
+
+  /** La liste des ordres supprimés et conservés est relue avant toute suppression. */
+  protected preparerVidage(): void {
+    this.message.set(null);
+    this.erreur.set(null);
+    this.service.apercuVidage().subscribe({
+      next: (vidage) => {
+        this.vidage.set(vidage);
+        this.confirmerVidage.set(true);
+      },
+      error: () => this.afficherErreur('La liste des ordres n’a pas pu être lue : rien n’est effacé. Réessayez.'),
+    });
+  }
+
   protected vider(): void {
     this.message.set(null);
     this.erreur.set(null);
@@ -374,7 +430,7 @@ export class OrdresTest {
       next: () => {
         this.confirmerVidage.set(false);
         this.dernier.set(null);
-        this.message.set('Ordres et positions de test effacés.');
+        this.message.set('Ordres des contrats de test et positions de test effacés.');
         this.charger();
       },
       error: () => {

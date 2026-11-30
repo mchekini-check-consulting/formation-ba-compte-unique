@@ -1,7 +1,6 @@
 package com.example.compteunique.gestion;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
@@ -20,9 +19,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.compteunique.arrondi.Arrondi;
 import com.example.compteunique.catalogue.Adequation;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
+import com.example.compteunique.catalogue.FondsEuros;
 import com.example.compteunique.catalogue.SupportsEligibles;
 import com.example.compteunique.catalogue.SupportsEligibles.SupportEligible;
 import com.example.compteunique.compte.CompteService;
@@ -69,8 +70,8 @@ public class ModeDeGestion {
 	}
 
 	/** Parts minimales qui s'imposent à la gestion pilotée du contrat (en %). */
-	public record Contraintes(BigDecimal partMinNonCotePct, BigDecimal partMinFaibleRisquePct, Integer horizonAnnees,
-			boolean grilleAValider) {
+	public record Contraintes(BigDecimal partMinNonCotePct, BigDecimal partMinFaibleRisquePct,
+			BigDecimal partFondsEurosPct, Integer horizonAnnees, boolean grilleAValider) {
 	}
 
 	public record ChangementVue(ModeGestion mode, ProfilGestion profil, Integer horizonAnnees, BigDecimal frais,
@@ -170,6 +171,12 @@ public class ModeDeGestion {
 	@Transactional(readOnly = true)
 	public Optional<String> numeroContrat(UUID customerId, Produit produit) {
 		return contrats.findByCustomerIdAndProduit(customerId, produit).map(ContratGestion::getNumeroContrat);
+	}
+
+	/** CU-377 : produit d'un contrat (fonds en euros du PER ou de l'assurance vie), vide pour un contrat inconnu. */
+	@Transactional(readOnly = true)
+	public Optional<Produit> produit(String numeroContrat) {
+		return contrats.findByNumeroContrat(numeroContrat).map(ContratGestion::getProduit);
 	}
 
 	@Transactional
@@ -291,17 +298,18 @@ public class ModeDeGestion {
 	@Transactional(readOnly = true)
 	public Contraintes contraintes(ContratGestion contrat) {
 		if (contrat.getProduit() == Produit.AV) {
-			BigDecimal quota = quotas.findById(contrat.getProfil()).map(QuotaNonCoteAv::getPartMinNonCotePct)
-					.orElse(BigDecimal.ZERO);
-			return new Contraintes(quota, BigDecimal.ZERO, null, false);
+			return quotas.findById(contrat.getProfil())
+					.map(q -> new Contraintes(q.getPartMinNonCotePct(), BigDecimal.ZERO, q.getPartFondsEurosPct(), null,
+							false))
+					.orElse(new Contraintes(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, false));
 		}
 		Integer horizon = horizon(contrat);
 		int annees = horizon == null ? 0 : horizon;
 		return grille.findByProfilOrderByAnneesMinDesc(contrat.getProfil()).stream()
 				.filter(ligne -> ligne.getAnneesMin() <= annees).findFirst()
-				.map(l -> new Contraintes(l.getPartMinNonCotePct(), l.getPartMinFaibleRisquePct(), horizon,
-						l.isAValider()))
-				.orElse(new Contraintes(BigDecimal.ZERO, BigDecimal.ZERO, horizon, false));
+				.map(l -> new Contraintes(l.getPartMinNonCotePct(), l.getPartMinFaibleRisquePct(),
+						l.getPartFondsEurosPct(), horizon, l.isAValider()))
+				.orElse(new Contraintes(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, horizon, false));
 	}
 
 	/** Mandat : paramètres du produit (taux tout compris, montant minimum). */
@@ -323,7 +331,7 @@ public class ModeDeGestion {
 	private Allocation allocation(ContratGestion contrat) {
 		Contraintes c = contraintes(contrat);
 		return Allocation.calculer(supports.lister(contrat.getProduit(), contrat.getProfil().name()),
-				c.partMinNonCotePct(), c.partMinFaibleRisquePct());
+				c.partMinNonCotePct(), c.partMinFaibleRisquePct(), c.partFondsEurosPct());
 	}
 
 	/**
@@ -341,11 +349,13 @@ public class ModeDeGestion {
 		List<SupportEligible> eligibles = supports.lister(contrat.getProduit(), contrat.getProfil().name());
 		Allocation allocation = assuranceVie
 				? Allocation.calculer(eligibles.stream().filter(s -> !s.nonCote()).toList(), BigDecimal.ZERO,
-						c.partMinFaibleRisquePct())
-				: Allocation.calculer(eligibles, c.partMinNonCotePct(), c.partMinFaibleRisquePct());
+						c.partMinFaibleRisquePct(), c.partFondsEurosPct())
+				: Allocation.calculer(eligibles, c.partMinNonCotePct(), c.partMinFaibleRisquePct(),
+						c.partFondsEurosPct());
 		Map<String, BigDecimal> actuel = new HashMap<>();
 		for (String isin : positions.encoursParSupport(numero).keySet()) {
-			if (!assuranceVie || !nonCote(isin)) {
+			// Décision PO du 30/11/2026 : rééquilibré seulement si la grille lui donne une part, sinon laissé en place.
+			if (FondsEuros.est(isin) ? allocation.contientFondsEuros() : !assuranceVie || !nonCote(isin)) {
 				actuel.put(isin, ordres.montantDisponible(numero, isin));
 			}
 		}
@@ -383,6 +393,9 @@ public class ModeDeGestion {
 
 	/** CU-349 : chaque support acheté est contrôlé de nouveau avant le premier ordre ; un refus n'investit rien. */
 	private void controlerAdequation(ContratGestion contrat, String profil, String isin, TypeOrdre type) {
+		if (FondsEuros.est(isin)) {
+			return; // pas une unité de compte : toujours adapté
+		}
 		adequation.controler(contrat.getCustomerId(), contrat.getProduit(), profil, isin, type.name());
 	}
 
@@ -472,7 +485,8 @@ public class ModeDeGestion {
 		String indisponible = null;
 		try {
 			lignes = Allocation.calculer(supports.lister(contrat.getProduit(), contrat.getProfil().name()),
-					contraintes.partMinNonCotePct(), contraintes.partMinFaibleRisquePct()).lignes();
+					contraintes.partMinNonCotePct(), contraintes.partMinFaibleRisquePct(),
+					contraintes.partFondsEurosPct()).lignes();
 		} catch (AllocationImpossible e) {
 			indisponible = e.getMessage();
 		}
@@ -492,7 +506,7 @@ public class ModeDeGestion {
 
 	private BigDecimal encours(String numeroContrat) {
 		return positions.encoursParSupport(numeroContrat).values().stream().reduce(BigDecimal.ZERO, BigDecimal::add)
-				.setScale(2, RoundingMode.HALF_EVEN);
+				.setScale(2, Arrondi.MODE);
 	}
 
 	/** PER : années avant la retraite selon la date métier (jamais négatif) ; vide sans année de départ. */

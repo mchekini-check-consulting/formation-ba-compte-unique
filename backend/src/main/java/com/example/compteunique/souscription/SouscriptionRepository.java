@@ -12,6 +12,8 @@ import com.example.compteunique.catalogue.CatalogueService.Produit;
 
 interface SouscriptionRepository extends JpaRepository<Souscription, Long> {
 
+	boolean existsByNumeroContrat(String numeroContrat);
+
 	Optional<Souscription> findByCustomerIdAndProduit(UUID customerId, Produit produit);
 
 	/** Lue verrouillée : deux saisies de code simultanées ne comptent pas un seul code erroné. */

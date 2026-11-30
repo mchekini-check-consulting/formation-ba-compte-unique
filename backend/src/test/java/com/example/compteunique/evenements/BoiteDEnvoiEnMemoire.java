@@ -5,7 +5,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import org.springframework.kafka.core.KafkaOperations;
 import org.springframework.mock.env.MockEnvironment;
@@ -19,6 +22,8 @@ import com.example.compteunique.datemetier.DateMetier;
 public final class BoiteDEnvoiEnMemoire {
 
 	private final List<EvenementADistribuer> boite = new ArrayList<>();
+	private final Set<String> dejaTraites = new HashSet<>();
+	private final ConfigurationKafka configuration;
 	private final Evenements evenements;
 	private final RelaisEvenements relais;
 
@@ -31,8 +36,12 @@ public final class BoiteDEnvoiEnMemoire {
 		when(aDistribuer.verrouiller()).thenReturn(true);
 		when(aDistribuer.enAttente())
 				.thenAnswer(appel -> boite.stream().filter(e -> e.getPublieLe() == null).toList());
-		this.evenements = new Evenements(aDistribuer, mock(EvenementTraiteRepository.class),
-				mock(MessageEnErreurRepository.class), new ConfigurationKafka(environnement()), dateMetier);
+		EvenementTraiteRepository traites = mock(EvenementTraiteRepository.class);
+		when(traites.noter(any(), any(), any()))
+				.thenAnswer(appel -> dejaTraites.add(appel.getArgument(0) + ":" + appel.getArgument(1)) ? 1 : 0);
+		this.configuration = new ConfigurationKafka(environnement());
+		this.evenements = new Evenements(aDistribuer, traites, mock(MessageEnErreurRepository.class), configuration,
+				dateMetier);
 		this.relais = new RelaisEvenements(aDistribuer, kafka, dateMetier, 100);
 	}
 
@@ -52,6 +61,26 @@ public final class BoiteDEnvoiEnMemoire {
 
 	public RelaisEvenements relais() {
 		return relais;
+	}
+
+	public ConfigurationKafka configuration() {
+		return configuration;
+	}
+
+	/** Les événements enregistrés de ce type, dans l'ordre. */
+	public List<EvenementADistribuer> deType(String type) {
+		return boite.stream().filter(e -> e.getType().equals(type)).toList();
+	}
+
+	/** Contenu d'un événement enregistré. */
+	public static Map<String, Object> contenu(EvenementADistribuer evenement) {
+		return MessageEvenement.contenu(evenement.getContenu());
+	}
+
+	/** Le message Kafka d'un événement enregistré, tel que le relais l'envoie. */
+	public static String message(EvenementADistribuer e) {
+		return new MessageEvenement(e.getEvenementId(), e.getType(), e.getCle(), e.getDateMetier(), null, e.getVersion(),
+				contenu(e)).json();
 	}
 
 	/** Les événements enregistrés, dans l'ordre. */

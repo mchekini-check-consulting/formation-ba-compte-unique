@@ -100,8 +100,8 @@ class GestionControllersTest {
 		when(parametres.mandats()).thenReturn(List.of(mandat));
 		when(parametres.contrats()).thenReturn(List.of(contrat));
 		when(frais.derniers()).thenReturn(List.of(calcule));
-		when(parametres.modifierGrille(anyLong(), any(), any())).thenReturn(ligne);
-		when(parametres.modifierQuota(any(), any())).thenReturn(quota);
+		when(parametres.modifierGrille(anyLong(), any(), any(), any())).thenReturn(ligne);
+		when(parametres.modifierQuota(any(), any(), any())).thenReturn(quota);
 		when(parametres.modifierMandat(any(), any(), any())).thenReturn(mandat);
 		when(frais.calculer("PER-TEST-1")).thenReturn(calcule);
 
@@ -119,9 +119,9 @@ class GestionControllersTest {
 		assertThat(tout.frais()).singleElement().extracting(GestionTestController.Frais::numeroContrat)
 				.isEqualTo("PER-TEST-1");
 
-		assertThat(routesTest.modifierGrille(1L, new ModificationGrille(BigDecimal.TEN, BigDecimal.ONE)).profil())
+		assertThat(routesTest.modifierGrille(1L, new ModificationGrille(BigDecimal.TEN, BigDecimal.ONE, null)).profil())
 				.isEqualTo(ProfilGestion.DYNAMIQUE);
-		assertThat(routesTest.modifierQuota(ProfilGestion.DYNAMIQUE, new ModificationQuota(BigDecimal.ONE)).profil())
+		assertThat(routesTest.modifierQuota(ProfilGestion.DYNAMIQUE, new ModificationQuota(BigDecimal.ONE, null)).profil())
 				.isEqualTo(ProfilGestion.DYNAMIQUE);
 		assertThat(routesTest.modifierMandat(Produit.PER, new ModificationMandat(BigDecimal.ONE, BigDecimal.ONE))
 				.produit()).isEqualTo(Produit.PER);

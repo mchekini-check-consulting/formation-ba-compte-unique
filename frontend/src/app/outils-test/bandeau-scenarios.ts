@@ -1,5 +1,6 @@
-import { Component, computed } from '@angular/core';
+import { Component, computed, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { ExecutionTestService, REPONSES_SOCIETE } from '../execution-test/execution';
 import { GROUPES } from './scenarios-test';
 import { revenirAuCasNominal, scenarioChoisi, versionScenarios } from './scenarios';
 
@@ -10,13 +11,16 @@ import { revenirAuCasNominal, scenarioChoisi, versionScenarios } from './scenari
   imports: [RouterLink],
   template: `
     <div class="bandeau-scenarios" role="status" data-test="bandeau-scenarios">
-      @if (actifs().length === 0) {
+      @if (actifs().length === 0 && !societe()) {
         <span>Scénario de test actif : <strong>cas nominal</strong> pour tous les bouchons.</span>
       } @else {
         <span>Scénario de test actif :</span>
         <ul>
           @for (a of actifs(); track a.cle) {
             <li><strong>{{ a.parcours }}</strong> · {{ a.titre }} : {{ a.libelle }}</li>
+          }
+          @if (societe()) {
+            <li data-test="bandeau-societe"><strong>PER et assurance vie</strong> · Société de gestion : {{ societe() }}</li>
           }
         </ul>
         <button type="button" data-test="cas-nominal" (click)="revenir()">Revenir au cas nominal</button>
@@ -32,6 +36,18 @@ import { revenirAuCasNominal, scenarioChoisi, versionScenarios } from './scenari
   `,
 })
 export class BandeauScenarios {
+  private readonly execution = inject(ExecutionTestService);
+
+  /** CU-377 (D8) : réponse simulée de la société de gestion, si elle n'est pas nominale. */
+  protected readonly societe = computed(() => {
+    const scenario = this.execution.scenario();
+    if (scenario === null || scenario.reponse === REPONSES_SOCIETE[0].code) {
+      return null;
+    }
+    const libelle = REPONSES_SOCIETE.find((r) => r.code === scenario.reponse)!.libelle;
+    return `${libelle} (${scenario.codeIsin ?? 'tous les supports'})`;
+  });
+
   protected readonly actifs = computed(() => {
     versionScenarios();
     return GROUPES.flatMap((p) =>
@@ -42,7 +58,16 @@ export class BandeauScenarios {
     );
   });
 
+  constructor() {
+    this.execution.chargerScenario();
+  }
+
   protected revenir(): void {
     revenirAuCasNominal();
+    if (this.societe()) {
+      this.execution
+        .choisirScenario(REPONSES_SOCIETE[0].code, '')
+        .subscribe({ error: () => this.execution.chargerScenario() });
+    }
   }
 }
