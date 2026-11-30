@@ -32,8 +32,8 @@ public final class Allocation {
 
 	private static final BigDecimal CENT = new BigDecimal("100");
 
-	/** Un support de l'allocation et sa part, en %. */
-	public record Ligne(String codeIsin, String nom, String categorie, int niveauRisque, boolean nonCote,
+	/** Un support de l'allocation et sa part, en %. Niveau de risque vide pour le fonds en euros (PO, 30/11/2026). */
+	public record Ligne(String codeIsin, String nom, String categorie, Integer niveauRisque, boolean nonCote,
 			BigDecimal partPct) {
 	}
 
@@ -41,16 +41,30 @@ public final class Allocation {
 	public record Montant(String codeIsin, BigDecimal montant) {
 	}
 
-	private record Poche(BigDecimal partPct, boolean minimale, List<SupportEligible> supports) {
+	/** Nature d'une poche, dans l'ordre du calcul. */
+	private enum Nature {
+		NON_COTE, FONDS_EUROS, FAIBLE_RISQUE, RESTE
+	}
+
+	private record Poche(Nature nature, BigDecimal partPct, List<SupportEligible> supports) {
+
+		/** Part minimale : arrondie au centime supérieur, ses centimes y restent. */
+		boolean minimale() {
+			return nature == Nature.NON_COTE || nature == Nature.FAIBLE_RISQUE;
+		}
+
 	}
 
 	private static final SupportEligible FONDS = new SupportEligible(FondsEuros.CODE, "Fonds en euros", "Fonds en euros",
 			0, BigDecimal.ZERO, null, null, false, null, null);
 
 	private final List<Poche> poches;
+	/** Part minimale d'actifs à faible risque, fonds en euros compris (PO du 30/11/2026, à confirmer par la conformité). */
+	private final BigDecimal minFaibleRisquePct;
 
-	private Allocation(List<Poche> poches) {
+	private Allocation(List<Poche> poches, BigDecimal minFaibleRisquePct) {
 		this.poches = poches;
+		this.minFaibleRisquePct = minFaibleRisquePct;
 	}
 
 	/** Allocation sur les supports éligibles ; refusée si une part minimale n'a aucun support pour la recevoir. */
@@ -68,25 +82,27 @@ public final class Allocation {
 		List<SupportEligible> autres = eligibles.stream()
 				.filter(s -> !s.nonCote() && s.niveauRisque() > NIVEAU_FAIBLE_RISQUE_MAX).toList();
 		List<Poche> poches = new ArrayList<>();
-		ajouterMinimale(poches, partMinNonCotePct, nonCotes, "non coté");
-		ajouterMinimale(poches, partMinFaibleRisquePct, faibleRisque, "à faible risque");
+		ajouterMinimale(poches, Nature.NON_COTE, partMinNonCotePct, nonCotes, "non coté");
 		if (partFondsEurosPct.signum() > 0) {
-			poches.add(new Poche(partFondsEurosPct, false, List.of(FONDS)));
+			poches.add(new Poche(Nature.FONDS_EUROS, partFondsEurosPct, List.of(FONDS)));
 		}
-		BigDecimal reste = CENT.subtract(partMinNonCotePct).subtract(partMinFaibleRisquePct).subtract(partFondsEurosPct);
+		// PO du 30/11/2026 : le fonds en euros compte dans le minimum à faible risque (PER-24B, CU-375).
+		BigDecimal faibleRisqueEnUc = partMinFaibleRisquePct.subtract(partFondsEurosPct).max(BigDecimal.ZERO);
+		ajouterMinimale(poches, Nature.FAIBLE_RISQUE, faibleRisqueEnUc, faibleRisque, "à faible risque");
+		BigDecimal reste = CENT.subtract(partMinNonCotePct).subtract(partFondsEurosPct).subtract(faibleRisqueEnUc);
 		if (reste.signum() > 0) {
 			List<SupportEligible> pourLeReste = !autres.isEmpty() ? autres
 					: !faibleRisque.isEmpty() ? faibleRisque : nonCotes;
 			if (pourLeReste.isEmpty()) {
 				throw new AllocationImpossible("Aucun support n'est disponible pour cette gestion pilotée.");
 			}
-			poches.add(new Poche(reste, false, pourLeReste));
+			poches.add(new Poche(Nature.RESTE, reste, pourLeReste));
 		}
-		return new Allocation(poches);
+		return new Allocation(poches, partMinFaibleRisquePct);
 	}
 
-	private static void ajouterMinimale(List<Poche> poches, BigDecimal part, List<SupportEligible> supports,
-			String nature) {
+	private static void ajouterMinimale(List<Poche> poches, Nature poche, BigDecimal part,
+			List<SupportEligible> supports, String nature) {
 		if (part.signum() <= 0) {
 			return;
 		}
@@ -94,12 +110,12 @@ public final class Allocation {
 			throw new AllocationImpossible("Aucun support " + nature + " n'est disponible pour respecter la part "
 					+ "minimale de " + part.stripTrailingZeros().toPlainString() + " %.");
 		}
-		poches.add(new Poche(part, true, supports));
+		poches.add(new Poche(poche, part, supports));
 	}
 
 	/** Vrai si la grille donne une part au fonds en euros. */
 	public boolean contientFondsEuros() {
-		return poches.stream().anyMatch(poche -> poche.supports().contains(FONDS));
+		return poches.stream().anyMatch(poche -> poche.nature() == Nature.FONDS_EUROS);
 	}
 
 	/** Les supports et leur part, en % (deux décimales, total 100). */
@@ -111,7 +127,8 @@ public final class Allocation {
 				SupportEligible s = poche.supports().get(i);
 				BigDecimal part = parts.get(i);
 				parSupport.merge(s.codeIsin(),
-						new Ligne(s.codeIsin(), s.nom(), s.categorie(), s.niveauRisque(), s.nonCote(), part),
+						new Ligne(s.codeIsin(), s.nom(), s.categorie(),
+								FondsEuros.est(s.codeIsin()) ? null : s.niveauRisque(), s.nonCote(), part),
 						(a, b) -> new Ligne(a.codeIsin(), a.nom(), a.categorie(), a.niveauRisque(), a.nonCote(),
 								a.partPct().add(b.partPct())));
 			}
@@ -119,16 +136,28 @@ public final class Allocation {
 		return List.copyOf(parSupport.values());
 	}
 
-	/** Répartition d'un versement en euros : les poches minimales arrondies au centime supérieur. */
+	/**
+	 * Répartition d'un versement en euros (PO du 30/11/2026) : les parts minimales au centime supérieur, les autres lignes
+	 * vers le bas, puis les centimes restants au fonds en euros s'il est dans la répartition, sinon à la ligne la plus
+	 * élevée.
+	 */
 	public List<Montant> repartir(BigDecimal montant) {
 		List<BigDecimal> parPoche = new ArrayList<>();
 		BigDecimal attribue = BigDecimal.ZERO;
+		BigDecimal fonds = BigDecimal.ZERO;
 		for (Poche poche : poches) {
-			BigDecimal partEuros = poche.minimale()
-					? montant.multiply(poche.partPct()).divide(CENT, 2, RoundingMode.CEILING)
-					: poche.supports().contains(FONDS)
-							? montant.multiply(poche.partPct()).divide(CENT, 2, RoundingMode.DOWN)
-							: BigDecimal.ZERO;
+			BigDecimal partEuros = switch (poche.nature()) {
+				case NON_COTE -> arrondir(montant, poche.partPct(), RoundingMode.CEILING);
+				case FONDS_EUROS -> {
+					fonds = arrondir(montant, poche.partPct(), RoundingMode.DOWN);
+					if (poche.partPct().compareTo(minFaibleRisquePct) >= 0) {
+						fonds = fonds.max(arrondir(montant, minFaibleRisquePct, RoundingMode.CEILING));
+					}
+					yield fonds;
+				}
+				case FAIBLE_RISQUE -> arrondir(montant, minFaibleRisquePct, RoundingMode.CEILING).subtract(fonds);
+				case RESTE -> BigDecimal.ZERO;
+			};
 			parPoche.add(partEuros);
 			attribue = attribue.add(partEuros);
 		}
@@ -163,6 +192,10 @@ public final class Allocation {
 		}
 		return parSupport.entrySet().stream().filter(e -> e.getValue().signum() > 0)
 				.map(e -> new Montant(e.getKey(), e.getValue())).toList();
+	}
+
+	private static BigDecimal arrondir(BigDecimal montant, BigDecimal pct, RoundingMode mode) {
+		return montant.multiply(pct).divide(CENT, 2, mode);
 	}
 
 	/** Ligne qui reçoit les centimes restants : le fonds en euros, sinon le montant le plus élevé (la première). */

@@ -62,6 +62,9 @@ applications:
         value: "Taux non garanti."
       - key: MENTION_CAPITAL_GARANTI_FONDS_EUROS
         value: "Le capital net investi sur le fonds en euros est garanti par l'assureur."
+      # PO (30/11/2026) : étiquette affichée à la place du niveau de risque du fonds en euros.
+      - key: MENTION_ETIQUETTE_FONDS_EUROS
+        value: "Capital garanti"
       - key: MENTION_PERTE_CAPITAL_UC
         value: "Les unités de compte présentent un risque de perte en capital. L'assureur ne s'engage que sur le nombre d'unités de compte, et non sur leur valeur, qui peut évoluer à la hausse comme à la baisse."
       - key: MENTION_PERFORMANCES_PASSEES

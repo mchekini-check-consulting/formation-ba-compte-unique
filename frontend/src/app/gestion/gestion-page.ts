@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Tunnel } from '../tunnel/tunnel';
+import { EtiquetteFondsEuros } from '../pedagogie/etiquette-fonds-euros';
 import { InfoBulle, Terme } from '../pedagogie/info-bulle';
 import { Observable } from 'rxjs';
 import { afficherDate } from '../date-metier-test/date-metier';
@@ -27,7 +28,7 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
 // mandat est sélectionné, avant validation ; les refus viennent du backend avec leur message.
 @Component({
   selector: 'app-gestion-page',
-  imports: [RouterLink, Tunnel, InfoBulle],
+  imports: [RouterLink, Tunnel, InfoBulle, EtiquetteFondsEuros],
   template: `
     <div class="page gestion">
       <app-tunnel [produit]="produit" etape="gestion" [actif]="dansLeTunnel">
@@ -140,7 +141,7 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
                         <tr>
                           <td>{{ l.nom }} @if (l.nonCote) {<span class="badge">non coté</span>}</td>
                           <td>{{ l.categorie }}</td>
-                          <td>{{ l.niveauRisque }}/7</td>
+                          <td>@if (l.niveauRisque !== null) { {{ l.niveauRisque }}/7 } @else { <app-etiquette-fonds-euros /> }</td>
                           <td class="rp-part">
                             <span class="rp-piste" aria-hidden="true"><span [style.width.%]="l.partPct"></span></span>
                             {{ pourcent(l.partPct) }}

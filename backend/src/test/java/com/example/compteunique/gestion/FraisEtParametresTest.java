@@ -133,7 +133,7 @@ class FraisEtParametresTest {
 		// Décision PO du 30/11/2026 : part du fonds en euros dans la grille, refusée au-delà de 100 % ensemble.
 		assertThat(ligne.getPartFondsEurosPct()).isEqualByComparingTo("30");
 		assertThat(quota.getPartFondsEurosPct()).isEqualByComparingTo("0");
-		assertThatThrownBy(() -> parametres.modifierGrille(1L, new BigDecimal("20"), BigDecimal.ONE, new BigDecimal("80")))
+		assertThatThrownBy(() -> parametres.modifierGrille(1L, new BigDecimal("20"), new BigDecimal("30"), new BigDecimal("80")))
 				.isInstanceOf(DemandeInvalide.class).hasMessageContaining("100 %");
 		assertThatThrownBy(() -> parametres.modifierQuota(ProfilGestion.DYNAMIQUE, BigDecimal.ONE, new BigDecimal("-1")))
 				.isInstanceOf(DemandeInvalide.class).hasMessageContaining("fonds en euros");

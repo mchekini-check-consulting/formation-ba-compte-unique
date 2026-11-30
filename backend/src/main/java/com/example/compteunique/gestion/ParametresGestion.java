@@ -66,7 +66,8 @@ public class ParametresGestion {
 		GrilleHorizonPer ligne = grille.findById(id)
 				.orElseThrow(() -> new DemandeInvalide("Ligne de grille inconnue."));
 		BigDecimal fonds = fondsEuros == null ? ligne.getPartFondsEurosPct() : fondsEuros;
-		partDuFondsEnEuros(fonds, faibleRisque.add(nonCote));
+		// Le fonds en euros compte dans le minimum à faible risque : seul son excédent s'ajoute au non coté.
+		partDuFondsEnEuros(fonds, nonCote);
 		ligne.modifier(faibleRisque, nonCote, dateMetier.maintenant().toOffsetDateTime());
 		ligne.fondsEuros(fonds);
 		return ligne;
