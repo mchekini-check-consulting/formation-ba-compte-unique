@@ -90,6 +90,45 @@ class AllocationTest {
 	}
 
 	@Test
+	@DisplayName("Décision PO du 30/11/2026 : 100 € sur 3 supports → 33,34 + 33,33 + 33,33 ; le total est exactement le "
+			+ "montant versé, quels que soient le montant et le nombre de supports")
+	void centimesRestantsSurLaLigneLaPlusElevee() {
+		List<SupportEligible> trois = List.of(support("A", 5, false), support("B", 5, false), support("C", 5, false));
+		assertThat(Allocation.calculer(trois, BigDecimal.ZERO, BigDecimal.ZERO).repartir(new BigDecimal("100.00")))
+				.extracting(Montant::montant).containsExactly(new BigDecimal("33.34"), new BigDecimal("33.33"),
+						new BigDecimal("33.33"));
+		for (String montant : List.of("0.01", "0.02", "1.00", "33.33", "50.00", "99.99", "1234.56", "100000.01")) {
+			for (String fonds : List.of("0", "12.5", "40")) {
+				List<Montant> lignes = Allocation.calculer(CATALOGUE, new BigDecimal("8"), new BigDecimal("10"),
+						new BigDecimal(fonds)).repartir(new BigDecimal(montant));
+				assertThat(lignes.stream().map(Montant::montant).reduce(BigDecimal.ZERO, BigDecimal::add))
+						.as(montant + " avec " + fonds + " % de fonds en euros").isEqualByComparingTo(montant);
+				assertThat(lignes).allSatisfy(l -> assertThat(l.montant()).isPositive());
+			}
+		}
+	}
+
+	@Test
+	@DisplayName("Décision PO du 30/11/2026 : les centimes restants vont au fonds en euros s'il est dans la grille ; le quota "
+			+ "de non coté reste au centime supérieur")
+	void centimesRestantsSurLeFondsEnEuros() {
+		List<SupportEligible> supports = List.of(support("A", 5, false), support("B", 5, false), support("C", 5, false),
+				support("NC", 6, true));
+		Allocation allocation = Allocation.calculer(supports, new BigDecimal("8"), BigDecimal.ZERO, new BigDecimal("42"));
+		List<Montant> lignes = allocation.repartir(new BigDecimal("100.01"));
+
+		assertThat(allocation.contientFondsEuros()).isTrue();
+		assertThat(montant(lignes, "NC")).isEqualByComparingTo("8.01");
+		// Fonds : 42,00 (arrondi vers le bas) ; reste 50,00 → 16,66 × 3, les 2 centimes vont au fonds en euros.
+		assertThat(montant(lignes, "A")).isEqualByComparingTo("16.66");
+		assertThat(montant(lignes, "FONDS_EUROS")).isEqualByComparingTo("42.02");
+		assertThat(total(allocation.lignes(), l -> true)).isEqualByComparingTo("100");
+		assertThat(Allocation.calculer(supports, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("100"))
+				.repartir(new BigDecimal("100.01"))).singleElement()
+				.satisfies(l -> assertThat(l.montant()).isEqualByComparingTo("100.01"));
+	}
+
+	@Test
 	@DisplayName("Parts minimales à 100 % ensemble : le versement n'est pas dépassé malgré les arrondis")
 	void partsMinimalesAuMaximum() {
 		List<Montant> montants = Allocation.calculer(CATALOGUE, new BigDecimal("50.5"), new BigDecimal("49.5"))

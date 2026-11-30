@@ -20,6 +20,9 @@ public class QuotaNonCoteAv {
 
 	private BigDecimal partMinNonCotePct;
 
+	/** Part du fonds en euros (décision PO du 30/11/2026) ; 0 : il n'est pas dans la grille. */
+	private BigDecimal partFondsEurosPct = BigDecimal.ZERO;
+
 	private OffsetDateTime modifieLe;
 
 	protected QuotaNonCoteAv() {
@@ -33,6 +36,14 @@ public class QuotaNonCoteAv {
 	void modifier(BigDecimal part, OffsetDateTime le) {
 		this.partMinNonCotePct = part;
 		this.modifieLe = le;
+	}
+
+	void fondsEuros(BigDecimal part) {
+		this.partFondsEurosPct = part;
+	}
+
+	public BigDecimal getPartFondsEurosPct() {
+		return partFondsEurosPct;
 	}
 
 	public ProfilGestion getProfil() {

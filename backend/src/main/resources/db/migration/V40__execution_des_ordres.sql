@@ -13,6 +13,13 @@ alter table ordres.ordre
 -- Les ordres à exécuter, lus chaque nuit.
 create index ordre_a_executer on ordres.ordre (date_execution_prevue) where statut in ('DEMANDE', 'EN_COURS');
 
+-- Décision PO du 30/11/2026 : part du fonds en euros dans l'allocation pilotée, par profil. 0 (aucune part aujourd'hui) :
+-- le fonds en euros est laissé en place au passage en gestion pilotée.
+alter table gestion.grille_horizon_per
+    add column part_fonds_euros_pct numeric(5, 2) not null default 0 check (part_fonds_euros_pct between 0 and 100);
+alter table gestion.quota_non_cote_av
+    add column part_fonds_euros_pct numeric(5, 2) not null default 0 check (part_fonds_euros_pct between 0 and 100);
+
 create schema if not exists execution;
 
 -- Une exécution par date métier : « catalogue mis à jour » reçu une seconde fois le même jour n'exécute rien de plus.

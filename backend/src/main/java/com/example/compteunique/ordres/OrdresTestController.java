@@ -31,6 +31,7 @@ import com.example.compteunique.ordres.OrdresService.DemandeOrdre;
 import com.example.compteunique.ordres.OrdresService.Enregistrement;
 import com.example.compteunique.ordres.OrdresService.MontantInsuffisant;
 import com.example.compteunique.ordres.OrdresService.OrdreIntrouvable;
+import com.example.compteunique.ordres.OrdresService.Vidage;
 
 // CU-376 (TECH-08) : page de test /test/ordres (sans session, comme les autres /test/...). Aucun écran client ne
 // passe encore d'ordre et les positions ne viendront qu'avec TECH-10 : la testeuse passe des ordres sur des contrats
@@ -43,7 +44,8 @@ import com.example.compteunique.ordres.OrdresService.OrdreIntrouvable;
 // POST   /test/ordres/positions       : enregistrer une position de test {numeroContrat, codeIsin, montant | nombreParts}.
 // GET    /test/ordres/positions       : les 50 dernières positions de test.
 // GET    /test/ordres/disponible      : montant disponible ?contrat=&support=.
-// DELETE /test/ordres                 : vider les ordres et positions de test.
+// GET    /test/ordres/vidage          : ordres supprimés et conservés par la remise à zéro, par contrat.
+// DELETE /test/ordres                 : vider les ordres des contrats de test et les positions de test.
 // Absente en preprod et prod (ORDRES_SIMULES=false, helm.yaml : 404).
 @RestController
 @RequestMapping("/test/ordres")
@@ -131,6 +133,12 @@ public class OrdresTestController {
 	@GetMapping("/disponible")
 	public Disponible disponible(@RequestParam("contrat") String contrat, @RequestParam("support") String support) {
 		return new Disponible(contrat, support, service.montantDisponible(contrat, support));
+	}
+
+	/** Ce que la remise à zéro supprimerait et conserverait, par contrat : à relire avant de vider. */
+	@GetMapping("/vidage")
+	public List<Vidage> apercuVidage() {
+		return service.apercuVidage();
 	}
 
 	@DeleteMapping

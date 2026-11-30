@@ -3,7 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { afficherDate } from '../date-metier-test/date-metier';
-import { DemandeOrdre, OrdreTest, OrdresTestService, PositionTest, TypeOrdre } from './ordres';
+import { DemandeOrdre, OrdreTest, OrdresTestService, PositionTest, TypeOrdre, VidageContrat } from './ordres';
 
 type Etat = 'chargement' | 'affiche' | 'indisponible';
 
@@ -192,13 +192,29 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
 
           <h2>Remise à zéro</h2>
           @if (confirmerVidage()) {
-            <p class="erreur">Tous les ordres et positions de test seront effacés. Confirmez-vous ?</p>
+            <p class="erreur">Les ordres des contrats de test et les positions de test seront effacés. Jamais un ordre de souscription. Confirmez-vous ?</p>
+            <div class="tableau" data-test="vidage">
+              <table>
+                <thead>
+                  <tr><th scope="col">Contrat</th><th scope="col">Ordres</th><th scope="col">Résultat</th></tr>
+                </thead>
+                <tbody>
+                  @for (v of vidage(); track v.numeroContrat) {
+                    <tr>
+                      <td>{{ v.numeroContrat }}</td>
+                      <td>{{ detailVidage(v) }}</td>
+                      <td>{{ v.supprime ? 'Supprimés' : 'Conservés' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
             <div class="ligne">
-              <button type="button" class="danger" data-test="confirmer-vider" (click)="vider()">Oui, tout effacer</button>
+              <button type="button" class="danger" data-test="confirmer-vider" (click)="vider()">Oui, effacer</button>
               <button type="button" class="secondaire" data-test="annuler-vider" (click)="confirmerVidage.set(false)">Annuler</button>
             </div>
           } @else {
-            <button type="button" class="secondaire" data-test="vider" (click)="confirmerVidage.set(true)">Vider les ordres et positions de test</button>
+            <button type="button" class="secondaire" data-test="vider" (click)="preparerVidage()">Vider les ordres et positions de test</button>
           }
         }
       }
@@ -237,6 +253,7 @@ export class OrdresTest {
   protected readonly erreur = signal<string | null>(null);
   protected readonly enCours = signal(false);
   protected readonly confirmerVidage = signal(false);
+  protected readonly vidage = signal<VidageContrat[]>([]);
   protected readonly dernier = signal<DemandeOrdre | null>(null);
   protected readonly contrat = signal('AV-TEST-0001');
   protected readonly type = signal<TypeOrdre>('RACHAT');
@@ -387,6 +404,25 @@ export class OrdresTest {
       });
   }
 
+  protected detailVidage(v: VidageContrat): string {
+    return Object.entries(v.ordres)
+      .map(([statut, nombre]) => `${nombre} ${STATUTS[statut as OrdreTest['statut']].toLowerCase()}`)
+      .join(', ');
+  }
+
+  /** La liste des ordres supprimés et conservés est relue avant toute suppression. */
+  protected preparerVidage(): void {
+    this.message.set(null);
+    this.erreur.set(null);
+    this.service.apercuVidage().subscribe({
+      next: (vidage) => {
+        this.vidage.set(vidage);
+        this.confirmerVidage.set(true);
+      },
+      error: () => this.afficherErreur('La liste des ordres n’a pas pu être lue : rien n’est effacé. Réessayez.'),
+    });
+  }
+
   protected vider(): void {
     this.message.set(null);
     this.erreur.set(null);
@@ -394,7 +430,7 @@ export class OrdresTest {
       next: () => {
         this.confirmerVidage.set(false);
         this.dernier.set(null);
-        this.message.set('Ordres et positions de test effacés.');
+        this.message.set('Ordres des contrats de test et positions de test effacés.');
         this.charger();
       },
       error: () => {

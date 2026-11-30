@@ -227,19 +227,41 @@ describe('OrdresTest (CU-376)', () => {
     const { fixture, http, page } = await pagePrete();
 
     page.querySelector<HTMLButtonElement>('[data-test="vider"]')!.click();
+    http.expectOne(`${URL}/vidage`).flush([
+      { numeroContrat: 'AV-20288744', supprime: false, ordres: { DEMANDE: 54 } },
+      { numeroContrat: 'AV-TEST-0001', supprime: true, ordres: { DEMANDE: 1, EXECUTE: 2 } },
+    ]);
     await fixture.whenStable();
+    const lignes = page.querySelectorAll('[data-test="vidage"] tbody tr');
+    expect(lignes[0].textContent).toContain('54 demandé');
+    expect(lignes[0].textContent).toContain('Conservés');
+    expect(lignes[1].textContent).toContain('1 demandé, 2 exécuté');
+    expect(lignes[1].textContent).toContain('Supprimés');
     page.querySelector<HTMLButtonElement>('[data-test="annuler-vider"]')!.click();
     await fixture.whenStable();
     http.expectNone((r) => r.method === 'DELETE');
 
     page.querySelector<HTMLButtonElement>('[data-test="vider"]')!.click();
+    http.expectOne(`${URL}/vidage`).flush([
+      { numeroContrat: 'AV-20288744', supprime: false, ordres: { DEMANDE: 54 } },
+      { numeroContrat: 'AV-TEST-0001', supprime: true, ordres: { DEMANDE: 1, EXECUTE: 2 } },
+    ]);
     await fixture.whenStable();
     page.querySelector<HTMLButtonElement>('[data-test="confirmer-vider"]')!.click();
     const vidage = http.expectOne((r) => r.method === 'DELETE' && r.url === URL);
     vidage.flush(null, { status: 204, statusText: 'No Content' });
     repondreChargement(http, [], []);
     await fixture.whenStable();
-    expect(page.querySelector('[role="status"]')!.textContent).toContain('Ordres et positions de test effacés');
+    expect(page.querySelector('[role="status"]')!.textContent).toContain('Ordres des contrats de test et positions de test effacés');
+  });
+
+  it('D11 : sans la liste des ordres supprimés et conservés, rien n’est effacé', async () => {
+    const { fixture, http, page } = await pagePrete();
+    page.querySelector<HTMLButtonElement>('[data-test="vider"]')!.click();
+    http.expectOne(`${URL}/vidage`).error(new ProgressEvent('error'));
+    await fixture.whenStable();
+    expect(page.querySelector('[data-test="confirmer-vider"]')).toBeNull();
+    expect(page.querySelector('[role="alert"]')!.textContent).toContain('rien n’est effacé');
   });
 
   it('passe un rachat en nombre de parts ; un versement reste en euros', async () => {

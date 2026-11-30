@@ -1,10 +1,15 @@
 package com.example.compteunique.ordres;
 
 import java.math.BigDecimal;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -17,6 +22,7 @@ import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.SupportUc;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.logging.Loggable;
+import com.example.compteunique.souscription.ContratsSouscrits;
 
 /**
  * CU-376 : fonction publique « positions du contrat » (ADR-001, règle 1). En attendant le registre des mouvements
@@ -27,19 +33,24 @@ import com.example.compteunique.logging.Loggable;
 @Loggable
 public class PositionsContrat {
 
+	private static final Pattern NUMERO_DE_TEST = Pattern.compile("^(AV|PER)-TEST-");
+
 	private final PositionTestRepository positionsTest;
 	private final CatalogueService catalogue;
 	private final DateMetier dateMetier;
 	private final DecimalesParts decimales;
+	private final ContratsSouscrits contratsSouscrits;
 	private final boolean positionsDeTestActives;
 
 	@Autowired
 	public PositionsContrat(PositionTestRepository positionsTest, CatalogueService catalogue, DateMetier dateMetier,
-			DecimalesParts decimales, @Value("${app.test.ordres-simules:false}") boolean positionsDeTestActives) {
+			DecimalesParts decimales, ContratsSouscrits contratsSouscrits,
+			@Value("${app.test.ordres-simules:false}") boolean positionsDeTestActives) {
 		this.positionsTest = positionsTest;
 		this.catalogue = catalogue;
 		this.dateMetier = dateMetier;
 		this.decimales = decimales;
+		this.contratsSouscrits = contratsSouscrits;
 		this.positionsDeTestActives = positionsDeTestActives;
 	}
 
@@ -115,6 +126,20 @@ public class PositionsContrat {
 	public List<PositionTest> positionsDeTest() {
 		verifierAutorise();
 		return positionsTest.findTop50ByOrderByIdDesc();
+	}
+
+	/**
+	 * Dev et qualif seulement : parmi ces contrats, ceux de test (décision PO du 30/11/2026) : une position de test, ou un
+	 * numéro AV-TEST-… ou PER-TEST-…, et jamais un contrat souscrit.
+	 */
+	@Transactional(readOnly = true)
+	public Set<String> contratsDeTest(Collection<String> contrats) {
+		verifierAutorise();
+		Set<String> avecPosition = new HashSet<>(positionsTest.contrats());
+		return contrats.stream()
+				.filter(c -> (avecPosition.contains(c) || NUMERO_DE_TEST.matcher(c).find())
+						&& !contratsSouscrits.estSouscrit(c))
+				.collect(Collectors.toSet());
 	}
 
 	/** Dev et qualif seulement : efface les positions de test. */

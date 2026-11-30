@@ -50,7 +50,7 @@ public final class OrdresEnMemoire {
 	public final BoiteDEnvoiEnMemoire boite = new BoiteDEnvoiEnMemoire(dateMetier, mock(KafkaOperations.class));
 	public final DecimalesParts decimales = new DecimalesParts(6);
 	public final PositionsContrat positions = new PositionsContrat(depotPositions, catalogue, dateMetier, decimales,
-			true);
+			mock(com.example.compteunique.souscription.ContratsSouscrits.class), true);
 	public final OrdresService service = new OrdresService(depot, positions, boite.evenements(), dateMetier, catalogue,
 			LocalTime.NOON);
 	public final SuiviOrdres suivi = new SuiviOrdres(depot, dateMetier, LocalTime.NOON);

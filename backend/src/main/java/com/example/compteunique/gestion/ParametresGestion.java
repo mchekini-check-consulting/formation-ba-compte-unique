@@ -57,7 +57,7 @@ public class ParametresGestion {
 	}
 
 	@Transactional
-	public GrilleHorizonPer modifierGrille(long id, BigDecimal faibleRisque, BigDecimal nonCote) {
+	public GrilleHorizonPer modifierGrille(long id, BigDecimal faibleRisque, BigDecimal nonCote, BigDecimal fondsEuros) {
 		pourcentage(faibleRisque, "La part minimale d'actifs à faible risque");
 		pourcentage(nonCote, "La part minimale de non coté");
 		if (faibleRisque.add(nonCote).compareTo(CENT) > 0) {
@@ -65,15 +65,21 @@ public class ParametresGestion {
 		}
 		GrilleHorizonPer ligne = grille.findById(id)
 				.orElseThrow(() -> new DemandeInvalide("Ligne de grille inconnue."));
+		BigDecimal fonds = fondsEuros == null ? ligne.getPartFondsEurosPct() : fondsEuros;
+		partDuFondsEnEuros(fonds, faibleRisque.add(nonCote));
 		ligne.modifier(faibleRisque, nonCote, dateMetier.maintenant().toOffsetDateTime());
+		ligne.fondsEuros(fonds);
 		return ligne;
 	}
 
 	@Transactional
-	public QuotaNonCoteAv modifierQuota(ProfilGestion profil, BigDecimal nonCote) {
+	public QuotaNonCoteAv modifierQuota(ProfilGestion profil, BigDecimal nonCote, BigDecimal fondsEuros) {
 		pourcentage(nonCote, "Le quota de non coté");
 		QuotaNonCoteAv quota = quotas.findById(profil).orElseThrow(() -> new DemandeInvalide("Profil inconnu."));
+		BigDecimal fonds = fondsEuros == null ? quota.getPartFondsEurosPct() : fondsEuros;
+		partDuFondsEnEuros(fonds, nonCote);
 		quota.modifier(nonCote, dateMetier.maintenant().toOffsetDateTime());
+		quota.fondsEuros(fonds);
 		return quota;
 	}
 
@@ -86,6 +92,13 @@ public class ParametresGestion {
 		ParametreMandat mandat = mandats.findById(produit).orElseThrow(() -> new DemandeInvalide("Produit inconnu."));
 		mandat.modifier(taux, minimum, dateMetier.maintenant().toOffsetDateTime());
 		return mandat;
+	}
+
+	private static void partDuFondsEnEuros(BigDecimal fonds, BigDecimal autres) {
+		pourcentage(fonds, "La part du fonds en euros");
+		if (fonds.add(autres).compareTo(CENT) > 0) {
+			throw new DemandeInvalide("Les parts ne peuvent pas dépasser 100 % ensemble.");
+		}
 	}
 
 	private static void pourcentage(BigDecimal valeur, String nom) {

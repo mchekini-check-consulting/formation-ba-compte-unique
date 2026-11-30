@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -78,6 +79,9 @@ class OrdresIT {
 
 	@Autowired
 	private TransactionTemplate transactions;
+
+	@Autowired
+	private JdbcTemplate sql;
 
 	@MockitoBean
 	private CatalogueService catalogue;
@@ -172,6 +176,30 @@ class OrdresIT {
 		assertThat(message.id()).isEqualTo(ordre.getEvenementId());
 		assertThat(message.type()).isEqualTo("OrdreDemande");
 		assertThat(message.contenu()).containsEntry("montant", "250.00");
+	}
+
+	@Test
+	@DisplayName("D11 option C en base réelle : seuls les ordres des contrats de test sont supprimés, jamais ceux d'une "
+			+ "souscription signée")
+	void vidageEnBase() {
+		String deTest = "AV-TEST-" + UUID.randomUUID().toString().substring(0, 8);
+		String souscrit = "AV-" + UUID.randomUUID().toString().substring(0, 8);
+		sql.update("insert into souscription.souscription (customer_id, produit, statut, montant, origine_fonds,"
+				+ " numero_contrat, cree_le, signee_le) values (?, 'AV', 'SIGNEE', 100, 'REVENUS', ?, now(), now())",
+				UUID.randomUUID(), souscrit);
+		for (String contrat : List.of(deTest, souscrit)) {
+			service.passer(new DemandeOrdre(UUID.randomUUID(), contrat, TypeOrdre.VERSEMENT, null, UC, BigDecimal.TEN));
+		}
+		positions.enregistrerPositionTest(souscrit, UC, BigDecimal.TEN, null);
+
+		assertThat(service.apercuVidage()).filteredOn(v -> v.numeroContrat().equals(souscrit)).singleElement()
+				.satisfies(v -> {
+					assertThat(v.supprime()).isFalse();
+					assertThat(v.ordres()).containsEntry(StatutOrdre.DEMANDE, 1L);
+				});
+		service.viderOrdresEtPositionsDeTest();
+
+		assertThat(ordres.findAll()).extracting(Ordre::getNumeroContrat).contains(souscrit).doesNotContain(deTest);
 	}
 
 	private ConsumerRecord<String, String> lire(String topic, String cle) {
