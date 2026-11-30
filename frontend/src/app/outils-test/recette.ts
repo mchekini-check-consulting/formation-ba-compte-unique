@@ -156,6 +156,10 @@ export class RecetteService {
     return this.http.post<FraisMandatTest>(`${this.base}/gestion/frais/annee`, {});
   }
 
+  supprimerFrais(contrat: string): Observable<FraisMandatTest> {
+    return this.http.delete<FraisMandatTest>(`${this.base}/gestion/frais`, { params: { contrat } });
+  }
+
   signalements(): Observable<SignalementTest[]> {
     return this.http.get<SignalementTest[]>(`${this.base}/gestion/signalements`);
   }
