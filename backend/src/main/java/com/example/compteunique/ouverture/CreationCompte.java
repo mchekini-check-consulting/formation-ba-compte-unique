@@ -57,12 +57,17 @@ public class CreationCompte {
 		if (dossier.getStatut() != StatutDossier.CONVENTION_SIGNEE) {
 			throw new IllegalStateException("convention non signée");
 		}
-		OffsetDateTime maintenant = OffsetDateTime.now(horloge);
-		IdentifiantConnexion identifiant = identifiants.creer();
-		comptes.save(new Compte(dossier.getId(), dossier.getCustomerId(), generateurIban.generer(),
-				identifiant.getId(), maintenant));
-		dossier.compteOuvert();
+		ouvrir(dossier);
 		return true;
+	}
+
+	/** Compte et identifiant d'un dossier signé, dans la transaction de l'appelant (aussi : cliente de test). */
+	public Compte ouvrir(Dossier dossier) {
+		IdentifiantConnexion identifiant = identifiants.creer();
+		Compte compte = comptes.save(new Compte(dossier.getId(), dossier.getCustomerId(), generateurIban.generer(),
+				identifiant.getId(), OffsetDateTime.now(horloge)));
+		dossier.compteOuvert();
+		return compte;
 	}
 
 	@Transactional(propagation = Propagation.REQUIRES_NEW)

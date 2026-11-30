@@ -45,6 +45,7 @@ export const PAGES_DE_TEST: { parcours: string; note?: string; pages: PageDeTest
   {
     parcours: 'Souscription PER et assurance vie',
     pages: [
+      { lien: '/test/clientes', libelle: 'Créer une cliente de test prête à souscrire' },
       { lien: '/test/scenarios', ancre: 'controle-ppe', libelle: 'Résultat du prochain contrôle gel des avoirs / PPE d’une cliente' },
       { lien: '/test/ppe', libelle: 'Responsable : accorder ou refuser une demande PPE' },
       { lien: '/test/sms', libelle: 'SMS envoyés : code de signature' },

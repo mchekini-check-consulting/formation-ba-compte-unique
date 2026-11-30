@@ -120,7 +120,12 @@ public class ProfilClientService {
 	/** Valide le questionnaire : nouvelle version et consentement tracé, ou refus listant les champs à corriger. */
 	@Transactional
 	public ProfilKyc valider(String jetonSession, Reponses reponses, Boolean consentement) {
-		UUID customerId = customerId(jetonSession);
+		return valider(customerId(jetonSession), reponses, consentement);
+	}
+
+	/** Même validation, pour une cliente désignée (cliente de test, sans session). */
+	@Transactional
+	public ProfilKyc valider(UUID customerId, Reponses reponses, Boolean consentement) {
 		OffsetDateTime maintenant = dateMetier.maintenant().toOffsetDateTime();
 		Map<String, String> erreurs = erreurs(reponses, consentement, maintenant.getYear());
 		if (!erreurs.isEmpty()) {
