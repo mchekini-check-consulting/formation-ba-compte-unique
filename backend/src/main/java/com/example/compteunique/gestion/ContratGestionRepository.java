@@ -26,6 +26,8 @@ interface ContratGestionRepository extends JpaRepository<ContratGestion, Long> {
 
 	List<ContratGestion> findTop50ByOrderByIdDesc();
 
+	List<ContratGestion> findAllByOrderByIdAsc();
+
 	List<ContratGestion> findByModeOrderByNumeroContrat(ModeGestion mode);
 
 	/** Lot 4 : contrats PER et assurance vie de la cliente, pour leurs lignes dans l'espace. */

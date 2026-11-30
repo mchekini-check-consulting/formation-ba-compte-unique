@@ -15,6 +15,8 @@ import org.springframework.core.env.StandardEnvironment;
 import org.springframework.stereotype.Service;
 
 import com.example.compteunique.catalogue.CatalogueService.Produit;
+import com.example.compteunique.tarifs.ParametresTarifaires;
+import com.example.compteunique.tarifs.TypeFrais;
 
 /**
  * CU-24 (US-00) et D1 / D7 du PO (27/11/2026) : paramètres publics des produits, affichés par la page publique et
@@ -29,6 +31,12 @@ public class ParametresPublics {
 	/** Fonds en euros d'un produit ; chaque champ est null tant que son paramètre n'est pas renseigné. */
 	public record FondsEuros(BigDecimal tauxBrutVisePct, LocalDate dateMiseAJour, BigDecimal fraisGestionPct,
 			BigDecimal tauxServiPct) {
+
+		/** CU-529 : frais de gestion lus dans les conditions tarifaires du produit (module Tarifs). */
+		FondsEuros avecFrais(BigDecimal frais) {
+			return new FondsEuros(tauxBrutVisePct, dateMiseAJour, frais, tauxServiPct);
+		}
+
 	}
 
 	/** Seuls champs exposés sans connexion (aucune donnée de cliente). */
@@ -46,6 +54,7 @@ public class ParametresPublics {
 			"etiquette-fonds-euros", "perte-capital-uc", "performances-passees", "non-cote");
 
 	private final SupportsEligibles eligibles;
+	private final ParametresTarifaires tarifs;
 	private final FondsEuros fondsEurosAv;
 	private final FondsEuros fondsEurosPer;
 	private final Map<String, String> familles;
@@ -54,19 +63,18 @@ public class ParametresPublics {
 	private final Map<String, String> infoBulles = new LinkedHashMap<>();
 
 	@Autowired
-	public ParametresPublics(SupportsEligibles eligibles,
+	public ParametresPublics(SupportsEligibles eligibles, ParametresTarifaires tarifs,
 			@Value("${app.catalogue.fonds-euros-av.taux-brut-vise:}") String tauxBrutVise,
 			@Value("${app.catalogue.fonds-euros-av.date-mise-a-jour:}") String dateMiseAJour,
-			@Value("${app.catalogue.fonds-euros-av.frais-gestion:}") String fraisGestion,
 			@Value("${app.catalogue.fonds-euros-av.taux-servi:}") String tauxServi,
 			@Value("${app.catalogue.fonds-euros-per.taux-brut-vise:}") String tauxBrutVisePer,
 			@Value("${app.catalogue.fonds-euros-per.date-mise-a-jour:}") String dateMiseAJourPer,
-			@Value("${app.catalogue.fonds-euros-per.frais-gestion:}") String fraisGestionPer,
 			@Value("${app.catalogue.fonds-euros-per.taux-servi:}") String tauxServiPer,
 			@Value("${app.catalogue.familles:}") String familles, Environment configuration) {
 		this.eligibles = eligibles;
-		this.fondsEurosAv = fonds(tauxBrutVise, dateMiseAJour, fraisGestion, tauxServi);
-		this.fondsEurosPer = fonds(tauxBrutVisePer, dateMiseAJourPer, fraisGestionPer, tauxServiPer);
+		this.tarifs = tarifs;
+		this.fondsEurosAv = fonds(tauxBrutVise, dateMiseAJour, tauxServi);
+		this.fondsEurosPer = fonds(tauxBrutVisePer, dateMiseAJourPer, tauxServiPer);
 		this.familles = familles(familles);
 		this.fraisEntree.put(Produit.PER, nombre(configuration.getProperty("app.catalogue.frais-entree.per", "")));
 		this.fraisEntree.put(Produit.AV, nombre(configuration.getProperty("app.catalogue.frais-entree.av", "")));
@@ -85,8 +93,9 @@ public class ParametresPublics {
 	}
 
 	/** Fonds en euros de l'assurance vie seul (les autres paramètres vides). */
-	ParametresPublics(SupportsEligibles eligibles, String tauxBrutVise, String dateMiseAJour, String fraisGestion) {
-		this(eligibles, tauxBrutVise, dateMiseAJour, fraisGestion, "", "", "", "", "", "", new StandardEnvironment());
+	ParametresPublics(SupportsEligibles eligibles, ParametresTarifaires tarifs, String tauxBrutVise,
+			String dateMiseAJour) {
+		this(eligibles, tarifs, tauxBrutVise, dateMiseAJour, "", "", "", "", "", new StandardEnvironment());
 	}
 
 	public Vue lire() {
@@ -94,13 +103,14 @@ public class ParametresPublics {
 		for (Produit p : Produit.values()) {
 			frais.put(p, eligibles.fraisContrat(p));
 		}
-		return new Vue(frais, fondsEurosAv, fondsEurosPer, familles, Collections.unmodifiableMap(fraisEntree),
+		return new Vue(frais, fondsEurosAv.avecFrais(tarifs.taux(Produit.AV, TypeFrais.FONDS_EUROS)),
+				fondsEurosPer.avecFrais(tarifs.taux(Produit.PER, TypeFrais.FONDS_EUROS)), familles, Collections.unmodifiableMap(fraisEntree),
 				Collections.unmodifiableMap(mentions), Collections.unmodifiableMap(infoBulles));
 	}
 
-	private static FondsEuros fonds(String tauxBrutVise, String date, String frais, String tauxServi) {
+	private static FondsEuros fonds(String tauxBrutVise, String date, String tauxServi) {
 		return new FondsEuros(nombre(tauxBrutVise), date.isBlank() ? null : LocalDate.parse(date.strip()),
-				nombre(frais), nombre(tauxServi));
+				null, nombre(tauxServi));
 	}
 
 	/** « SCPI:Immobilier;OPCVM actions:Actions » → {SCPI=Immobilier, OPCVM actions=Actions} ; vide → {}. */

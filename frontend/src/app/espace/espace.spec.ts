@@ -145,6 +145,13 @@ describe('Espace', () => {
     expect(carte(sansParametres.page).querySelector('.rate')).toBeNull();
   });
 
+  it('CU-529 : les cartes affichent le nouveau taux du paramètre (0,70 %)', async () => {
+    const { page } = await ouvrir([COMPTE], undefined, { ...PARAMETRES_PUBLICS, fraisUcPct: { PER: 0.5, AV: 0.7 } });
+    const frais = [...page.querySelectorAll('[data-test="frais-uc"]')].map((f) => f.textContent);
+    expect(frais).toContain('Frais de gestion des unités de compte : 0,70 % par an');
+    expect(frais).toContain('Frais de gestion des unités de compte : 0,50 % par an');
+  });
+
   it("affiche l'espace et le solde du compte quand la session est valide", async () => {
     const { page } = await ouvrir([COMPTE]);
     expect(page.querySelector('.solde')?.textContent).toBe(formaterSolde(124050));

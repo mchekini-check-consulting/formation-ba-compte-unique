@@ -37,6 +37,48 @@ describe('ContratsTest (/test/contrats)', () => {
     expect(page.querySelector('.succes')?.textContent).toContain('AV-TEST-1');
   });
 
+  it('CU-529 : taux enregistrés avec un contrat, « Non renseigné » jamais 0 ; contrat sans taux', async () => {
+    const { http, page, rafraichir } = await ouvrirPage();
+    const lire = async (numero: string) => {
+      page.querySelector<HTMLInputElement>('[data-test="numero"]')!.value = numero;
+      page.querySelector('[data-test="taux"]')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await rafraichir();
+    };
+    await lire('  ');
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain('Saisissez le numéro');
+    await lire(' AV-20288744 ');
+    const appel = http.expectOne((r) => r.url === '/api/backend/test/tarifs/contrat');
+    expect([appel.request.params.get('numero'), appel.request.withCredentials]).toEqual(['AV-20288744', false]);
+    const commun = { version: 'AV-2026-11-25', dateEffet: '2026-11-28', origine: 'REPRISE' };
+    appel.flush([{ type: 'UNITES_DE_COMPTE', tauxPct: 0.65, ...commun }, { type: 'FONDS_EUROS', tauxPct: null, ...commun, origine: 'SOUSCRIPTION' }]);
+    await rafraichir();
+    const lignes = [...page.querySelectorAll('[data-test="taux-contrat"] tbody tr')].map((l) => [...l.querySelectorAll('td')].map((c) => c.textContent?.replace(/\s/g, ' ')));
+    expect(lignes).toEqual([
+      ['Unités de compte', '0,65 %', 'AV-2026-11-25', '28/11/2026', 'Reprise'],
+      ['Fonds en euros', 'Non renseigné', 'AV-2026-11-25', '28/11/2026', 'Souscription'],
+    ]);
+    await lire('AV-TEST-R01');
+    http.expectOne((r) => r.url === '/api/backend/test/tarifs/contrat').flush({ message: 'Aucun taux' }, { status: 404, statusText: 'Not Found' });
+    await rafraichir();
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain('Aucun taux');
+    expect(page.querySelector('[data-test="taux-contrat"]')).toBeNull();
+  });
+
+  it('CU-529 : reprise relancée, contrats repris puis aucun ; indisponible', async () => {
+    const { http, page, rafraichir } = await ouvrirPage();
+    const reprendre = async (corps: object, statut = 200) => {
+      page.querySelector<HTMLButtonElement>('[data-test="reprise"]')!.click();
+      http.expectOne('/api/backend/test/gestion/reprise-taux').flush(corps, statut === 200 ? undefined : { status: statut, statusText: 'Erreur' });
+      await rafraichir();
+    };
+    await reprendre({ repris: ['AV-1', 'PER-1'], dejaRenseignes: 2 });
+    expect(page.querySelector('.succes')?.textContent).toContain('Contrats repris : AV-1, PER-1. Déjà renseignés : 2.');
+    await reprendre({ repris: [], dejaRenseignes: 4 });
+    expect(page.querySelector('.succes')?.textContent).toContain('Contrats repris : aucun. Déjà renseignés : 4.');
+    await reprendre({}, 500);
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain('Reprise impossible');
+  });
+
   it('identifiant vide sans appel ; refus du backend', async () => {
     const { http, page, rafraichir } = await ouvrirPage();
     page.querySelector<HTMLButtonElement>('[data-test="creer-PER"]')!.click();

@@ -33,9 +33,10 @@ import com.example.compteunique.catalogue.CatalogueService.SupportUc;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.gestion.FraisDuMandat.Echeance;
 import com.example.compteunique.gestion.FraisMandat.Nature;
-import com.example.compteunique.gestion.ModeDeGestion.Mandat;
 import com.example.compteunique.ordres.PositionsContrat;
 import com.example.compteunique.recette.JournalRecette;
+import com.example.compteunique.tarifs.TauxDuContrat;
+import com.example.compteunique.tarifs.TypeFrais;
 
 // CU-470 (PER-07 CA10) et CU-480 (AV-07 CA10) : frais du mandat du 31/12, une seule fois par contrat et par année.
 class FraisMandatAnnuelTest {
@@ -46,13 +47,13 @@ class FraisMandatAnnuelTest {
 
 	private final ContratGestionRepository contrats = mock(ContratGestionRepository.class);
 	private final FraisMandatRepository base = mock(FraisMandatRepository.class);
-	private final ModeDeGestion gestion = mock(ModeDeGestion.class);
+	private final TauxDuContrat taux = mock(TauxDuContrat.class);
 	private final PositionsContrat positions = mock(PositionsContrat.class);
 	private final CatalogueService catalogue = mock(CatalogueService.class);
 	private final DateMetier dateMetier = mock(DateMetier.class);
 	private final ChangementGestionRepository changements = mock(ChangementGestionRepository.class);
 	private final JournalRecette journal = mock(JournalRecette.class);
-	private final FraisDuMandat service = new FraisDuMandat(contrats, base, gestion, positions, catalogue, dateMetier,
+	private final FraisDuMandat service = new FraisDuMandat(contrats, base, taux, positions, catalogue, dateMetier,
 			changements, journal);
 	private final TacheFraisMandat tache = new TacheFraisMandat(service);
 	private final List<FraisMandat> enregistres = new ArrayList<>();
@@ -63,7 +64,7 @@ class FraisMandatAnnuelTest {
 	void preparer() {
 		contrat = new ContratGestion(NUMERO, UUID.randomUUID(), Produit.PER, 2050, ProfilGestion.EQUILIBRE, le(2026, 11, 26));
 		when(contrats.findByNumeroContrat(NUMERO)).thenReturn(Optional.of(contrat));
-		when(gestion.mandat(Produit.PER)).thenReturn(new Mandat(new BigDecimal("1.50"), new BigDecimal("50000.00")));
+		when(taux.taux(NUMERO, TypeFrais.MANDAT)).thenReturn(Optional.of(new BigDecimal("1.50")));
 		when(changements.contratsPassesEn(ModeGestion.MANDAT)).thenReturn(List.of(NUMERO));
 		when(changements.findByNumeroContratOrderByIdDesc(NUMERO)).thenAnswer(appel -> historique.reversed());
 		when(positions.encoursParSupport(NUMERO)).thenReturn(

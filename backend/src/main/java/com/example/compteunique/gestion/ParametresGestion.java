@@ -11,6 +11,8 @@ import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.gestion.ModeDeGestion.DemandeInvalide;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.recette.JournalRecette;
+import com.example.compteunique.tarifs.ParametresTarifaires;
+import com.example.compteunique.tarifs.TypeFrais;
 
 /**
  * CU-314 / CU-338 : paramètres de la gestion (grille PER par horizon, quota de non coté AV, mandat). Ils sont lus à
@@ -30,16 +32,18 @@ public class ParametresGestion {
 	private final ContratGestionRepository contrats;
 	private final DateMetier dateMetier;
 	private final JournalRecette journal;
+	private final ParametresTarifaires tarifs;
 
 	public ParametresGestion(GrilleHorizonPerRepository grille, QuotaNonCoteAvRepository quotas,
 			ParametreMandatRepository mandats, ContratGestionRepository contrats, DateMetier dateMetier,
-			JournalRecette journal) {
+			JournalRecette journal, ParametresTarifaires tarifs) {
 		this.grille = grille;
 		this.quotas = quotas;
 		this.mandats = mandats;
 		this.contrats = contrats;
 		this.dateMetier = dateMetier;
 		this.journal = journal;
+		this.tarifs = tarifs;
 	}
 
 	@Transactional(readOnly = true)
@@ -55,6 +59,12 @@ public class ParametresGestion {
 	@Transactional(readOnly = true)
 	public List<ParametreMandat> mandats() {
 		return mandats.findAll().stream().sorted((a, b) -> a.getProduit().compareTo(b.getProduit())).toList();
+	}
+
+	/** CU-529 : taux tout compris du mandat pour une nouvelle souscription (conditions tarifaires du produit). */
+	@Transactional(readOnly = true)
+	public BigDecimal tauxMandat(Produit produit) {
+		return tarifs.taux(produit, TypeFrais.MANDAT);
 	}
 
 	@Transactional(readOnly = true)
@@ -103,7 +113,8 @@ public class ParametresGestion {
 		}
 		ParametreMandat mandat = mandats.findById(produit).orElseThrow(() -> new DemandeInvalide("Produit inconnu."));
 		String avant = texte(mandat);
-		mandat.modifier(taux, minimum, dateMetier.maintenant().toOffsetDateTime());
+		tarifs.modifier(produit, TypeFrais.MANDAT, taux);
+		mandat.modifier(minimum, dateMetier.maintenant().toOffsetDateTime());
 		journal.enregistrer(PAGE, "Mandat " + produit, avant, texte(mandat));
 		return mandat;
 	}
@@ -136,7 +147,7 @@ public class ParametresGestion {
 	}
 
 	private static String texte(ParametreMandat m) {
-		return "taux " + m.getTauxToutComprisPct() + " %, minimum " + m.getMontantMinimum() + " €";
+		return "minimum " + m.getMontantMinimum() + " €";
 	}
 
 	private static void partDuFondsEnEuros(BigDecimal fonds, BigDecimal autres) {

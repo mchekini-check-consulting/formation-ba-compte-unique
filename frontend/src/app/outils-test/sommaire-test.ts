@@ -49,7 +49,7 @@ export const PAGES_DE_TEST: { parcours: string; note?: string; pages: PageDeTest
       { lien: '/test/scenarios', ancre: 'controle-ppe', libelle: 'Résultat du prochain contrôle gel des avoirs / PPE d’une cliente' },
       { lien: '/test/ppe', libelle: 'Responsable : accorder ou refuser une demande PPE' },
       { lien: '/test/sms', libelle: 'SMS envoyés : code de signature' },
-      { lien: '/test/contrats', libelle: 'Contrats de test' },
+      { lien: '/test/contrats', libelle: 'Contrats de test et taux de frais d’un contrat' },
     ],
   },
   {
@@ -72,7 +72,7 @@ export const PAGES_DE_TEST: { parcours: string; note?: string; pages: PageDeTest
   {
     parcours: 'Paramètres et date métier',
     pages: [
-      { lien: '/test/parametres', libelle: 'Grille PER par horizon et quotas de non coté' },
+      { lien: '/test/parametres', libelle: 'Grille PER, quotas de non coté et taux de frais des produits' },
       { lien: '/test/date-metier', libelle: 'Date métier' },
       { lien: '/test/fonctionnalites', libelle: 'Interrupteurs des fonctionnalités' },
     ],

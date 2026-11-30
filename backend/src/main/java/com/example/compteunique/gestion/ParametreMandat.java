@@ -11,7 +11,7 @@ import jakarta.persistence.Table;
 
 import com.example.compteunique.catalogue.CatalogueService.Produit;
 
-// CU-314 / CU-338 : taux de frais tout compris et montant minimum de la gestion sous mandat, par produit.
+// CU-314 / CU-338 : montant minimum de la gestion sous mandat, par produit (taux tout compris : module Tarifs, CU-529).
 @Entity
 @Table(schema = "gestion", name = "parametre_mandat")
 public class ParametreMandat {
@@ -20,8 +20,6 @@ public class ParametreMandat {
 	@Enumerated(EnumType.STRING)
 	private Produit produit;
 
-	private BigDecimal tauxToutComprisPct;
-
 	private BigDecimal montantMinimum;
 
 	private OffsetDateTime modifieLe;
@@ -29,23 +27,18 @@ public class ParametreMandat {
 	protected ParametreMandat() {
 	}
 
-	ParametreMandat(Produit produit, BigDecimal tauxToutComprisPct, BigDecimal montantMinimum, OffsetDateTime le) {
+	ParametreMandat(Produit produit, BigDecimal montantMinimum, OffsetDateTime le) {
 		this.produit = produit;
-		modifier(tauxToutComprisPct, montantMinimum, le);
+		modifier(montantMinimum, le);
 	}
 
-	void modifier(BigDecimal taux, BigDecimal minimum, OffsetDateTime le) {
-		this.tauxToutComprisPct = taux;
+	final void modifier(BigDecimal minimum, OffsetDateTime le) {
 		this.montantMinimum = minimum;
 		this.modifieLe = le;
 	}
 
 	public Produit getProduit() {
 		return produit;
-	}
-
-	public BigDecimal getTauxToutComprisPct() {
-		return tauxToutComprisPct;
 	}
 
 	public BigDecimal getMontantMinimum() {

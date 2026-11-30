@@ -94,6 +94,13 @@ describe('Landing', () => {
     expect(page.querySelector('[data-test="frais-entree-av"]')?.textContent).toBe('0 %');
   });
 
+  it('CU-529 : la page publique affiche le nouveau taux du paramètre (0,70 %)', async () => {
+    TestBed.inject(HttpTestingController).expectOne('/api/backend/catalogue/parametres-publics').flush({ fraisUcPct: { PER: 0.5, AV: 0.7 } });
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(page.querySelector('[data-test="frais-uc-av"]')?.textContent).toBe('0,70 %');
+  });
+
   it('taux du fonds en euros : année et date tirées du paramètre ; net seulement si les frais sont fixés ; sans date, sans année', () => {
     const p = (dateMiseAJour: string | null, fraisGestionPct: number | null) => ({ fraisUcPct: { PER: 0.5, AV: 0.65 }, fondsEurosAv: { tauxBrutVisePct: 2.9, dateMiseAJour, fraisGestionPct }, mentions: { 'taux-non-garanti': 'Taux non garanti.' } });
     expect(tauxFondsEurosAv(p('2027-01-01', 0.6))).toEqual({

@@ -31,6 +31,8 @@ import com.example.compteunique.ordres.OrdresService;
 import com.example.compteunique.ordres.PositionsContrat;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilKyc;
+import com.example.compteunique.tarifs.ParametresTarifaires;
+import com.example.compteunique.tarifs.TauxDuContrat;
 
 // CU-377 (D2) : le fonds en euros dans le module Gestion.
 class FondsEurosGestionTest {
@@ -51,7 +53,8 @@ class FondsEurosGestionTest {
 	private final Adequation adequation = mock(Adequation.class);
 	private final ModeDeGestion service = new ModeDeGestion(comptes, profils, dateMetier, supports, catalogue, positions,
 			ordres, contrats, mock(ChangementGestionRepository.class), mandats, mock(GrilleHorizonPerRepository.class),
-			quotas, mock(ReequilibrageRepository.class), mock(SignalementNonCoteRepository.class), adequation, true);
+			quotas, mock(ReequilibrageRepository.class), mock(SignalementNonCoteRepository.class), adequation,
+			mock(ParametresTarifaires.class), mock(TauxDuContrat.class), true);
 
 	@Test
 	@DisplayName("Produit d'un contrat : PER ou assurance vie, vide pour un contrat inconnu")
@@ -121,7 +124,7 @@ class FondsEurosGestionTest {
 		quota.fondsEuros(partFondsEuros);
 		when(quotas.findById(any())).thenReturn(Optional.of(quota));
 		when(mandats.findById(any())).thenReturn(Optional.of(
-				new ParametreMandat(Produit.AV, BigDecimal.ONE, BigDecimal.TEN, LE.toOffsetDateTime())));
+				new ParametreMandat(Produit.AV, BigDecimal.TEN, LE.toOffsetDateTime())));
 		when(supports.lister(any(), anyString())).thenReturn(AllocationTest.CATALOGUE);
 		when(positions.encoursParSupport("AV-1")).thenReturn(new TreeMap<>(
 				Map.of(FondsEuros.CODE, new BigDecimal("3000.00"), "QZ0000000298", new BigDecimal("1000.00"))));

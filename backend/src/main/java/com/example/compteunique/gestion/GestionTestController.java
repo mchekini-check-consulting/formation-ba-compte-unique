@@ -37,6 +37,7 @@ import com.example.compteunique.gestion.ModeDeGestion.ProfilRequis;
 import com.example.compteunique.gestion.ModeDeGestion.Versement;
 import com.example.compteunique.gestion.ModeDeGestion.VersementImpossible;
 import com.example.compteunique.recette.JournalRecette;
+import com.example.compteunique.tarifs.TauxDuContrat.TauxNonEnregistres;
 
 // CU-314 / CU-338 : routes de test /test/gestion (sans session, comme les autres /test/...), sans écran (décision BA
 // du 26/11/2026) : à appeler depuis Swagger en dev et qualif.
@@ -58,12 +59,14 @@ public class GestionTestController {
 	private final CompteService comptes;
 	private final CatalogueService catalogue;
 	private final JournalRecette journal;
+	private final RepriseTauxContrats reprise;
 
 	public GestionTestController(ParametresGestion parametres, FraisDuMandat frais, ModeDeGestion gestion,
-			CompteService comptes, CatalogueService catalogue, JournalRecette journal) {
+			CompteService comptes, CatalogueService catalogue, JournalRecette journal, RepriseTauxContrats reprise) {
 		this.comptes = comptes;
 		this.catalogue = catalogue;
 		this.journal = journal;
+		this.reprise = reprise;
 		this.parametres = parametres;
 		this.frais = frais;
 		this.gestion = gestion;
@@ -130,7 +133,7 @@ public class GestionTestController {
 	public Parametres parametres() {
 		return new Parametres(parametres.grille().stream().map(GestionTestController::ligne).toList(),
 				parametres.quotas().stream().map(GestionTestController::quota).toList(),
-				parametres.mandats().stream().map(GestionTestController::mandat).toList(),
+				parametres.mandats().stream().map(this::mandat).toList(),
 				parametres.contrats().stream().map(GestionTestController::contrat).toList(),
 				frais.derniers().stream().map(GestionTestController::frais).toList());
 	}
@@ -173,6 +176,15 @@ public class GestionTestController {
 		journal.enregistrer("/test/contrats", "Contrat de test " + demande.produit(), null, contrat.numeroContrat());
 		return new Contrat(contrat.numeroContrat(), demande.produit(), contrat.mode(), contrat.profil(),
 				contrat.changeLe());
+	}
+
+	/** CU-529 : rejoue la reprise des taux de frais des contrats existants (sans doublon). */
+	@PostMapping("/reprise-taux")
+	public RepriseTauxContrats.Resultat reprendreLesTaux() {
+		RepriseTauxContrats.Resultat resultat = reprise.executer();
+		journal.enregistrer("/test/contrats", "Reprise des taux de frais", null, "contrats repris : "
+				+ resultat.repris().size() + ", déjà renseignés : " + resultat.dejaRenseignes());
+		return resultat;
 	}
 
 	/** Versement réparti sur un contrat de test en gestion pilotée (CU-338 : 80 € et 98,77 €). */
@@ -239,8 +251,9 @@ public class GestionTestController {
 				l.getDefautNonCotePct());
 	}
 
-	private static Mandat mandat(ParametreMandat m) {
-		return new Mandat(m.getProduit(), m.getTauxToutComprisPct(), m.getMontantMinimum(), paris(m.getModifieLe()));
+	private Mandat mandat(ParametreMandat m) {
+		return new Mandat(m.getProduit(), parametres.tauxMandat(m.getProduit()), m.getMontantMinimum(),
+				paris(m.getModifieLe()));
 	}
 
 	private static Frais frais(FraisMandat f) {
@@ -266,7 +279,7 @@ public class GestionTestController {
 		return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new Refus(CompteService.CLIENTE_INCONNUE));
 	}
 
-	@ExceptionHandler({ ProfilRequis.class, VersementImpossible.class, AllocationImpossible.class, SupportInadapte.class })
+	@ExceptionHandler({ TauxNonEnregistres.class, ProfilRequis.class, VersementImpossible.class, AllocationImpossible.class, SupportInadapte.class })
 	public ResponseEntity<Refus> impossible(RuntimeException refus) {
 		return ResponseEntity.status(HttpStatus.CONFLICT).body(new Refus(refus.getMessage()));
 	}

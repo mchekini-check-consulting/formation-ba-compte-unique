@@ -14,6 +14,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.compteunique.catalogue.CatalogueService.Produit;
+import com.example.compteunique.tarifs.ParametresTarifaires;
+import com.example.compteunique.tarifs.TypeFrais;
 import com.example.compteunique.logging.Loggable;
 
 /**
@@ -47,18 +49,17 @@ public class SupportsEligibles {
 
 	private final SupportRepository supports;
 	private final Map<String, Integer> niveauMax;
-	private final Map<Produit, BigDecimal> fraisContratParProduit;
+	private final ParametresTarifaires tarifs;
 
 	@Autowired
 	public SupportsEligibles(SupportRepository supports,
 			@Value("${app.catalogue.risque-max.prudent:3}") int prudent,
 			@Value("${app.catalogue.risque-max.equilibre:4}") int equilibre,
 			@Value("${app.catalogue.risque-max.dynamique:6}") int dynamique,
-			@Value("${app.catalogue.frais-contrat.per:0.50}") BigDecimal fraisPer,
-			@Value("${app.catalogue.frais-contrat.av:0.65}") BigDecimal fraisAv) {
+			ParametresTarifaires tarifs) {
 		this.supports = supports;
 		this.niveauMax = Map.of("PRUDENT", prudent, "EQUILIBRE", equilibre, "DYNAMIQUE", dynamique);
-		this.fraisContratParProduit = Map.of(Produit.PER, fraisPer, Produit.AV, fraisAv);
+		this.tarifs = tarifs;
 	}
 
 	/**
@@ -97,9 +98,9 @@ public class SupportsEligibles {
 		return niveauMax.getOrDefault(profil == null ? "" : profil, 0);
 	}
 
-	/** Frais de gestion annuels du contrat pour les unités de compte, en % (0,50 PER, 0,65 assurance vie). */
+	/** Frais de gestion annuels des unités de compte, en %, d'une nouvelle souscription (CU-529 : taux du produit). */
 	public BigDecimal fraisContrat(Produit produit) {
-		return fraisContratParProduit.get(produit);
+		return tarifs.taux(produit, TypeFrais.UNITES_DE_COMPTE);
 	}
 
 }
