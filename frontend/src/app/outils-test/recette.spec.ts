@@ -8,6 +8,7 @@ import { routes } from '../app.routes';
 import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
 import { AdequationTest } from './adequation-test';
 import { BackOfficeTest } from './back-office-test';
+import { ClientesTest } from './clientes-test';
 import { ControlePpe } from './controle-ppe';
 import { FraisMandatTestPage } from './frais-mandat-test';
 import { JournalRecettePage } from './journal-recette';
@@ -161,6 +162,27 @@ describe('Outils de recette', () => {
     await avec.cliquer('[data-test="calculer"]');
     await avec.repondre('/gestion/frais/annee', {}, 500);
     expect(avec.alerte()).toContain('indisponible');
+  });
+
+  it('cliente de test : créée avec le profil choisi, identifiant affiché, mot de passe effacé et jamais affiché ; refus', async () => {
+    const { page, repondre, cliquer, alerte } = await ouvrir(ClientesTest);
+    const secret = `Aa1!${crypto.randomUUID()}`;
+    const champ = (nom: string) => page.querySelector<HTMLInputElement>(`[data-test="${nom}"]`)!;
+    expect(champ('secret').type).toBe('password');
+    page.querySelector<HTMLSelectElement>('[data-test="profil"]')!.value = 'EQUILIBRE';
+    champ('secret').value = secret;
+    champ('confirmation').value = 'autre';
+    await cliquer('[data-test="creer"] button');
+    await repondre('/clientes', { message: 'Les deux mots de passe ne correspondent pas.' }, 400);
+    expect(alerte()).toContain('ne correspondent pas');
+    champ('confirmation').value = secret;
+    await cliquer('[data-test="creer"] button');
+    const appel = await repondre('/clientes', { identifiant: '12345678', profil: 'EQUILIBRE', soldeCentimes: 500000 });
+    expect(appel.body).toEqual({ profil: 'EQUILIBRE', motDePasse: secret, confirmation: secret });
+    expect(page.querySelector('[data-test="creee"]')!.textContent).toContain('12345678');
+    expect(page.querySelector('[data-test="creee"]')!.textContent).toContain('5 000,00 €');
+    expect(champ('secret').value + champ('confirmation').value).toBe('');
+    expect(page.textContent).not.toContain(secret);
   });
 
   it('CU-476 : signalements des supports non cotés', async () => {

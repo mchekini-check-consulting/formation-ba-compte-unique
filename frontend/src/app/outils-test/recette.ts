@@ -123,6 +123,12 @@ export interface CompteTest {
   executes: { virementId: number; date: string; libelle: string; montantCentimes: number }[];
 }
 
+export interface ClienteDeTest {
+  identifiant: string;
+  profil: ProfilTest;
+  soldeCentimes: number;
+}
+
 export interface VersementReparti {
   repartition: { codeIsin: string; montant: number }[];
 }
@@ -154,6 +160,10 @@ export class RecetteService {
 
   calculerFrais(): Observable<FraisMandatTest> {
     return this.http.post<FraisMandatTest>(`${this.base}/gestion/frais/annee`, {});
+  }
+
+  creerCliente(profil: ProfilTest, motDePasse: string, confirmation: string): Observable<ClienteDeTest> {
+    return this.http.post<ClienteDeTest>(`${this.base}/clientes`, { profil, motDePasse, confirmation });
   }
 
   supprimerFrais(contrat: string): Observable<FraisMandatTest> {

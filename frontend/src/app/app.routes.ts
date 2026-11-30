@@ -38,6 +38,7 @@ export const PAGES_PUBLIQUES: Routes = ([
   { path: 'test/frais-mandat', loadComponent: () => import('./outils-test/frais-mandat-test').then((m) => m.FraisMandatTestPage) },
   { path: 'test/back-office', loadComponent: () => import('./outils-test/back-office-test').then((m) => m.BackOfficeTest) },
   { path: 'test/adequation', loadComponent: () => import('./outils-test/adequation-test').then((m) => m.AdequationTest) },
+  { path: 'test/clientes', loadComponent: () => import('./outils-test/clientes-test').then((m) => m.ClientesTest) },
   { path: 'test/ppe', loadComponent: () => import('./outils-test/ppe-test').then((m) => m.PpeTest) },
   { path: 'test/journal', loadComponent: () => import('./outils-test/journal-recette').then((m) => m.JournalRecettePage) },
   { path: 'test/emails', component: MessagesTest, data: { canal: 'emails' } },
