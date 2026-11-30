@@ -60,7 +60,7 @@ class ExecutionDesOrdresTest {
 			ordres.positions, societe, gestion, ordres.decimales, ordres.dateMetier, ordres.boite.evenements(), alertes,
 			base.jours, base.nets, base.executions, base.nonExecutes, base.enAttente);
 	private final DemarrageExecution demarrage = new DemarrageExecution(execution, ordres.boite.evenements(),
-			ordres.boite.configuration(), ordres.dateMetier);
+			ordres.boite.configuration(), ordres.dateMetier, base.jours, alertes);
 
 	@BeforeEach
 	void mardiMatin() {
@@ -416,7 +416,7 @@ class ExecutionDesOrdresTest {
 
 		assertThat(suspendu.getStatut()).isEqualTo(StatutOrdre.REJETE);
 		assertThat(suspendu.getMotifRejet()).isEqualTo(ExecutionDesOrdres.ARRIVEE_SUSPENDUE);
-		assertThat(retire.getMotifRejet()).isEqualTo(ExecutionDesOrdres.ARRIVEE_RETIREE);
+		assertThat(retire.getMotifRejet()).isEqualTo(ExecutionDesOrdres.SUPPORT_RETIRE);
 		assertThat(base.baseExecutions).isEmpty();
 		assertThat(base.baseNets).isEmpty();
 		assertThat(ordres.service.montantDisponible(CONTRAT, UC)).isEqualByComparingTo("3000");
@@ -447,6 +447,51 @@ class ExecutionDesOrdresTest {
 		nuit(VENDREDI);
 		assertThat(base.baseExecutions).hasSize(1);
 		assertThat(ordre.getStatut()).isEqualTo(StatutOrdre.EN_COURS);
+	}
+
+	@Test
+	@DisplayName("PO 30/11 : support retiré après la demande : seul l'ordre de ce support est rejeté, avec alerte pour un "
+			+ "versement, même sans VL ; après la vente d'un arbitrage, montant en attente de décision")
+	void supportRetireApresLaDemande() {
+		position(UC, "80");
+		Ordre retire = ordres.passer("AV-TEST-0002", TypeOrdre.VERSEMENT, null, UC2, "60");
+		Ordre autreLigne = versement("AV-TEST-0002", "40");
+		Ordre arbitrage = ordres.passer(CONTRAT, TypeOrdre.ARBITRAGE, UC, "QZ0000000033", "1000");
+		ordres.vl(UC, MARDI, "25.00");
+		ordres.retirer(UC2);
+		nuit(MERCREDI);
+
+		assertThat(retire.getStatut()).isEqualTo(StatutOrdre.REJETE);
+		assertThat(retire.getMotifRejet()).isEqualTo("Support retiré du catalogue");
+		assertThat(autreLigne.getStatut()).isEqualTo(StatutOrdre.EXECUTE);
+		verify(alertes).signaler(eq(ExecutionDesOrdres.ORIGINE_ALERTE),
+				contains("motif : Support retiré du catalogue"));
+		assertThat(arbitrage.getMontantVente()).isEqualByComparingTo("1000");
+
+		ordres.retirer("QZ0000000033");
+		nuit(JEUDI);
+		assertThat(base.baseEnAttente).singleElement()
+				.satisfies(a -> assertThat(a.getMotif()).isEqualTo("Support retiré du catalogue"));
+		assertThat(arbitrage.getStatut()).isEqualTo(StatutOrdre.EN_COURS);
+	}
+
+	@Test
+	@DisplayName("PO 30/11 : « catalogue mis à jour » d'hier lu après minuit : ignoré, les ordres attendent, l'équipe est "
+			+ "alertée (date attendue, date reçue) ; pas d'alerte au premier démarrage ni pour un jour déjà exécuté")
+	void alerteCatalogueDUneAutreDate() {
+		ordres.heure(MERCREDI, 2);
+		recevoir(catalogueMisAJour(UUID.randomUUID(), MARDI));
+		verify(alertes, never()).signaler(any(), any());
+		nuit(MERCREDI);
+		ordres.heure(VENDREDI, 0);
+		recevoir(catalogueMisAJour(UUID.randomUUID(), MERCREDI));
+		verify(alertes, never()).signaler(any(), any());
+
+		recevoir(catalogueMisAJour(UUID.randomUUID(), JEUDI));
+
+		verify(alertes).signaler(eq(ExecutionDesOrdres.ORIGINE_ALERTE),
+				contains("date attendue 2026-12-04, date reçue 2026-12-03"));
+		assertThat(base.baseJours).containsOnlyKeys(MERCREDI);
 	}
 
 	@Test

@@ -195,6 +195,12 @@ public class Registre {
 				valeurLiquidative, euros, jour), null, null, jour);
 	}
 
+	/** Contrats qui ont au moins une reprise de test. */
+	@Transactional(readOnly = true)
+	public List<String> contratsAvecReprise() {
+		return mouvements.contratsAvec(Type.REPRISE_TEST);
+	}
+
 	/** Les 50 dernières reprises de test. */
 	@Transactional(readOnly = true)
 	public List<MouvementRegistre> reprises() {

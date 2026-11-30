@@ -6,9 +6,9 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.compteunique.logging.Loggable;
 
 /**
- * CU-378 (décision PO D10) : fonction publique du module Souscription (ADR-001, règle 1), séparée pour que le module
- * Ordres puisse l'appeler. Un contrat souscrit n'est pas un contrat de test : la purge de test ne touche pas à ses
- * mouvements réels.
+ * CU-377 / CU-378 (décisions PO D10 et D11) : fonction publique du module Souscription (ADR-001, règle 1), séparée pour
+ * que le module Ordres puisse l'appeler. Un contrat souscrit n'est jamais un contrat de test : ni ses ordres ni ses
+ * mouvements réels ne sont touchés par la remise à zéro de test.
  */
 @Service
 @Loggable

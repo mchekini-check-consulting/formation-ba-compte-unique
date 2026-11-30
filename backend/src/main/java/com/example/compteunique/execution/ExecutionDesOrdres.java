@@ -51,6 +51,7 @@ import com.example.compteunique.ordres.TypeOrdre;
  * suspendu ou retiré : tout est rejeté avant la vente ; suspendu après la vente : montant en attente de décision et
  * alerte à l'équipe (D7).</li>
  * <li>Fonds en euros : pas de VL ; en euros, à sa date de valeur = date d'exécution prévue (D2).</li>
+ * <li>Support d'arrivée retiré après la demande (versement ou arbitrage) : seul l'ordre de ce support est rejeté.</li>
  * <li>Versement rejeté : alerte à l'équipe, pour un remboursement à la main avant PER-05 et AV-03 (D6).</li>
  * </ul>
  */
@@ -61,7 +62,7 @@ public class ExecutionDesOrdres {
 	static final String ORIGINE_ALERTE = "Exécution des ordres";
 	static final String VL_ABSENTE = "Valeur liquidative pas encore publiée";
 	static final String ACHAT_A_SUIVRE = "Vente exécutée, achat à la valeur liquidative suivante";
-	static final String ARRIVEE_RETIREE = "Support d'arrivée retiré du catalogue";
+	static final String SUPPORT_RETIRE = "Support retiré du catalogue";
 	static final String ARRIVEE_SUSPENDUE = "Support d'arrivée suspendu par la société de gestion";
 	static final String RIEN_A_VENDRE = "Aucune part détenue sur le support à vendre";
 
@@ -232,13 +233,22 @@ public class ExecutionDesOrdres {
 			if (FondsEuros.est(support)) {
 				return Optional.empty();
 			}
-			if (catalogue.support(support).map(SupportUc::retire).orElse(false)) {
-				return Optional.of(ARRIVEE_RETIREE);
+			if (retire(support)) {
+				return Optional.of(SUPPORT_RETIRE);
 			}
 			return societe.estSuspendu(support) ? Optional.of(ARRIVEE_SUSPENDUE) : Optional.empty();
 		}
 
+		private boolean retire(String support) {
+			return catalogue.support(support).map(SupportUc::retire).orElse(false);
+		}
+
 		private void acheter(OrdreAExecuter ordre, BigDecimal montant, LocalDate aPartirDe) {
+			// Décision PO du 30/11/2026 : un support retiré n'accepte plus aucun investissement entrant.
+			if (retire(ordre.supportArrivee())) {
+				refuser(ordre, SUPPORT_RETIRE);
+				return;
+			}
 			Optional<ValeurLiquidative> vl = vl(ordre.supportArrivee(), aPartirDe);
 			if (vl.isEmpty()) {
 				attendre(ordre, ordre.vendu() ? ACHAT_A_SUIVRE : VL_ABSENTE);
@@ -305,7 +315,7 @@ public class ExecutionDesOrdres {
 					reponseNet, reponse.motif()));
 			for (Jambe jambe : jambes) {
 				if (!reponse.acceptee()) {
-					refuser(jambe, reponse.motif());
+					refuser(jambe.ordre(), reponse.motif());
 				} else if (jambe.ordre().type() == TypeOrdre.ARBITRAGE) {
 					executerArbitrage(jambe, ordreNet.getId());
 				} else {
@@ -335,13 +345,14 @@ public class ExecutionDesOrdres {
 			}
 		}
 
-		private void refuser(Jambe jambe, String motif) {
-			OrdreAExecuter ordre = jambe.ordre();
+		/** Rejet, ou montant en attente de décision si la vente de l'arbitrage est déjà faite (D7). */
+		private void refuser(OrdreAExecuter ordre, String motif) {
 			if (!ordre.vendu()) {
 				rejeter(ordre, motif);
 				return;
 			}
 			enAttente.save(new ArbitrageEnAttente(ordre, motif, maintenant()));
+			ordres.mettreEnCours(ordre.id());
 			noterEnCours(ordre, "En attente de décision : " + motif);
 			messages.add("Arbitrage en attente de décision : contrat " + ordre.numeroContrat() + ", "
 					+ ordre.montantVente().toPlainString() + " € obtenus de la vente de " + ordre.supportDepart()

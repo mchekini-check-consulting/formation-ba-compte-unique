@@ -1,5 +1,7 @@
 package com.example.compteunique.execution;
 
+import java.time.LocalDate;
+
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -8,6 +10,7 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.compteunique.alertes.AlertesEquipe;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.evenements.ConfigurationKafka;
 import com.example.compteunique.evenements.Evenements;
@@ -32,13 +35,17 @@ public class DemarrageExecution {
 	private final Evenements evenements;
 	private final ConfigurationKafka configuration;
 	private final DateMetier dateMetier;
+	private final ExecutionDuJourRepository jours;
+	private final AlertesEquipe alertes;
 
-	public DemarrageExecution(ExecutionDesOrdres execution, Evenements evenements, ConfigurationKafka configuration,
-			DateMetier dateMetier) {
+	DemarrageExecution(ExecutionDesOrdres execution, Evenements evenements, ConfigurationKafka configuration,
+			DateMetier dateMetier, ExecutionDuJourRepository jours, AlertesEquipe alertes) {
 		this.execution = execution;
 		this.evenements = evenements;
 		this.configuration = configuration;
 		this.dateMetier = dateMetier;
+		this.jours = jours;
+		this.alertes = alertes;
 	}
 
 	@KafkaListener(id = "execution-ordres", topics = "#{@configurationKafka.nomDe('CATALOGUE')}",
@@ -50,12 +57,20 @@ public class DemarrageExecution {
 				|| !evenements.premiereFois(configuration.groupe(MODULE), evenement.id())) {
 			return;
 		}
-		if (!evenement.date().equals(dateMetier.aujourdhui())) {
+		LocalDate attendue = dateMetier.aujourdhui();
+		if (!evenement.date().equals(attendue)) {
 			MDC.put("layer", "service");
 			try {
 				log.warn("catalogue mis a jour ignore : sa date n'est pas la date metier du jour");
 			} finally {
 				MDC.remove("layer");
+			}
+			// Décision PO du 30/11/2026 : alerte (date attendue, date reçue) pour relancer la chaîne. Pas d'alerte pour les
+			// anciens événements relus au premier démarrage (aucune exécution encore), ni pour un jour déjà exécuté.
+			if (jours.count() > 0 && jours.findByDateMetier(evenement.date()).isEmpty()) {
+				alertes.signaler(ExecutionDesOrdres.ORIGINE_ALERTE,
+						"« Catalogue mis à jour » ignoré : date attendue " + attendue + ", date reçue " + evenement.date()
+								+ ". Les ordres attendent la prochaine nuit ; relancer la chaîne si besoin.");
 			}
 			return;
 		}

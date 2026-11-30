@@ -30,6 +30,9 @@ public class GrilleHorizonPer {
 
 	private BigDecimal partMinNonCotePct;
 
+	/** Part du fonds en euros (décision PO du 30/11/2026) ; 0 : il n'est pas dans la grille. */
+	private BigDecimal partFondsEurosPct = BigDecimal.ZERO;
+
 	private boolean aValider;
 
 	private OffsetDateTime modifieLe;
@@ -49,6 +52,14 @@ public class GrilleHorizonPer {
 		this.partMinFaibleRisquePct = faibleRisque;
 		this.partMinNonCotePct = nonCote;
 		this.modifieLe = le;
+	}
+
+	void fondsEuros(BigDecimal part) {
+		this.partFondsEurosPct = part;
+	}
+
+	public BigDecimal getPartFondsEurosPct() {
+		return partFondsEurosPct;
 	}
 
 	public Long getId() {

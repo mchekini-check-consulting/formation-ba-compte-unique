@@ -2,6 +2,7 @@ package com.example.compteunique.ordres;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -25,6 +26,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -66,10 +68,12 @@ class OrdresServiceTest {
 	/** Les mouvements publient aussi des événements : séparés de ceux des ordres, vérifiés ici. */
 	private final Evenements evenementsDuRegistre = mock(Evenements.class);
 
+	private final ContratsSouscrits contratsSouscrits = mock(ContratsSouscrits.class);
+
 	private final List<Ordre> baseOrdres = new ArrayList<>();
 	private final RegistreEnMemoire registre = new RegistreEnMemoire(catalogue, evenementsDuRegistre, dateMetier);
-	private final PositionsContrat positions = new PositionsContrat(registre.registre(true), catalogue,
-			mock(ContratsSouscrits.class), true);
+	private final PositionsContrat positions = new PositionsContrat(registre.registre(true), catalogue, contratsSouscrits,
+			true);
 	private final OrdresService service = new OrdresService(ordres, positions, evenements, dateMetier, catalogue,
 			LocalTime.NOON);
 
@@ -93,10 +97,16 @@ class OrdresServiceTest {
 				.thenAnswer(appel -> somme(appel.getArgument(0), appel.getArgument(1), appel.getArgument(2),
 						Ordre::getNombreParts));
 		when(ordres.findTop50ByOrderByDemandeLeDesc()).thenAnswer(appel -> baseOrdres.reversed());
-		doAnswer(appel -> {
-			baseOrdres.clear();
-			return null;
-		}).when(ordres).deleteAllInBatch();
+		when(ordres.compterParContrat()).thenAnswer(appel -> baseOrdres.stream()
+				.collect(Collectors.groupingBy(o -> List.of(o.getNumeroContrat(), o.getStatut()), Collectors.counting()))
+				.entrySet().stream().map(e -> nombre((String) e.getKey().get(0), (StatutOrdre) e.getKey().get(1),
+						e.getValue()))
+				.toList());
+		when(ordres.supprimerContrats(anyCollection())).thenAnswer(appel -> {
+			Collection<String> contrats = appel.getArgument(0);
+			baseOrdres.removeIf(o -> contrats.contains(o.getNumeroContrat()));
+			return 0;
+		});
 		when(evenements.enregistrer(any(), anyString(), anyString(), any())).thenAnswer(appel -> UUID.randomUUID());
 	}
 
@@ -108,6 +118,14 @@ class OrdresServiceTest {
 				.map(valeur)
 				.filter(Objects::nonNull)
 				.reduce(BigDecimal.ZERO, BigDecimal::add);
+	}
+
+	private static OrdreRepository.NombreParContrat nombre(String contrat, StatutOrdre statut, long nombre) {
+		OrdreRepository.NombreParContrat ligne = mock(OrdreRepository.NombreParContrat.class);
+		when(ligne.getNumeroContrat()).thenReturn(contrat);
+		when(ligne.getStatut()).thenReturn(statut);
+		when(ligne.getNombre()).thenReturn(nombre);
+		return ligne;
 	}
 
 	static SupportUc support(String isin, String vl) {
@@ -275,8 +293,7 @@ class OrdresServiceTest {
 			+ "ne sont jamais lues")
 	void critere10PositionsDeTestRefuseesEnProduction() {
 		positions.enregistrerPositionTest(CONTRAT, UC, new BigDecimal("3000"), null);
-		PositionsContrat production = new PositionsContrat(registre.registre(false), catalogue,
-				mock(ContratsSouscrits.class), false);
+		PositionsContrat production = new PositionsContrat(registre.registre(false), catalogue, contratsSouscrits, false);
 
 		assertThatThrownBy(() -> production.enregistrerPositionTest(CONTRAT, UC, BigDecimal.ONE, null))
 				.isInstanceOf(PositionsContrat.PositionsDeTestRefusees.class);
@@ -333,6 +350,33 @@ class OrdresServiceTest {
 		assertThat(baseOrdres).isEmpty();
 		assertThat(registre.taille()).isZero();
 		assertThat(service.montantDisponible(CONTRAT, UC)).isEqualByComparingTo("0");
+	}
+
+	@Test
+	@DisplayName("D11 option C : seuls les ordres des contrats de test sont supprimés (numéro AV-TEST-/PER-TEST-, ou position "
+			+ "de test) ; jamais ceux d'une souscription, même avec une position de test ; l'aperçu les liste par contrat")
+	void viderSansToucherAuxSouscriptions() {
+		when(contratsSouscrits.estSouscrit("AV-20288744")).thenReturn(true);
+		when(contratsSouscrits.estSouscrit("PER-TEST-SOUSCRIT")).thenReturn(true);
+		for (String contrat : List.of("AV-TEST-0001", "PER-TEST-0002", "AV-RECETTE-0002", "AV-20288744",
+				"PER-TEST-SOUSCRIT", "AV-INCONNU")) {
+			service.passer(new DemandeOrdre(UUID.randomUUID(), contrat, TypeOrdre.VERSEMENT, null, UC, BigDecimal.TEN));
+		}
+		positions.enregistrerPositionTest("AV-RECETTE-0002", UC, BigDecimal.TEN, null);
+		positions.enregistrerPositionTest("AV-20288744", UC, BigDecimal.TEN, null);
+
+		assertThat(service.apercuVidage()).extracting(OrdresService.Vidage::numeroContrat,
+				OrdresService.Vidage::supprime).containsExactly(tuple("AV-20288744", false), tuple("AV-INCONNU", false),
+						tuple("AV-RECETTE-0002", true), tuple("AV-TEST-0001", true), tuple("PER-TEST-0002", true),
+						tuple("PER-TEST-SOUSCRIT", false));
+		assertThat(service.apercuVidage().getFirst().ordres()).containsExactly(Map.entry(StatutOrdre.DEMANDE, 1L));
+
+		service.viderOrdresEtPositionsDeTest();
+
+		assertThat(baseOrdres).extracting(Ordre::getNumeroContrat).containsExactly("AV-20288744", "PER-TEST-SOUSCRIT",
+				"AV-INCONNU");
+		service.viderOrdresEtPositionsDeTest();
+		assertThat(baseOrdres).hasSize(3);
 	}
 
 	// --- Compléments CU-376 : ordre en nombre de parts (rachat, arbitrage) ---

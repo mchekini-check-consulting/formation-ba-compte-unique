@@ -2,9 +2,14 @@ package com.example.compteunique.ordres;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -34,6 +39,8 @@ public class PositionsContrat {
 	public record RepriseTest(String numeroContrat, String codeIsin, BigDecimal montant, BigDecimal nombreParts,
 			OffsetDateTime enregistreeLe) {
 	}
+
+	private static final Pattern NUMERO_DE_TEST = Pattern.compile("^(AV|PER)-TEST-");
 
 	private final Registre registre;
 	private final CatalogueService catalogue;
@@ -98,6 +105,20 @@ public class PositionsContrat {
 		verifierAutorise();
 		return registre.reprises().stream().map(m -> new RepriseTest(m.getNumeroContrat(), m.getCodeSupport(),
 				m.getMontant(), m.getNombreParts(), m.getEnregistreLe())).toList();
+	}
+
+	/**
+	 * Dev et qualif seulement : parmi ces contrats, ceux de test (décision PO du 30/11/2026) : une reprise de test, ou un
+	 * numéro AV-TEST-… ou PER-TEST-…, et jamais un contrat souscrit.
+	 */
+	@Transactional(readOnly = true)
+	public Set<String> contratsDeTest(Collection<String> contrats) {
+		verifierAutorise();
+		Set<String> avecReprise = new HashSet<>(registre.contratsAvecReprise());
+		return contrats.stream()
+				.filter(c -> (avecReprise.contains(c) || NUMERO_DE_TEST.matcher(c).find())
+						&& !contratsSouscrits.estSouscrit(c))
+				.collect(Collectors.toSet());
 	}
 
 	/** Dev et qualif seulement : purge des contrats de test (décision PO D10). */

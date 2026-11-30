@@ -44,6 +44,7 @@ final class DepotsExecution {
 			return 1;
 		});
 		when(jours.findByDateMetier(any())).thenAnswer(appel -> Optional.ofNullable(baseJours.get(appel.getArgument(0))));
+		when(jours.count()).thenAnswer(appel -> (long) baseJours.size());
 		when(jours.findTop10ByOrderByIdDesc()).thenAnswer(appel -> List.copyOf(baseJours.values()));
 		when(nets.save(any())).thenAnswer(appel -> garder(baseNets, appel.getArgument(0)));
 		when(executions.save(any())).thenAnswer(appel -> garder(baseExecutions, appel.getArgument(0)));

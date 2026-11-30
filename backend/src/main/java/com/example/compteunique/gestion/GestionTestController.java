@@ -26,8 +26,8 @@ import com.example.compteunique.gestion.ModeDeGestion.DemandeInvalide;
 // CU-314 / CU-338 : routes de test /test/gestion (sans session, comme les autres /test/...), sans écran (décision BA
 // du 26/11/2026) : à appeler depuis Swagger en dev et qualif.
 // GET  /test/gestion                    : {grille, quotas, mandats, contrats, frais}
-// PUT  /test/gestion/grille/{id}        : {partMinFaibleRisquePct, partMinNonCotePct} (grille PER par horizon)
-// PUT  /test/gestion/quotas/{profil}    : {partMinNonCotePct} (quota de non coté AV)
+// PUT  /test/gestion/grille/{id}        : {partMinFaibleRisquePct, partMinNonCotePct, partFondsEurosPct} (grille PER par horizon)
+// PUT  /test/gestion/quotas/{profil}    : {partMinNonCotePct, partFondsEurosPct} (quota de non coté AV)
 // PUT  /test/gestion/mandats/{produit}  : {tauxToutComprisPct, montantMinimum}
 // POST /test/gestion/frais              : {numeroContrat} -> calcul des frais du mandat, sans prélèvement (201 ; 404, 409)
 // GET  /test/gestion/signalements       : les 50 derniers signalements au back-office (non coté hors profil, AV-07)
@@ -48,10 +48,11 @@ public class GestionTestController {
 	}
 
 	public record LigneGrille(Long id, ProfilGestion profil, int anneesMin, BigDecimal partMinFaibleRisquePct,
-			BigDecimal partMinNonCotePct, boolean aValider, OffsetDateTime modifieLe) {
+			BigDecimal partMinNonCotePct, BigDecimal partFondsEurosPct, boolean aValider, OffsetDateTime modifieLe) {
 	}
 
-	public record Quota(ProfilGestion profil, BigDecimal partMinNonCotePct, OffsetDateTime modifieLe) {
+	public record Quota(ProfilGestion profil, BigDecimal partMinNonCotePct, BigDecimal partFondsEurosPct,
+			OffsetDateTime modifieLe) {
 	}
 
 	public record Mandat(Produit produit, BigDecimal tauxToutComprisPct, BigDecimal montantMinimum,
@@ -71,10 +72,12 @@ public class GestionTestController {
 			List<Contrat> contrats, List<Frais> frais) {
 	}
 
-	public record ModificationGrille(BigDecimal partMinFaibleRisquePct, BigDecimal partMinNonCotePct) {
+	/** Part du fonds en euros vide : inchangée. */
+	public record ModificationGrille(BigDecimal partMinFaibleRisquePct, BigDecimal partMinNonCotePct,
+			BigDecimal partFondsEurosPct) {
 	}
 
-	public record ModificationQuota(BigDecimal partMinNonCotePct) {
+	public record ModificationQuota(BigDecimal partMinNonCotePct, BigDecimal partFondsEurosPct) {
 	}
 
 	public record ModificationMandat(BigDecimal tauxToutComprisPct, BigDecimal montantMinimum) {
@@ -94,7 +97,8 @@ public class GestionTestController {
 	public Parametres parametres() {
 		return new Parametres(parametres.grille().stream().map(GestionTestController::ligne).toList(),
 				parametres.quotas().stream()
-						.map(q -> new Quota(q.getProfil(), q.getPartMinNonCotePct(), paris(q.getModifieLe())))
+						.map(q -> new Quota(q.getProfil(), q.getPartMinNonCotePct(), q.getPartFondsEurosPct(),
+								paris(q.getModifieLe())))
 						.toList(),
 				parametres.mandats().stream().map(GestionTestController::mandat).toList(),
 				parametres.contrats().stream().map(c -> new Contrat(c.getNumeroContrat(), c.getProduit(),
@@ -105,14 +109,15 @@ public class GestionTestController {
 	@PutMapping("/grille/{id}")
 	public LigneGrille modifierGrille(@PathVariable("id") long id, @RequestBody ModificationGrille modification) {
 		return ligne(parametres.modifierGrille(id, modification.partMinFaibleRisquePct(),
-				modification.partMinNonCotePct()));
+				modification.partMinNonCotePct(), modification.partFondsEurosPct()));
 	}
 
 	@PutMapping("/quotas/{profil}")
 	public Quota modifierQuota(@PathVariable("profil") ProfilGestion profil,
 			@RequestBody ModificationQuota modification) {
-		QuotaNonCoteAv q = parametres.modifierQuota(profil, modification.partMinNonCotePct());
-		return new Quota(q.getProfil(), q.getPartMinNonCotePct(), paris(q.getModifieLe()));
+		QuotaNonCoteAv q = parametres.modifierQuota(profil, modification.partMinNonCotePct(),
+				modification.partFondsEurosPct());
+		return new Quota(q.getProfil(), q.getPartMinNonCotePct(), q.getPartFondsEurosPct(), paris(q.getModifieLe()));
 	}
 
 	@PutMapping("/mandats/{produit}")
@@ -151,7 +156,7 @@ public class GestionTestController {
 
 	private static LigneGrille ligne(GrilleHorizonPer l) {
 		return new LigneGrille(l.getId(), l.getProfil(), l.getAnneesMin(), l.getPartMinFaibleRisquePct(),
-				l.getPartMinNonCotePct(), l.isAValider(), paris(l.getModifieLe()));
+				l.getPartMinNonCotePct(), l.getPartFondsEurosPct(), l.isAValider(), paris(l.getModifieLe()));
 	}
 
 	private static Mandat mandat(ParametreMandat m) {

@@ -11,6 +11,7 @@ import jakarta.persistence.LockModeType;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -48,6 +49,26 @@ interface OrdreRepository extends JpaRepository<Ordre, UUID> {
 	@Query("select o from Ordre o where o.statut in :statuts and o.dateExecutionPrevue <= :jour "
 			+ "order by o.demandeLe, o.id")
 	List<Ordre> aExecuter(@Param("statuts") Collection<StatutOrdre> statuts, @Param("jour") LocalDate jour);
+
+	/** Nombre d'ordres par contrat et par statut (aperçu de la remise à zéro de test). */
+	interface NombreParContrat {
+
+		String getNumeroContrat();
+
+		StatutOrdre getStatut();
+
+		long getNombre();
+
+	}
+
+	@Query("select o.numeroContrat as numeroContrat, o.statut as statut, count(o) as nombre from Ordre o "
+			+ "group by o.numeroContrat, o.statut order by o.numeroContrat, o.statut")
+	List<NombreParContrat> compterParContrat();
+
+	/** Remise à zéro de test : ordres des contrats donnés seulement. */
+	@Modifying
+	@Query("delete from Ordre o where o.numeroContrat in :contrats")
+	int supprimerContrats(@Param("contrats") Collection<String> contrats);
 
 	List<Ordre> findTop50ByOrderByDemandeLeDesc();
 

@@ -57,6 +57,13 @@ export interface PositionTest {
   enregistreeLe: string;
 }
 
+/** Ordres d'un contrat face à la remise à zéro : supprimés (contrat de test) ou conservés, par statut. */
+export interface VidageContrat {
+  numeroContrat: string;
+  supprime: boolean;
+  ordres: Partial<Record<OrdreTest['statut'], number>>;
+}
+
 export interface Disponible {
   numeroContrat: string;
   codeIsin: string;
@@ -94,6 +101,11 @@ export class OrdresTestService {
 
   positions(): Observable<PositionTest[]> {
     return this.http.get<PositionTest[]>(`${this.url}/positions`);
+  }
+
+  /** Ordres supprimés et conservés par la remise à zéro, par contrat (rien n'est effacé). */
+  apercuVidage(): Observable<VidageContrat[]> {
+    return this.http.get<VidageContrat[]>(`${this.url}/vidage`);
   }
 
   vider(): Observable<void> {

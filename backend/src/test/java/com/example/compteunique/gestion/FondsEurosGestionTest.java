@@ -48,10 +48,10 @@ class FondsEurosGestionTest {
 	private final ContratGestionRepository contrats = mock(ContratGestionRepository.class);
 	private final ParametreMandatRepository mandats = mock(ParametreMandatRepository.class);
 	private final QuotaNonCoteAvRepository quotas = mock(QuotaNonCoteAvRepository.class);
+	private final Adequation adequation = mock(Adequation.class);
 	private final ModeDeGestion service = new ModeDeGestion(comptes, profils, dateMetier, supports, catalogue, positions,
 			ordres, contrats, mock(ChangementGestionRepository.class), mandats, mock(GrilleHorizonPerRepository.class),
-			quotas, mock(ReequilibrageRepository.class), mock(SignalementNonCoteRepository.class),
-			mock(Adequation.class), true);
+			quotas, mock(ReequilibrageRepository.class), mock(SignalementNonCoteRepository.class), adequation, true);
 
 	@Test
 	@DisplayName("Produit d'un contrat : PER ou assurance vie, vide pour un contrat inconnu")
@@ -64,8 +64,48 @@ class FondsEurosGestionTest {
 	}
 
 	@Test
-	@DisplayName("Passage en gestion pilotée : le fonds en euros n'est pas arbitré, les unités de compte le sont")
-	void fondsEnEurosNonArbitre() {
+	@DisplayName("Grille sans part de fonds en euros : il est laissé en place, les unités de compte sont rééquilibrées")
+	void fondsEnEurosLaisseEnPlace() {
+		passerEnPilotee(BigDecimal.ZERO);
+
+		verify(ordres, never()).montantDisponible("AV-1", FondsEuros.CODE);
+		assertThat(demandes()).allSatisfy(d -> assertThat(d.supportDepart()).isEqualTo("QZ0000000298"));
+		assertThat(demandes().stream().map(OrdresService.DemandeOrdre::montant).reduce(BigDecimal.ZERO,
+				BigDecimal::add)).isEqualByComparingTo("1000");
+	}
+
+	@Test
+	@DisplayName("Grille avec 25 % de fonds en euros : il est ramené à 1 000 € sur 4 000 €, comme une unité de compte cotée ; "
+			+ "pas de contrôle d'adéquation sur le fonds en euros")
+	void fondsEnEurosReequilibre() {
+		passerEnPilotee(new BigDecimal("25"));
+
+		assertThat(demandes().stream().filter(d -> FondsEuros.est(d.supportDepart()))
+				.map(OrdresService.DemandeOrdre::montant).reduce(BigDecimal.ZERO, BigDecimal::add))
+				.isEqualByComparingTo("2000");
+		assertThat(demandes()).noneSatisfy(d -> assertThat(d.supportArrivee()).isEqualTo(FondsEuros.CODE));
+		verify(adequation, never()).controler(any(), any(), any(), org.mockito.ArgumentMatchers.eq(FondsEuros.CODE), any());
+	}
+
+	@Test
+	@DisplayName("Grille avec 90 % de fonds en euros : il reçoit 600 € des unités de compte, sans contrôle d'adéquation")
+	void fondsEnEurosAchete() {
+		passerEnPilotee(new BigDecimal("90"));
+
+		assertThat(demandes().stream().filter(d -> FondsEuros.est(d.supportArrivee()))
+				.map(OrdresService.DemandeOrdre::montant).reduce(BigDecimal.ZERO, BigDecimal::add))
+				.isEqualByComparingTo("600");
+		verify(adequation, never()).controler(any(), any(), any(), org.mockito.ArgumentMatchers.eq(FondsEuros.CODE), any());
+	}
+
+	private List<OrdresService.DemandeOrdre> demandes() {
+		org.mockito.ArgumentCaptor<OrdresService.DemandeOrdre> captees = org.mockito.ArgumentCaptor
+				.forClass(OrdresService.DemandeOrdre.class);
+		verify(ordres, org.mockito.Mockito.atLeastOnce()).passer(captees.capture());
+		return captees.getAllValues();
+	}
+
+	private void passerEnPilotee(BigDecimal partFondsEuros) {
 		Compte compte = mock(Compte.class);
 		when(compte.getCustomerId()).thenReturn(CLIENTE);
 		when(comptes.compteCourant("jeton")).thenReturn(compte);
@@ -77,8 +117,9 @@ class FondsEurosGestionTest {
 				LE.toOffsetDateTime());
 		contrat.changer(ModeGestion.LIBRE, ProfilGestion.EQUILIBRE, null, LE.toOffsetDateTime());
 		when(contrats.findWithLockByCustomerIdAndProduit(any(), any())).thenReturn(Optional.of(contrat));
-		when(quotas.findById(any())).thenReturn(
-				Optional.of(new QuotaNonCoteAv(ProfilGestion.EQUILIBRE, BigDecimal.ZERO, LE.toOffsetDateTime())));
+		QuotaNonCoteAv quota = new QuotaNonCoteAv(ProfilGestion.EQUILIBRE, BigDecimal.ZERO, LE.toOffsetDateTime());
+		quota.fondsEuros(partFondsEuros);
+		when(quotas.findById(any())).thenReturn(Optional.of(quota));
 		when(mandats.findById(any())).thenReturn(Optional.of(
 				new ParametreMandat(Produit.AV, BigDecimal.ONE, BigDecimal.TEN, LE.toOffsetDateTime())));
 		when(supports.lister(any(), anyString())).thenReturn(AllocationTest.CATALOGUE);
@@ -86,16 +127,11 @@ class FondsEurosGestionTest {
 				Map.of(FondsEuros.CODE, new BigDecimal("3000.00"), "QZ0000000298", new BigDecimal("1000.00"))));
 		when(ordres.montantDisponible("AV-1", "QZ0000000298")).thenReturn(new BigDecimal("1000.00"));
 
-		service.choisir("jeton", Produit.AV, ModeGestion.PILOTEE, null);
+		if (partFondsEuros.signum() > 0) {
+			when(ordres.montantDisponible("AV-1", FondsEuros.CODE)).thenReturn(new BigDecimal("3000.00"));
+		}
 
-		verify(ordres, never()).montantDisponible("AV-1", FondsEuros.CODE);
-		org.mockito.ArgumentCaptor<OrdresService.DemandeOrdre> demandes = org.mockito.ArgumentCaptor
-				.forClass(OrdresService.DemandeOrdre.class);
-		verify(ordres, org.mockito.Mockito.atLeastOnce()).passer(demandes.capture());
-		List<OrdresService.DemandeOrdre> passees = demandes.getAllValues();
-		assertThat(passees).allSatisfy(d -> assertThat(d.supportDepart()).isEqualTo("QZ0000000298"));
-		assertThat(passees.stream().map(OrdresService.DemandeOrdre::montant).reduce(BigDecimal.ZERO, BigDecimal::add))
-				.isEqualByComparingTo("1000");
+		service.choisir("jeton", Produit.AV, ModeGestion.PILOTEE, null);
 	}
 
 }

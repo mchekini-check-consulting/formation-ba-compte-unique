@@ -8,12 +8,14 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +31,7 @@ import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.evenements.ConfigurationKafka.Topic;
 import com.example.compteunique.evenements.Evenements;
 import com.example.compteunique.logging.Loggable;
+import com.example.compteunique.ordres.OrdreRepository.NombreParContrat;
 
 /**
  * CU-376 (TECH-08) : fonctions publiques du module Ordres (ADR-001, sections 2 à 4).
@@ -177,11 +180,35 @@ public class OrdresService {
 		return ordres.findTop50ByOrderByDemandeLeDesc();
 	}
 
-	/** Dev et qualif seulement : efface les ordres et les positions de test (refusé ailleurs). */
+	/** Ordres d'un contrat face à la remise à zéro de test : supprimés (contrat de test) ou conservés, par statut. */
+	public record Vidage(String numeroContrat, boolean supprime, Map<StatutOrdre, Long> ordres) {
+	}
+
+	/** Dev et qualif seulement : ce que la remise à zéro supprimerait et conserverait, par contrat. */
+	@Transactional(readOnly = true)
+	public List<Vidage> apercuVidage() {
+		Set<String> deTest = positions.contratsDeTest(
+				ordres.compterParContrat().stream().map(NombreParContrat::getNumeroContrat).distinct().toList());
+		Map<String, Map<StatutOrdre, Long>> parContrat = new TreeMap<>();
+		for (NombreParContrat n : ordres.compterParContrat()) {
+			parContrat.computeIfAbsent(n.getNumeroContrat(), c -> new EnumMap<>(StatutOrdre.class)).put(n.getStatut(),
+					n.getNombre());
+		}
+		return parContrat.entrySet().stream()
+				.map(e -> new Vidage(e.getKey(), deTest.contains(e.getKey()), e.getValue())).toList();
+	}
+
+	/**
+	 * Dev et qualif seulement (refusé ailleurs) : efface les positions de test et les ordres des contrats de test. Jamais
+	 * un ordre de souscription (décision PO du 30/11/2026, D11 option C).
+	 */
 	@Transactional
 	public void viderOrdresEtPositionsDeTest() {
+		List<String> contrats = apercuVidage().stream().filter(Vidage::supprime).map(Vidage::numeroContrat).toList();
 		positions.viderPositionsDeTest();
-		ordres.deleteAllInBatch();
+		if (!contrats.isEmpty()) {
+			ordres.supprimerContrats(contrats);
+		}
 	}
 
 	/**
