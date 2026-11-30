@@ -135,9 +135,9 @@ applications:
       # CU-378 (TECH-10) : page de test du registre et des positions (/test/positions) en dev et qualif seulement.
       - key: REGISTRE_SIMULE
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
-      # Décision PO du 30/11/2026 : exécution des ordres suspendue en dev et en qualif jusqu'au premier lancement autorisé par le PO.
+      # Décision PO du 30/11/2026 : exécution des ordres suspendue en qualif jusqu'au premier lancement autorisé par le PO.
       - key: EXECUTION_ACTIVE
-        value: {dev: "false", qualif: "false", preprod: "true", prod: "true"}
+        value: {dev: "true", qualif: "false", preprod: "true", prod: "true"}
       # Décision PO du 29/11/2026 : nombre de décimales des parts.
       - key: PARTS_DECIMALES
         value: "6"
