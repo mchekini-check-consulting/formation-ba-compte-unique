@@ -16,7 +16,7 @@ import jakarta.persistence.Table;
 
 import org.hibernate.annotations.Immutable;
 
-// CU-378 (TECH-10) : un mouvement du registre, jamais modifié (V41__registre_des_mouvements.sql, déclencheur en base).
+// CU-378 (TECH-10) : un mouvement du registre, jamais modifié (V42__registre_des_mouvements.sql, déclencheur en base).
 @Entity
 @Immutable
 @Table(schema = "registre", name = "mouvement")
