@@ -2,6 +2,8 @@ package com.example.compteunique.registre;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -22,6 +24,7 @@ import com.example.compteunique.evenements.EvenementADistribuer;
 import com.example.compteunique.ordres.OrdresEnMemoire;
 import com.example.compteunique.ordres.OrdresService.DemandeInvalide;
 import com.example.compteunique.ordres.TypeOrdre;
+import com.example.compteunique.recette.JournalRecette;
 import com.example.compteunique.registre.MouvementRegistre.Sens;
 import com.example.compteunique.registre.MouvementRegistre.Type;
 import com.example.compteunique.registre.PositionsTestController.Correction;
@@ -44,7 +47,8 @@ class RegistreTest {
 	private final Registre registre = ordres.registre;
 	private final LectureOrdresExecutes lecture = new LectureOrdresExecutes(registre, ordres.boite.evenements(),
 			ordres.boite.configuration());
-	private final PositionsTestController routes = new PositionsTestController(registre, ordres.catalogue);
+	private final JournalRecette journal = mock(JournalRecette.class);
+	private final PositionsTestController routes = new PositionsTestController(registre, ordres.catalogue, journal);
 
 	@BeforeEach
 	void date() {
@@ -162,6 +166,8 @@ class RegistreTest {
 		MouvementRegistre errone = base.base.getFirst();
 
 		routes.corriger(errone.getIdentifiant(), new Correction(new BigDecimal("30")));
+
+		verify(journal).enregistrer("/test/positions", "Mouvement corrigé, " + CONTRAT + ", " + UC, "40 parts", "30 parts");
 
 		assertThat(base.base).hasSize(3);
 		assertThat(base.base.getFirst()).isSameAs(errone);
@@ -380,6 +386,8 @@ class RegistreTest {
 		recevoir(ordreExecute(UUID.randomUUID(), CONTRAT, "VERSEMENT", "ACHAT", FondsEuros.CODE, null, null, "500.00",
 				MARDI));
 		var corrige = routes.corriger(base.base.getFirst().getIdentifiant(), new Correction(new BigDecimal("450.50")));
+		verify(journal).enregistrer("/test/positions", "Mouvement corrigé, " + CONTRAT + ", " + FondsEuros.CODE, "500.00 €",
+				"450.50 €");
 		assertThat(corrige.positions()).singleElement().satisfies(p -> {
 			assertThat(p.valorisation()).isEqualByComparingTo("450.50");
 			assertThat(p.nombreParts()).isNull();

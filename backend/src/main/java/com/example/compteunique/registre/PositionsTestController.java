@@ -25,6 +25,7 @@ import com.example.compteunique.arrondi.Arrondi;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.SupportUc;
 import com.example.compteunique.datemetier.DateMetier;
+import com.example.compteunique.recette.JournalRecette;
 import com.example.compteunique.registre.CalculPositions.Position;
 import com.example.compteunique.registre.Registre.Comparaison;
 import com.example.compteunique.registre.Registre.CorrectionImpossible;
@@ -43,8 +44,10 @@ class PositionsTestController {
 
 	private final Registre registre;
 	private final CatalogueService catalogue;
+	private final JournalRecette journal;
 
-	PositionsTestController(Registre registre, CatalogueService catalogue) {
+	PositionsTestController(Registre registre, CatalogueService catalogue, JournalRecette journal) {
+		this.journal = journal;
 		this.registre = registre;
 		this.catalogue = catalogue;
 	}
@@ -121,7 +124,18 @@ class PositionsTestController {
 
 	@PostMapping("/mouvements/{id}/correction")
 	ContratVue corriger(@PathVariable("id") UUID id, @RequestBody Correction correction) {
-		return contrat(registre.corriger(id, correction.quantite()).getNumeroContrat());
+		MouvementRegistre corrige = registre.corriger(id, correction.quantite());
+		String numero = corrige.getNumeroContrat();
+		String avant = registre.mouvements(numero).stream().filter(m -> m.getIdentifiant().equals(id)).findFirst()
+				.map(PositionsTestController::quantite).orElse(null);
+		journal.enregistrer("/test/positions", "Mouvement corrigé, " + numero + ", " + corrige.getCodeSupport(), avant,
+				quantite(corrige));
+		return contrat(numero);
+	}
+
+	private static String quantite(MouvementRegistre m) {
+		return m.getNombreParts() == null ? m.getMontant().toPlainString() + " €"
+				: m.getNombreParts().stripTrailingZeros().toPlainString() + " parts";
 	}
 
 	@ExceptionHandler(MouvementIntrouvable.class)
