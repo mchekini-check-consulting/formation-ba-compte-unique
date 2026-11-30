@@ -45,6 +45,8 @@ import com.example.compteunique.ordres.OrdresService.Vidage;
 // GET    /test/ordres/positions       : les 50 dernières positions de test.
 // GET    /test/ordres/disponible      : montant disponible ?contrat=&support=.
 // GET    /test/ordres/vidage          : ordres supprimés et conservés par la remise à zéro, par contrat.
+// GET|DELETE /test/ordres/non-debites  : voir, ou retirer, les versements non débités d'un contrat souscrit ?contrat=
+//                                       (409 refusé) ; GET .../journal : les 10 derniers retraits.
 // DELETE /test/ordres                 : vider les ordres des contrats de test et les positions de test.
 // Absente en preprod et prod (ORDRES_SIMULES=false, helm.yaml : 404).
 @RestController
@@ -55,11 +57,14 @@ public class OrdresTestController {
 	private final OrdresService service;
 	private final PositionsContrat positions;
 	private final Evenements evenements;
+	private final RetraitNonDebites retrait;
 
-	public OrdresTestController(OrdresService service, PositionsContrat positions, Evenements evenements) {
+	public OrdresTestController(OrdresService service, PositionsContrat positions, Evenements evenements,
+			RetraitNonDebites retrait) {
 		this.service = service;
 		this.positions = positions;
 		this.evenements = evenements;
+		this.retrait = retrait;
 	}
 
 	/** Suivi de l'événement « ordre demandé » : EN_ATTENTE (pas encore dans Kafka) ou PUBLIE. */
@@ -83,6 +88,10 @@ public class OrdresTestController {
 	}
 
 	public record Refus(String message) {
+	}
+
+	public record RetraitVue(String numeroContrat, int gardes, BigDecimal montantGarde, int retires,
+			BigDecimal montantRetire, String retireLe) {
 	}
 
 	public record RefusMontant(String message, BigDecimal disponible) {
@@ -139,6 +148,28 @@ public class OrdresTestController {
 	@GetMapping("/vidage")
 	public List<Vidage> apercuVidage() {
 		return service.apercuVidage();
+	}
+
+	/** Versements non débités d'un contrat souscrit : ce qui serait gardé et retiré. */
+	@GetMapping("/non-debites")
+	public RetraitNonDebites.Detail apercuNonDebites(@RequestParam("contrat") String contrat) {
+		return retrait.apercu(contrat);
+	}
+
+	@DeleteMapping("/non-debites")
+	public RetraitNonDebites.Detail retirerNonDebites(@RequestParam("contrat") String contrat) {
+		return retrait.retirer(contrat);
+	}
+
+	@GetMapping("/non-debites/journal")
+	public List<RetraitVue> journalRetraits() {
+		return retrait.journal().stream().map(j -> new RetraitVue(j.getNumeroContrat(), j.getGardes(),
+				j.getMontantGarde(), j.getRetires(), j.getMontantRetire(), paris(j.getRetireLe()))).toList();
+	}
+
+	@ExceptionHandler(RetraitNonDebites.RetraitRefuse.class)
+	public ResponseEntity<Refus> retraitRefuse(RetraitNonDebites.RetraitRefuse refus) {
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(new Refus(refus.getMessage()));
 	}
 
 	@DeleteMapping

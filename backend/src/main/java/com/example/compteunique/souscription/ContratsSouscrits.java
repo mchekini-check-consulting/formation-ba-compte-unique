@@ -1,5 +1,10 @@
 package com.example.compteunique.souscription;
 
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.util.Optional;
+import java.util.UUID;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -18,6 +23,22 @@ public class ContratsSouscrits {
 
 	public ContratsSouscrits(SouscriptionRepository souscriptions) {
 		this.souscriptions = souscriptions;
+	}
+
+	/** Premier versement d'un contrat souscrit : son identifiant et le montant débité à la signature. */
+	public record PremierVersement(UUID id, BigDecimal montant) {
+	}
+
+	/** Identifiant du premier versement, calculé à la signature (compte courant débité) à partir du numéro de contrat. */
+	static UUID idPremierVersement(String numeroContrat) {
+		return UUID.nameUUIDFromBytes(("souscription:" + numeroContrat).getBytes(StandardCharsets.UTF_8));
+	}
+
+	/** Premier versement du contrat ; vide s'il ne vient pas d'une souscription signée. */
+	@Transactional(readOnly = true)
+	public Optional<PremierVersement> premierVersement(String numeroContrat) {
+		return souscriptions.findByNumeroContrat(numeroContrat)
+				.map(s -> new PremierVersement(idPremierVersement(numeroContrat), s.getMontant()));
 	}
 
 	/** Vrai si ce contrat vient d'une souscription signée par une cliente. */

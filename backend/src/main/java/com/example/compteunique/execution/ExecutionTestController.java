@@ -6,6 +6,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -42,12 +43,13 @@ class ExecutionTestController {
 	private final BouchonSocieteDeGestion bouchon;
 	private final ChargementCatalogue catalogue;
 	private final DateMetier dateMetier;
+	private final boolean active;
 
 	@SuppressWarnings("java:S107")
 	ExecutionTestController(ExecutionDuJourRepository jours, OrdreNetRepository nets,
 			ExecutionOrdreRepository executions, OrdreNonExecuteRepository nonExecutes,
 			ArbitrageEnAttenteRepository enAttente, BouchonSocieteDeGestion bouchon, ChargementCatalogue catalogue,
-			DateMetier dateMetier) {
+			DateMetier dateMetier, @Value("${app.execution.active:true}") boolean active) {
 		this.jours = jours;
 		this.nets = nets;
 		this.executions = executions;
@@ -56,6 +58,7 @@ class ExecutionTestController {
 		this.bouchon = bouchon;
 		this.catalogue = catalogue;
 		this.dateMetier = dateMetier;
+		this.active = active;
 	}
 
 	record NetVue(String support, Sens sens, BigDecimal montant, String reponse, String motif) {
@@ -77,7 +80,7 @@ class ExecutionTestController {
 			BigDecimal montant, String motif, String statut, OffsetDateTime depuis) {
 	}
 
-	record Etat(LocalDate dateMetier, boolean executeeAujourdhui, Scenario scenario, List<JourVue> jours,
+	record Etat(LocalDate dateMetier, boolean suspendue, boolean executeeAujourdhui, Scenario scenario, List<JourVue> jours,
 			List<EnAttenteVue> enAttente) {
 	}
 
@@ -90,7 +93,7 @@ class ExecutionTestController {
 	@GetMapping
 	Etat etat() {
 		LocalDate jour = dateMetier.aujourdhui();
-		return new Etat(jour, jours.findByDateMetier(jour).isPresent(), bouchon.scenario(),
+		return new Etat(jour, !active, jours.findByDateMetier(jour).isPresent(), bouchon.scenario(),
 				jours.findTop10ByOrderByIdDesc().stream().map(this::vue).toList(),
 				enAttente.findAllByOrderByDepuisDesc().stream()
 						.map(a -> new EnAttenteVue(a.getOrdreId(), a.getNumeroContrat(), a.getSupportDepart(),
@@ -102,6 +105,9 @@ class ExecutionTestController {
 	@PostMapping("/lancement")
 	@ResponseStatus(HttpStatus.ACCEPTED)
 	void lancer() {
+		if (!active) {
+			throw new ChaineSuspendue();
+		}
 		catalogue.publierMisAJour();
 	}
 
@@ -124,6 +130,11 @@ class ExecutionTestController {
 		return ResponseEntity.badRequest().body(new Refus(refus.getMessage()));
 	}
 
+	@ExceptionHandler(ChaineSuspendue.class)
+	ResponseEntity<Refus> suspendue(ChaineSuspendue refus) {
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(new Refus(refus.getMessage()));
+	}
+
 	private JourVue vue(ExecutionDuJour j) {
 		return new JourVue(j.getDateMetier(), DateMetier.heureDeParis(j.getDebut()),
 				j.getFin() == null ? null : DateMetier.heureDeParis(j.getFin()), j.getExecutes(), j.getRejetes(),
@@ -142,6 +153,17 @@ class ExecutionTestController {
 						.map(n -> new NonExecuteVue(n.getOrdreId(), n.getNumeroContrat(), n.getTypeOrdre().name(),
 								n.getResultat().name(), n.getMotif()))
 						.toList());
+	}
+
+	/** Chaîne suspendue dans cet environnement (409). */
+	static class ChaineSuspendue extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		ChaineSuspendue() {
+			super("La chaîne est suspendue dans cet environnement (EXECUTION_ACTIVE).");
+		}
+
 	}
 
 	/** Scénario sans réponse, ou code ISIN trop long (400). */

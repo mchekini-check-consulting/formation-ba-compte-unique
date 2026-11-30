@@ -120,6 +120,9 @@ app:
   ordres:
     # CU-376 : heure limite de prise en compte des ordres, selon la date métier (« 12 h, à confirmer », ADR-001 §7).
     heure-limite: ${ORDRES_HEURE_LIMITE:12:00}
+  execution:
+    # Décision PO du 30/11/2026 : false suspend l'exécution des ordres (aucun « catalogue mis à jour » ne la démarre).
+    active: ${EXECUTION_ACTIVE:true}
   parts:
     # Décision PO du 29/11/2026 : nombre de décimales des parts (6 au plus).
     decimales: ${PARTS_DECIMALES:6}

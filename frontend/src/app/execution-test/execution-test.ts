@@ -54,9 +54,12 @@ const LIBELLES: Record<string, string> = {
 
           <h2>Lancer la chaîne</h2>
           <div class="ligne">
-            <button type="button" data-test="lancer" (click)="lancer()">Publier « catalogue mis à jour »</button>
+            <button type="button" data-test="lancer" [disabled]="donnees()!.suspendue === true" (click)="lancer()">Publier « catalogue mis à jour »</button>
             <button type="button" class="secondaire" data-test="actualiser" (click)="charger()">Actualiser</button>
           </div>
+          @if (donnees()!.suspendue) {
+            <p class="erreur" data-test="suspendue">Chaîne suspendue dans cet environnement : aucun ordre n’est exécuté.</p>
+          }
           @if (donnees()!.executeeAujourdhui) {
             <p class="vide" data-test="deja">Les ordres de cette date métier sont déjà exécutés : relancer n’aura pas d’effet. Avancez la date métier pour rejouer.</p>
           }
@@ -199,6 +202,7 @@ const LIBELLES: Record<string, string> = {
     .succes { color: #067647; font-weight: 700; }
     .ligne { display: flex; flex-wrap: wrap; gap: 8px; }
     button { padding: 10px 18px; border-radius: 10px; border: 1px solid #0b2545; background: #0b2545; color: #fff; font-weight: 700; cursor: pointer; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
     button.secondaire { background: #fff; color: #0b2545; }
     .tableau { overflow-x: auto; border: 1px solid #eef1f5; border-radius: 8px; }
     table { border-collapse: collapse; width: 100%; font-size: 14px; }

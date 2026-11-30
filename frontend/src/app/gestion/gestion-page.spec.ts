@@ -5,6 +5,7 @@ import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/route
 import { ContratGestion, EtatGestion } from './gestion';
 import { GestionPage } from './gestion-page';
 import { of } from 'rxjs';
+import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
 import { SupportsService } from '../supports/supports';
 
 const URL = '/api/backend/gestion';
@@ -49,6 +50,7 @@ async function ouvrirPage(reponse: EtatGestion | null, produit = 'AV') {
       provideHttpClientTesting(),
       // Lot 7 : info-bulles des modes de gestion (paramètres publics) ; leurs textes sont testés à part.
       { provide: SupportsService, useValue: { parametresPublics: () => of({}) } },
+      { provide: FonctionnalitesService, useValue: { etats: () => of({}) } },
       { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({ produit }) } } },
     ],
   });
@@ -224,48 +226,21 @@ describe('GestionPage (CU-314, CU-338)', () => {
     expect(page.querySelector('[data-test="versement"]')).toBeNull();
   });
 
-  it('versement en gestion pilotée : réparti par le backend, répartition affichée ; montant invalide refusé', async () => {
+  it('PO 30/11 : « Verser » est « Bientôt » (PER-05 CU-350, AV-03 CU-332), aucun versement n’est envoyé', async () => {
     const { http, page, rafraichir } = await ouvrirPage(etat());
-    const champ = page.querySelector<HTMLInputElement>('[data-test="versement"] input')!;
-    const formulaire = page.querySelector<HTMLFormElement>('[data-test="versement"]')!;
-    champ.value = 'abc';
-    champ.dispatchEvent(new Event('change'));
-    formulaire.dispatchEvent(new Event('submit'));
+    const bouton = page.querySelector<HTMLButtonElement>('[data-test="versement"] [data-fonctionnalite="versement-libre"]')!;
+    expect(bouton.dataset['etat']).toBe('bientot');
+    expect(bouton.getAttribute('aria-disabled')).toBe('true');
+    expect(page.querySelector('[data-test="versement"] input')).toBeNull();
+    bouton.click();
     await rafraichir();
-    expect(page.querySelector('[role="alert"]')?.textContent).toContain('montant positif');
-
-    champ.value = '1 000,00';
-    champ.dispatchEvent(new Event('change'));
-    formulaire.dispatchEvent(new Event('submit'));
-    const versement = http.expectOne(`${URL}/versements`);
-    expect(versement.request.body.montant).toBe(1000);
-    expect(versement.request.body.produit).toBe('AV');
-    expect(versement.request.body.id).toMatch(/^[0-9a-f-]{36}$/);
-    versement.flush({ id: 'x', montant: 1000, repartition: [{ codeIsin: 'NC', montant: 80 }, { codeIsin: 'AC', montant: 920 }] });
-    await rafraichir();
-    expect(page.querySelector('[data-test="repartition"]')?.textContent).toContain('NC : 80,00 €');
-    expect(page.querySelector('.succes')?.textContent).toContain('1 000,00 €');
+    http.expectNone(`${URL}/versements`);
   });
 
-  it('versement refusé sans message : texte par défaut', async () => {
-    const { http, page, rafraichir } = await ouvrirPage(etat());
-    const champ = page.querySelector<HTMLInputElement>('[data-test="versement"] input')!;
-    champ.value = '10';
-    champ.dispatchEvent(new Event('change'));
-    page.querySelector<HTMLFormElement>('[data-test="versement"]')!.dispatchEvent(new Event('submit'));
-    http.expectOne(`${URL}/versements`).flush(null, { status: 500, statusText: 'Erreur' });
-    await rafraichir();
-    expect(page.querySelector('[role="alert"]')?.textContent).toContain('n’a pas pu être enregistré');
-  });
-
-  it('CU-349 : versement vers une UC devenue inadaptée au profil : le refus du backend est affiché', async () => {
-    const { http, page, rafraichir } = await ouvrirPage(etat());
-    const champ = page.querySelector<HTMLInputElement>('[data-test="versement"] input')!;
-    champ.value = '100';
-    champ.dispatchEvent(new Event('change'));
-    page.querySelector<HTMLFormElement>('[data-test="versement"]')!.dispatchEvent(new Event('submit'));
-    http.expectOne(`${URL}/versements`).flush({ message: 'Ce support ne correspond pas à votre profil' }, { status: 422, statusText: 'Refus' });
-    await rafraichir();
-    expect(page.querySelector('[role="alert"]')?.textContent).toContain('Ce support ne correspond pas à votre profil');
+  it('PO 30/11 : le fonds en euros d’une répartition porte l’étiquette du paramètre, jamais « 0/7 »', async () => {
+    const fonds = { codeIsin: 'FONDS_EUROS', nom: 'Fonds en euros', categorie: 'Fonds en euros', niveauRisque: null, nonCote: false, partPct: 20 };
+    const { page } = await ouvrirPage(etat({ contrat: contrat({ allocation: [fonds] }) }));
+    expect(page.querySelector('[data-test="repartition-pilotee"] app-etiquette-fonds-euros')).not.toBeNull();
+    expect(page.querySelector('[data-test="repartition-pilotee"]')!.textContent).not.toContain('/7');
   });
 });

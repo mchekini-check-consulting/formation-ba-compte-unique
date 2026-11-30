@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
+import { RetraitNonDebites } from './retrait-non-debites';
 import { afficherDate } from '../date-metier-test/date-metier';
 import { DemandeOrdre, OrdreTest, OrdresTestService, PositionTest, TypeOrdre, VidageContrat } from './ordres';
 
@@ -24,7 +25,7 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
 // Absente en preprod et prod.
 @Component({
   selector: 'app-ordres-test',
-  imports: [RouterLink],
+  imports: [RouterLink, RetraitNonDebites],
   template: `
     <main class="ordres-test">
       <a routerLink="/">← Retour au site</a>
@@ -189,6 +190,8 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
               </table>
             </div>
           }
+
+          <app-retrait-non-debites />
 
           <h2>Remise à zéro</h2>
           @if (confirmerVidage()) {

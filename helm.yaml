@@ -12,7 +12,7 @@ applications:
     # Garder une valeur par ligne, sans commentaire en fin de ligne : Kargo
     # remplace tout jusqu'à la fin de la ligne.
     tag:
-      dev: 12e8f87
+      dev: 57cdf24
       qualif: 12e8f87
       preprod: ""
       prod: ""
@@ -131,6 +131,9 @@ applications:
       # CU-378 (TECH-10) : page de test du registre et des positions (/test/positions) en dev et qualif seulement.
       - key: REGISTRE_SIMULE
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
+      # Décision PO du 30/11/2026 : exécution des ordres suspendue en dev jusqu'au premier lancement autorisé par le PO.
+      - key: EXECUTION_ACTIVE
+        value: {dev: "false", qualif: "true", preprod: "true", prod: "true"}
       # Décision PO du 29/11/2026 : nombre de décimales des parts.
       - key: PARTS_DECIMALES
         value: "6"
@@ -197,7 +200,7 @@ applications:
       # Changer mon mot de passe (D2, CU-526 SEC-01).
       - key: FONCTIONNALITE_CHANGER_MOT_DE_PASSE
         value: "false"
-      # Verser sur un PER ou une assurance vie (PER-08, AV-03).
+      # Verser sur un PER ou une assurance vie (PER-05 CU-350, AV-03 CU-332) ; ferme aussi POST /gestion/versements.
       - key: FONCTIONNALITE_VERSEMENT_LIBRE
         value: "false"
       # Mes opérations d’un contrat (PER-14).
@@ -241,7 +244,7 @@ applications:
     # Garder une valeur par ligne, sans commentaire en fin de ligne : Kargo
     # remplace tout jusqu'à la fin de la ligne.
     tag:
-      dev: 12e8f87
+      dev: 57cdf24
       qualif: 12e8f87
       preprod: ""
       prod: ""

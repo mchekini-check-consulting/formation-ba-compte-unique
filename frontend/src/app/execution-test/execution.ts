@@ -72,6 +72,8 @@ export interface ArbitrageEnAttente {
 
 export interface EtatExecution {
   dateMetier: string;
+  /** Chaîne suspendue dans cet environnement (EXECUTION_ACTIVE). */
+  suspendue?: boolean;
   executeeAujourdhui: boolean;
   scenario: ScenarioSociete;
   jours: ExecutionDuJour[];
