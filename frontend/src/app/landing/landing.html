@@ -248,6 +248,10 @@
           <a routerLink="/mentions-legales">Mentions légales</a>
           <a routerLink="/protection-des-donnees">Politique de protection des données</a>
           <a routerLink="/accessibilite">Accessibilité</a>
+          @if (outilsTest()) {
+            <!-- Outils de recette (local, dev et qualif), interrupteur « Outils de test » : jamais en preprod ni en prod. -->
+            <a routerLink="/test" data-test="outils-recette">Outils de recette</a>
+          }
         </nav>
       </footer>
     } @else {

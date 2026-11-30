@@ -305,4 +305,11 @@ describe('SupportsPage (CU-412)', () => {
     expect(panneau.querySelector('[data-fonctionnalite="repartition-gestion-libre"]')?.getAttribute('aria-disabled')).toBe('true');
     expect(page.querySelector('input[type="number"], [data-test="valider"]')).toBeNull();
   });
+
+  it('CU-494 : cliente PPE : aucune proposition, message « en cours de validation »', async () => {
+    const { page } = await pagePrete({ ...reponse([]), message: 'Votre demande est en cours de validation. Vous serez informée de la décision.' });
+    expect(page.querySelector('[data-test="sans-proposition"]')!.textContent).toContain('en cours de validation');
+    expect(cartes(page).length).toBe(0);
+    expect(page.querySelector('[data-test="profil-a-valider"]')).toBeNull();
+  });
 });

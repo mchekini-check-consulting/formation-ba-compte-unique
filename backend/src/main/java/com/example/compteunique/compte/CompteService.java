@@ -16,6 +16,9 @@ import com.example.compteunique.logging.Loggable;
 @Loggable
 public class CompteService {
 
+	/** Pages de test : aucun compte pour l'identifiant saisi. */
+	public static final String CLIENTE_INCONNUE = "Aucune cliente avec un compte courant pour cet identifiant.";
+
 	private final ConnexionService connexion;
 	private final CompteRepository comptes;
 	private final JournalSecuriteRepository journal;
@@ -50,6 +53,24 @@ public class CompteService {
 	public Long compteCourantId(String jetonSession) {
 		return comptes.idParIdentifiantConnexion(cliente(jetonSession))
 				.orElseThrow(CompteInaccessibleException::new);
+	}
+
+	/** Outils de recette : compte courant de la cliente dont l'identifiant est saisi sur une page de test. */
+	public Compte compteParIdentifiant(String identifiant) {
+		return connexion.idParIdentifiant(identifiant).flatMap(comptes::findByIdentifiantConnexionId)
+				.orElseThrow(CompteInaccessibleException::new);
+	}
+
+	/** CU-10 : compte courant d'une cliente (dossier, identifiant), pour le contrôle gel des avoirs et PPE. */
+	public Compte compteDe(UUID customerId) {
+		return comptes.findByCustomerId(customerId).stream().filter(c -> c.getIdentifiantConnexionId() != null)
+				.findFirst().orElseThrow(CompteInaccessibleException::new);
+	}
+
+	/** Outils de recette : identifiant masqué de la cliente. */
+	public String identifiantMasque(UUID customerId) {
+		return comptes.findByCustomerId(customerId).stream().map(Compte::getIdentifiantConnexionId)
+				.filter(java.util.Objects::nonNull).findFirst().map(connexion::identifiantMasque).orElse("inconnue");
 	}
 
 	public List<Compte> mesComptes(String jetonSession) {

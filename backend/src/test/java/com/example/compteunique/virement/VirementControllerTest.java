@@ -10,6 +10,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
 import com.example.compteunique.beneficiaire.DemandeRefusee;
+import com.example.compteunique.compte.CompteService;
+import com.example.compteunique.recette.JournalRecette;
 import com.example.compteunique.virement.VirementController.Code;
 import com.example.compteunique.virement.VirementController.Demande;
 import com.example.compteunique.virement.VirementController.Refus;
@@ -20,7 +22,8 @@ class VirementControllerTest {
 
 	private final VirementService service = mock(VirementService.class);
 	private final VirementController controller = new VirementController(service);
-	private final RefusBanqueTestController bouchon = new RefusBanqueTestController(service);
+	private final RefusBanqueTestController bouchon = new RefusBanqueTestController(service, mock(CompteService.class),
+			mock(JournalRecette.class));
 
 	@Test
 	void laPreparationRepond202AvecLeRecapitulatif() {

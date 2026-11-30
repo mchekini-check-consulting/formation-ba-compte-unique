@@ -1,0 +1,256 @@
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+import { apiBase } from '../api';
+
+// Outils de recette (PO, 30/11/2026) : appels des pages /test/..., sans session (aucun cookie envoyé). Une cliente est
+// désignée par son identifiant saisi, jamais enregistré.
+
+export type ProduitTest = 'PER' | 'AV';
+export type ProfilTest = 'PRUDENT' | 'EQUILIBRE' | 'DYNAMIQUE';
+export type ResultatControle = 'NORMAL' | 'PPE' | 'GEL' | 'SANS_REPONSE';
+
+export const PROFILS_TEST: Record<ProfilTest, string> = { PRUDENT: 'Prudent', EQUILIBRE: 'Équilibré', DYNAMIQUE: 'Dynamique' };
+export const PRODUITS_TEST: Record<ProduitTest, string> = { PER: 'PER', AV: 'Assurance vie' };
+
+export interface LigneGrille {
+  id: number;
+  profil: ProfilTest;
+  anneesMin: number;
+  partMinFaibleRisquePct: number;
+  partMinNonCotePct: number;
+  defautFaibleRisquePct: number | null;
+  defautNonCotePct: number | null;
+}
+
+export interface QuotaTest {
+  profil: ProfilTest;
+  partMinNonCotePct: number;
+  defautNonCotePct: number | null;
+}
+
+export interface ParametresTest {
+  grille: LigneGrille[];
+  quotas: QuotaTest[];
+}
+
+export interface ContratTest {
+  numeroContrat: string;
+  produit: ProduitTest;
+  mode: string;
+  profil: ProfilTest;
+}
+
+export interface FraisTest {
+  numeroContrat: string;
+  annee: number;
+  nature: 'ANNUEL' | 'TEST';
+  calculeLe: string;
+  encours: number;
+  tauxToutComprisPct: number;
+  fraisCliente: number;
+  coutReelSupports: number;
+  ecartEtablissement: number;
+}
+
+export interface FraisMandatTest {
+  contratsSousMandat: ContratTest[];
+  frais: FraisTest[];
+}
+
+export interface SignalementTest {
+  numeroContrat: string;
+  codeIsin: string;
+  support: string | null;
+  montant: number;
+  niveauRisque: number;
+  profil: ProfilTest;
+  signaleLe: string;
+  statut: string;
+}
+
+export interface RapportTest {
+  proposeLe: string;
+  produit: ProduitTest;
+  profil: string;
+  nombre: number;
+  niveauMaximum: number | null;
+  supports: { codeIsin: string; nom: string | null; niveauRisque: number | null }[];
+}
+
+export interface DemandePpe {
+  id: number;
+  cliente: string;
+  operation: 'SOUSCRIPTION' | 'PROPOSITION';
+  produit: ProduitTest;
+  statut: 'ATTENTE_RESPONSABLE' | 'ACCORDE' | 'REFUSE' | 'BLOQUE' | 'EN_ATTENTE' | 'CLOS' | 'VALIDE';
+  essais: number;
+  controleLe: string;
+  alerteConformiteLe: string | null;
+  conseillerAlerteLe: string | null;
+  responsable: string | null;
+  motif: string | null;
+  decideLe: string | null;
+  informeeLe: string | null;
+}
+
+export interface EtatPpe {
+  arretees: DemandePpe[];
+  decisions: DemandePpe[];
+}
+
+export interface PpeLivretA {
+  reference: string;
+  cliente: string;
+  demandeeLe: string;
+}
+
+export interface LigneJournal {
+  modifieeLe: string;
+  page: string;
+  objet: string;
+  avant: string | null;
+  apres: string | null;
+}
+
+export interface DemarcheLivretA {
+  demande: { reference: string; statut: string; message: string; interrogationLe: string | null; retard: boolean } | null;
+  controle: { reference: string; statut: string; message: string } | null;
+}
+
+export interface CompteTest {
+  ibanMasque: string;
+  executes: { virementId: number; date: string; libelle: string; montantCentimes: number }[];
+}
+
+export interface VersementReparti {
+  repartition: { codeIsin: string; montant: number }[];
+}
+
+@Injectable({ providedIn: 'root' })
+export class RecetteService {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${apiBase('backend')}/test`;
+
+  parametres(): Observable<ParametresTest> {
+    return this.http.get<ParametresTest>(`${this.base}/gestion`);
+  }
+
+  modifierGrille(id: number, partMinFaibleRisquePct: number, partMinNonCotePct: number): Observable<unknown> {
+    return this.http.put(`${this.base}/gestion/grille/${id}`, { partMinFaibleRisquePct, partMinNonCotePct });
+  }
+
+  modifierQuota(profil: ProfilTest, partMinNonCotePct: number): Observable<unknown> {
+    return this.http.put(`${this.base}/gestion/quotas/${profil}`, { partMinNonCotePct });
+  }
+
+  valeursParDefaut(): Observable<ParametresTest> {
+    return this.http.post<ParametresTest>(`${this.base}/gestion/valeurs-par-defaut`, {});
+  }
+
+  fraisMandat(): Observable<FraisMandatTest> {
+    return this.http.get<FraisMandatTest>(`${this.base}/gestion/frais`);
+  }
+
+  calculerFrais(): Observable<FraisMandatTest> {
+    return this.http.post<FraisMandatTest>(`${this.base}/gestion/frais/annee`, {});
+  }
+
+  signalements(): Observable<SignalementTest[]> {
+    return this.http.get<SignalementTest[]>(`${this.base}/gestion/signalements`);
+  }
+
+  creerContrat(identifiant: string, produit: ProduitTest): Observable<ContratTest> {
+    return this.http.post<ContratTest>(`${this.base}/gestion/contrats`, { identifiant, produit });
+  }
+
+  verser(numeroContrat: string, montant: number): Observable<VersementReparti> {
+    return this.http.post<VersementReparti>(`${this.base}/gestion/versements`, { numeroContrat, id: crypto.randomUUID(), montant });
+  }
+
+  adequation(identifiant: string): Observable<RapportTest[]> {
+    return this.http.get<RapportTest[]>(`${this.base}/adequation`, { params: { identifiant } });
+  }
+
+  controlePpe(identifiant: string): Observable<{ resultat: ResultatControle }> {
+    return this.http.get<{ resultat: ResultatControle }>(`${this.base}/controle-ppe`, { params: { identifiant } });
+  }
+
+  choisirControlePpe(identifiant: string, resultat: ResultatControle): Observable<{ resultat: ResultatControle }> {
+    return this.http.put<{ resultat: ResultatControle }>(`${this.base}/controle-ppe`, { identifiant, resultat });
+  }
+
+  ppe(): Observable<EtatPpe> {
+    return this.http.get<EtatPpe>(`${this.base}/ppe`);
+  }
+
+  deciderPpe(id: number, accord: boolean, responsable: string, motif: string): Observable<DemandePpe> {
+    return this.http.post<DemandePpe>(`${this.base}/ppe/${id}/decision`, { accord, responsable, motif });
+  }
+
+  clorePpe(id: number): Observable<DemandePpe> {
+    return this.http.post<DemandePpe>(`${this.base}/ppe/${id}/cloture`, {});
+  }
+
+  ppeLivretA(): Observable<PpeLivretA[]> {
+    return this.http.get<PpeLivretA[]>(`${this.base}/livret-a/identite`);
+  }
+
+  journal(): Observable<LigneJournal[]> {
+    return this.http.get<LigneJournal[]>(`${this.base}/journal`);
+  }
+
+  livretA(identifiant: string): Observable<DemarcheLivretA> {
+    return this.http.get<DemarcheLivretA>(`${this.base}/livret-a`, { params: { identifiant } });
+  }
+
+  compte(identifiant: string): Observable<CompteTest> {
+    return this.http.get<CompteTest>(`${this.base}/virements`, { params: { identifiant } });
+  }
+}
+
+/** Message du refus du serveur, sinon un texte général. */
+export function messageRefus(refus: HttpErrorResponse, parDefaut = 'Page de test indisponible dans cet environnement ou pour le moment.'): string {
+  const message: unknown = (refus.error as { message?: unknown } | null)?.message;
+  return typeof message === 'string' ? message : parDefaut;
+}
+
+/** Nombre saisi (virgule ou point) ; null si la saisie n'est pas un nombre positif ou nul à deux décimales au plus. */
+export function nombreSaisi(saisie: string): number | null {
+  const texte = saisie.replace(/\s/g, '').replace(',', '.');
+  return /^\d{1,9}(\.\d{1,2})?$/.test(texte) ? Number(texte) : null;
+}
+
+export const enEuros = (montant: number): string =>
+  `${montant.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/[\u202f\u00a0]/g, ' ')} €`;
+
+export const enPourcent = (valeur: number): string => `${valeur.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %`;
+
+export const leDate = (date: string | null): string =>
+  date ? new Date(date).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Paris' }) : '—';
+
+/** Mise en page commune des pages de test. */
+export const STYLE_TEST = `
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 16px 64px; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #0f1b33; line-height: 1.5; }
+  a { color: #0b2545; font-weight: 700; }
+  h1 { color: #0b2545; margin: 20px 0 8px; }
+  h2 { color: #0b2545; margin: 28px 0 8px; font-size: 20px; }
+  .tableau { position: relative; overflow-x: auto; border: 1px solid #e5eaf3; border-radius: 10px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid #eef1f5; }
+  th { background: #f4f6fa; }
+  .droite { text-align: right; white-space: nowrap; }
+  form.ligne, .ligne { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 12px 0; }
+  label { display: grid; gap: 4px; font-weight: 700; font-size: 14px; }
+  input, select { padding: 8px 10px; border: 1px solid #b7c3d9; border-radius: 8px; font: inherit; font-weight: 400; }
+  input.court { width: 80px; }
+  button { padding: 9px 16px; border-radius: 8px; border: 1px solid #0b2545; background: #0b2545; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+  button.secondaire { background: #fff; color: #0b2545; }
+  button:disabled { opacity: 0.55; cursor: default; }
+  .aide { color: #4b587a; max-width: 80ch; }
+  .erreur { color: #b42318; font-weight: 700; }
+  .succes { color: #067647; font-weight: 700; }
+  .etiquette { display: inline-block; padding: 1px 9px; border-radius: 999px; background: #eef2f9; font-size: 13px; font-weight: 700; }
+  .etiquette.alerte { background: #fdecea; color: #8a1c12; }
+  .masque { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+`;

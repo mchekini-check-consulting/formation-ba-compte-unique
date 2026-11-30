@@ -3,7 +3,9 @@ package com.example.compteunique.livreta;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.regex.Pattern;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,6 +20,8 @@ import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.Dossier.Coordonnees;
 import com.example.compteunique.dossier.DossierRepository;
 import com.example.compteunique.logging.Loggable;
+import com.example.compteunique.recette.ResultatControleTest;
+import com.example.compteunique.recette.ScenariosControle;
 
 // CU-28 (US-19) : étape « Mon identité » de l'ouverture d'un Livret A par une cliente connectée. Identité lue
 // dans son dossier (nom, prénom, date de naissance non modifiables) ; seules les coordonnées peuvent être
@@ -53,9 +57,12 @@ public class IdentiteLivretAService {
 			Coordonnees coordonnees, String residenceFiscale) {
 	}
 
-	/** Identité envoyée au contrôle sanctions/PPE (nationalité : FRANCE, UE_HORS_FRANCE, HORS_UE). */
+	/**
+	 * Identité envoyée au contrôle sanctions/PPE (nationalité : FRANCE, UE_HORS_FRANCE, HORS_UE). casDeTest : résultat
+	 * choisi pour cette cliente sur /test/scenarios (CU-494, dev et qualif), vide sinon.
+	 */
 	public record IdentiteAControler(String nomNaissance, String prenoms, LocalDate dateNaissance,
-			String nationalite) {
+			String nationalite, String casDeTest) {
 	}
 
 	/** Contrôle et, tant qu'il attend son résultat, l'identité à envoyer au contrôle. */
@@ -65,19 +72,21 @@ public class IdentiteLivretAService {
 	private final CompteService comptes;
 	private final DossierRepository dossiers;
 	private final ControleIdentiteLivretARepository controles;
+	private final ScenariosControle scenarios;
 	private final Clock horloge;
 
 	@Autowired
 	public IdentiteLivretAService(CompteService comptes, DossierRepository dossiers,
-			ControleIdentiteLivretARepository controles) {
-		this(comptes, dossiers, controles, Clock.systemDefaultZone());
+			ControleIdentiteLivretARepository controles, ScenariosControle scenarios) {
+		this(comptes, dossiers, controles, scenarios, Clock.systemDefaultZone());
 	}
 
 	IdentiteLivretAService(CompteService comptes, DossierRepository dossiers,
-			ControleIdentiteLivretARepository controles, Clock horloge) {
+			ControleIdentiteLivretARepository controles, ScenariosControle scenarios, Clock horloge) {
 		this.comptes = comptes;
 		this.dossiers = dossiers;
 		this.controles = controles;
+		this.scenarios = scenarios;
 		this.horloge = horloge;
 	}
 
@@ -95,8 +104,19 @@ public class IdentiteLivretAService {
 	/** Dernier contrôle de la cliente, vide si elle n'en a pas. */
 	@Transactional(readOnly = true)
 	public Optional<Suivi> dernierControle(String jetonSession) {
-		Compte compte = comptes.compteCourant(jetonSession);
-		return controles.findFirstByCustomerIdOrderByCreeLeDesc(compte.getCustomerId()).map(this::suivi);
+		return dernierControle(comptes.compteCourant(jetonSession).getCustomerId());
+	}
+
+	/** Dernier contrôle d'une cliente désignée par son identifiant (page de test). */
+	@Transactional(readOnly = true)
+	public Optional<Suivi> dernierControle(UUID customerId) {
+		return controles.findFirstByCustomerIdOrderByCreeLeDesc(customerId).map(this::suivi);
+	}
+
+	/** Page de test /test/ppe : démarches de Livret A d'une PPE, en attente de l'accord d'un responsable (CU-28). */
+	@Transactional(readOnly = true)
+	public List<ControleIdentiteLivretA> enAttenteResponsable() {
+		return controles.findTop100ByStatutOrderByIdDesc(StatutControleIdentite.ATTENTE_RESPONSABLE);
 	}
 
 	/**
@@ -122,7 +142,7 @@ public class IdentiteLivretAService {
 		boolean modifiees = dossier.corrigerCoordonnees(coordonnees, maintenant);
 		ControleIdentiteLivretA controle = controles
 				.save(new ControleIdentiteLivretA(dossier.getId(), compte.getCustomerId(), modifiees, maintenant));
-		return new Suivi(controle, aControler(dossier));
+		return new Suivi(controle, aControler(dossier, compte.getCustomerId()));
 	}
 
 	/** Critères 6 à 9 : résultat du contrôle (ou absence de réponse après 3 relances) transmis par l'écran. */
@@ -142,6 +162,7 @@ public class IdentiteLivretAService {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, CONTROLE_TERMINE, true);
 		}
 		controle.recevoirResultat(resultat, tentatives, OffsetDateTime.now(horloge));
+		scenarios.consommer(compte.getCustomerId());
 		return suivi(controle);
 	}
 
@@ -170,7 +191,7 @@ public class IdentiteLivretAService {
 
 	private Suivi suivi(ControleIdentiteLivretA controle) {
 		return new Suivi(controle,
-				controle.getStatut() == StatutControleIdentite.EN_COURS ? aControler(dossier(controle.getDossierId()))
+				controle.getStatut() == StatutControleIdentite.EN_COURS ? aControler(dossier(controle.getDossierId()), controle.getCustomerId())
 						: null);
 	}
 
@@ -179,9 +200,10 @@ public class IdentiteLivretAService {
 				.orElseThrow(() -> new DemandeRefusee(HttpStatus.NOT_FOUND, CONTROLE_INTROUVABLE));
 	}
 
-	static IdentiteAControler aControler(Dossier dossier) {
+	private IdentiteAControler aControler(Dossier dossier, UUID customerId) {
 		return new IdentiteAControler(dossier.getNomNaissance(), dossier.getPrenoms(), dossier.getDateNaissance(),
-				dossier.getNationalite().name());
+				dossier.getNationalite().name(),
+				scenarios.lire(customerId).map(ResultatControleTest::casDuBouchon).orElse(null));
 	}
 
 	/** Champs obligatoires (complément facultatif), e-mail avec « @ », code postal français et mobile. */

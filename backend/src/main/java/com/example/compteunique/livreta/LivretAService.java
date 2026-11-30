@@ -6,6 +6,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -88,8 +89,13 @@ public class LivretAService {
 	 */
 	@Transactional
 	public Optional<Suivi> etat(String jetonSession) {
-		Compte compte = comptes.compteCourant(jetonSession);
-		return demandes.findFirstByCustomerIdOrderByCreeeLeDesc(compte.getCustomerId()).map(demande -> {
+		return etat(comptes.compteCourant(jetonSession).getCustomerId());
+	}
+
+	/** Dernière demande d'une cliente désignée par son identifiant (page de test), mêmes échéances appliquées. */
+	@Transactional
+	public Optional<Suivi> etat(UUID customerId) {
+		return demandes.findFirstByCustomerIdOrderByCreeeLeDesc(customerId).map(demande -> {
 			clotures.appliquerEcheance(demande);
 			return suivi(demande);
 		});

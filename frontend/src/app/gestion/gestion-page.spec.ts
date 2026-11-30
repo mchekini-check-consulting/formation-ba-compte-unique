@@ -243,4 +243,27 @@ describe('GestionPage (CU-314, CU-338)', () => {
     expect(page.querySelector('[data-test="repartition-pilotee"] app-etiquette-fonds-euros')).not.toBeNull();
     expect(page.querySelector('[data-test="repartition-pilotee"]')!.textContent).not.toContain('/7');
   });
+
+  it('CU-460 : « Dynamique » refusé puis « Gestion libre » : le profil masqué n’est pas envoyé, le choix est accepté', async () => {
+    const { http, page, rafraichir } = await ouvrirPage(etat());
+    choisirMode(page, 'PILOTEE');
+    await rafraichir();
+    const profil = page.querySelector<HTMLSelectElement>('select')!;
+    profil.value = 'DYNAMIQUE';
+    profil.dispatchEvent(new Event('change'));
+    await rafraichir();
+    page.querySelector('form')!.dispatchEvent(new Event('submit'));
+    http.expectOne(`${URL}/choix`).flush({ message: 'Votre profil de gestion ne peut pas dépasser votre profil investisseur' }, { status: 422, statusText: 'Refus' });
+    await rafraichir();
+    expect(page.textContent).toContain('ne peut pas dépasser votre profil investisseur');
+
+    choisirMode(page, 'LIBRE');
+    await rafraichir();
+    page.querySelector('form')!.dispatchEvent(new Event('submit'));
+    const choix = http.expectOne(`${URL}/choix`);
+    expect(choix.request.body).toEqual({ produit: 'AV', mode: 'LIBRE', profil: null });
+    choix.flush(etat({ contrat: contrat({ mode: 'LIBRE' }) }));
+    await rafraichir();
+    expect(page.textContent).toContain('Votre choix est enregistré, sans frais.');
+  });
 });

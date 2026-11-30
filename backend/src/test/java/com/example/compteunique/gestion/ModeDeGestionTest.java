@@ -356,8 +356,9 @@ class ModeDeGestionTest {
 	}
 
 	@Test
-	@DisplayName("AV-07 : changement de profil en restant en gestion pilotée, aucun nouveau signalement")
-	void pasDeSignalementSansPassageEnPilotee() {
+	@DisplayName("AV-07 (décision PO du 30/11/2026) : signalé au passage en pilotée, puis à nouveau quand le profil baisse "
+			+ "en restant en gestion pilotée (équilibré vers prudent) ; la SCPI de niveau 3 jamais")
+	void signalementAuChangementDeProfilEnPilotee() {
 		clienteDynamiqueAvecNonCotes();
 		when(supports.niveauRisqueMax("EQUILIBRE")).thenReturn(4);
 		service.choisir(JETON, Produit.AV, ModeGestion.PILOTEE, ProfilGestion.EQUILIBRE);
@@ -366,7 +367,13 @@ class ModeDeGestionTest {
 
 		service.choisir(JETON, Produit.AV, ModeGestion.PILOTEE, ProfilGestion.PRUDENT);
 
-		verify(signalements, times(1)).save(any());
+		ArgumentCaptor<SignalementNonCote> signales = ArgumentCaptor.forClass(SignalementNonCote.class);
+		verify(signalements, times(2)).save(signales.capture());
+		assertThat(signales.getAllValues()).extracting(SignalementNonCote::getCodeIsin).containsExactly("FCPR", "FCPR");
+		assertThat(signales.getAllValues()).extracting(SignalementNonCote::getProfil)
+				.containsExactly(ProfilGestion.EQUILIBRE, ProfilGestion.PRUDENT);
+		// Le rééquilibrage, lui, n'a lieu qu'au passage en gestion pilotée.
+		verify(reequilibrages, times(1)).save(any());
 		when(signalements.findTop50ByOrderByIdDesc()).thenReturn(List.of());
 		assertThat(service.signalements()).isEmpty();
 	}
@@ -547,6 +554,42 @@ class ModeDeGestionTest {
 
 		assertThatThrownBy(() -> service.choisir(JETON, Produit.AV, ModeGestion.PILOTEE, null))
 				.isInstanceOf(Allocation.AllocationImpossible.class);
+	}
+
+	@Test
+	@DisplayName("Page /test/ordres : versement réparti sur un contrat de test (80 € et 98,77 € de non coté), jamais ailleurs")
+	void versementRepartiEnTest() {
+		profil("DYNAMIQUE", 2041);
+		creer(Produit.AV);
+		service.choisir(JETON, Produit.AV, ModeGestion.PILOTEE, ProfilGestion.DYNAMIQUE);
+		String numero = baseContrats.getFirst().getNumeroContrat();
+		when(contrats.findByNumeroContrat(numero)).thenReturn(Optional.of(baseContrats.getFirst()));
+		when(positions.contratsDeTest(List.of(numero))).thenReturn(java.util.Set.of(numero));
+
+		assertThat(nonCote(service.verserEnTest(" " + numero + " ", UUID.randomUUID(), new BigDecimal("1000.00"))))
+				.isGreaterThanOrEqualTo(new BigDecimal("80.00"));
+		assertThat(nonCote(service.verserEnTest(numero, UUID.randomUUID(), new BigDecimal("1234.56"))))
+				.isGreaterThanOrEqualTo(new BigDecimal("98.77"));
+
+		for (String autre : new String[] { "AV-20288744", null }) {
+			assertThatThrownBy(() -> service.verserEnTest(autre, UUID.randomUUID(), BigDecimal.TEN))
+					.isInstanceOf(DemandeInvalide.class).hasMessageContaining("réservé aux contrats de test");
+		}
+		assertThatThrownBy(() -> service(false).verserEnTest(numero, UUID.randomUUID(), BigDecimal.TEN))
+				.isInstanceOf(DemandeInvalide.class);
+	}
+
+	private static BigDecimal nonCote(Versement versement) {
+		return versement.repartition().stream().filter(m -> m.codeIsin().equals("NONCOTE"))
+				.map(Allocation.Montant::montant).reduce(BigDecimal.ZERO, BigDecimal::add);
+	}
+
+	@Test
+	@DisplayName("Contrat de test créé pour une cliente désignée par son identifiant (page sans session)")
+	void contratDeTestSansSession() {
+		assertThat(service.creerContratDeTest(CLIENTE, Produit.PER).contrat().numeroContrat()).startsWith("PER-TEST-");
+		assertThatThrownBy(() -> service(false).creerContratDeTest(CLIENTE, Produit.PER))
+				.isInstanceOf(ModeDeGestion.ContratsDeTestIndisponibles.class);
 	}
 
 }

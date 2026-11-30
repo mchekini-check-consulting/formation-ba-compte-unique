@@ -122,6 +122,10 @@ applications:
       # CU-382 : page de test des événements Kafka (/test/evenements) en dev et qualif seulement.
       - key: EVENEMENTS_SIMULES
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
+      # CU-10 : contrôle gel des avoirs / PPE, appelé par le serveur. En preprod et prod : adresse du service réel à
+      # renseigner ; vide, aucune souscription n'est validée.
+      - key: CONTROLE_SANCTIONS_URL
+        value: {dev: "http://bouchons-identite:80", qualif: "http://bouchons-identite:80", preprod: "", prod: ""}
       # CU-376 (TECH-08) : page de test des ordres (/test/ordres) et positions de test en dev et qualif seulement.
       - key: ORDRES_SIMULES
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}

@@ -42,7 +42,7 @@ type Etat = 'chargement' | 'affiche' | 'indisponible';
   imports: [RouterLink],
   template: `
     <main class="verification-test">
-      <a routerLink="/">← Retour au site</a>
+      <a routerLink="/test">← Outils de recette</a>
       <h1>Vérification du Bénéficiaire (VoP) — bouchon de test</h1>
       <p class="muted">
         Les banques vérifient l’exactitude d’un IBAN et de son titulaire en temps réel grâce à un protocole interbancaire

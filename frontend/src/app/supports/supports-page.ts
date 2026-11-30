@@ -80,6 +80,9 @@ const pourcent = (taux: number) =>
               {{ donnees()!.message }}.
               <a routerLink="/profil">Compléter mon questionnaire</a>
             </p>
+          } @else if (donnees()!.message) {
+            <!-- CU-348 : cliente PPE, aucune proposition en ligne. -->
+            <p class="avis" data-test="sans-proposition" role="status">{{ donnees()!.message }}</p>
           } @else {
             <h2>Unités de compte <app-info terme="unite-de-compte" /></h2>
             <p class="frais" data-test="frais-contrat">

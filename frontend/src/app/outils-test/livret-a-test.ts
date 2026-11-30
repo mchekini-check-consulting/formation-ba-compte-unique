@@ -2,32 +2,32 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
-import { ControleIdentite, DemandeLivretA, LivretAService } from '../livret-a/livret-a';
+import { LivretAService } from '../livret-a/livret-a';
+import { DemarcheLivretA, RecetteService, messageRefus } from './recette';
+import { SaisieCliente } from './saisie-cliente';
 
 /** CU-296 : motif proposé par défaut pour un refus simulé du certificat. */
 export const MOTIF_REFUS_TEST = 'Certificat illisible';
 
-// D4 (PO, 27/11/2026) : page /test/livret-a (local, dev et qualif). Les simulations qui étaient dans la page Livret A
-// de la cliente agissent ici sur sa démarche en cours (cliente connectée dans ce navigateur) : validation d'un
-// responsable pour une PPE (CU-28 critère 9), expiration du délai de l'administration fiscale (CU-295 critère 5),
-// validation ou refus du certificat de clôture par un conseiller (CU-296). Retour sur « Ouvrir mon Livret A » ensuite.
+// D4 (PO, 27/11/2026) : page /test/livret-a (local, dev et qualif), sans session (PO, 30/11/2026). Simulations sur la démarche
+// en cours de la cliente dont l'identifiant est saisi : validation d'un responsable pour une PPE (CU-28 critère 9), expiration du
+// délai de l'administration fiscale (CU-295 critère 5), validation ou refus du certificat de clôture (CU-296).
 @Component({
   selector: 'app-livret-a-test',
-  imports: [RouterLink],
+  imports: [RouterLink, SaisieCliente],
   template: `
     <main class="livret-a-test">
-      <a routerLink="/livret-a">← Ouvrir mon Livret A</a>
+      <a routerLink="/test">← Outils de recette</a>
       <h1>Livret A (test)</h1>
       <p>
-        Démarche de la cliente connectée dans ce navigateur. Réponses des bouchons : <a routerLink="/test/scenarios">Scénarios</a> ·
+        Démarche de la cliente dont l’identifiant est saisi. Réponses des bouchons : <a routerLink="/test/scenarios">Scénarios</a> ·
         date limite et relance à J-15 : <a routerLink="/test/date-metier">Date métier</a>.
       </p>
+      <app-saisie-cliente (cliente)="choisir($event)" />
       @if (message(); as m) {
         <p [class.erreur]="m.erreur" [class.succes]="!m.erreur" [attr.role]="m.erreur ? 'alert' : 'status'">{{ m.texte }}</p>
       }
-      @if (!lu()) {
-        <p>Chargement…</p>
-      } @else {
+      @if (lu()) {
         <h2>Contrôle d’identité (CU-28)</h2>
         @if (controle(); as c) {
           <p data-test="controle">{{ c.message }}</p>
@@ -82,12 +82,17 @@ export class LivretATest {
   protected readonly service = inject(LivretAService);
   protected readonly motifRefus = MOTIF_REFUS_TEST;
   protected readonly lu = signal(false);
-  protected readonly demande = signal<DemandeLivretA | null>(null);
-  protected readonly controle = signal<ControleIdentite | null>(null);
+  private readonly recette = inject(RecetteService);
+  private readonly identifiant = signal('');
+  protected readonly demande = signal<DemarcheLivretA['demande']>(null);
+  protected readonly controle = signal<DemarcheLivretA['controle']>(null);
   protected readonly envoi = signal(false);
   protected readonly message = signal<{ texte: string; erreur: boolean } | null>(null);
 
-  constructor() {
+  protected choisir(identifiant: string): void {
+    this.identifiant.set(identifiant);
+    this.message.set(null);
+    this.lu.set(false);
     this.charger();
   }
 
@@ -114,22 +119,13 @@ export class LivretATest {
   }
 
   private charger(): void {
-    const echec = () => {
-      this.lu.set(true);
-      this.message.set({ texte: 'Connectez-vous d’abord avec la cliente de test, en environnement de test.', erreur: true });
-    };
-    this.service.etat().subscribe({
-      next: (etat) => {
-        this.demande.set(etat.demande);
-        this.service.identite().subscribe({
-          next: (etape) => {
-            this.controle.set(etape.controle);
-            this.lu.set(true);
-          },
-          error: echec,
-        });
+    this.recette.livretA(this.identifiant()).subscribe({
+      next: (d) => {
+        this.demande.set(d.demande);
+        this.controle.set(d.controle);
+        this.lu.set(true);
       },
-      error: echec,
+      error: (refus: HttpErrorResponse) => this.message.set({ texte: messageRefus(refus), erreur: true }),
     });
   }
 }

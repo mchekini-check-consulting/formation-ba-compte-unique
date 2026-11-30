@@ -1,6 +1,9 @@
 import { ViewportScroller } from '@angular/common';
 import { Component, Injector, afterNextRender, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
+import { map } from 'rxjs';
+import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
 import { Controles, DossierService, RepriseOuverture } from '../identification/dossier';
 import { EtapeIdentite } from '../identification/etape-identite';
 import { EtapePiece } from '../identification/etape-piece';
@@ -47,6 +50,8 @@ export class Landing {
   protected readonly fondsEurosAv = signal<TauxAffiche | null>(null);
   /** PO 28/11 : taux du fonds en euros du PER (paramètres), même affichage que l'assurance vie. */
   protected readonly fondsEurosPer = signal<TauxAffiche | null>(null);
+  /** Lien discret vers /test, seulement si « Outils de test » est activé (local, dev et qualif). */
+  protected readonly outilsTest = toSignal(inject(FonctionnalitesService).etats().pipe(map((e) => !!e['outils-test'])), { initialValue: false });
   protected readonly parcoursOuvert = signal(false);
   protected readonly etape = signal(1);
   protected readonly totalEtapes = DERNIERE_ETAPE;

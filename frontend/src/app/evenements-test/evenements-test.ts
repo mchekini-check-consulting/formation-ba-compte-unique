@@ -14,7 +14,7 @@ type Etat = 'chargement' | 'affiche' | 'indisponible';
   imports: [RouterLink, JournalAlertes],
   template: `
     <main class="evenements-test">
-      <a routerLink="/">← Retour au site</a>
+      <a routerLink="/test">← Outils de recette</a>
       <h1>Événements Kafka (test)</h1>
       @switch (etat()) {
         @case ('chargement') {

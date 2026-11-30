@@ -23,6 +23,7 @@ import com.example.compteunique.catalogue.ChargementCatalogue;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.execution.BouchonSocieteDeGestion.ReponseSimulee;
 import com.example.compteunique.execution.BouchonSocieteDeGestion.Scenario;
+import com.example.compteunique.recette.JournalRecette;
 
 // CU-377 (TECH-09) : page de test /test/execution (sans session, comme les autres /test/...).
 // GET  /test/execution            : les 10 dernières exécutions (ordres exécutés, rejetés, en cours, ordres nets), les
@@ -35,6 +36,8 @@ import com.example.compteunique.execution.BouchonSocieteDeGestion.Scenario;
 @ConditionalOnProperty(name = "app.test.execution-simulee", havingValue = "true")
 class ExecutionTestController {
 
+	private static final String PAGE = "/test/execution";
+
 	private final ExecutionDuJourRepository jours;
 	private final OrdreNetRepository nets;
 	private final ExecutionOrdreRepository executions;
@@ -43,13 +46,14 @@ class ExecutionTestController {
 	private final BouchonSocieteDeGestion bouchon;
 	private final ChargementCatalogue catalogue;
 	private final DateMetier dateMetier;
+	private final JournalRecette journal;
 	private final boolean active;
 
 	@SuppressWarnings("java:S107")
 	ExecutionTestController(ExecutionDuJourRepository jours, OrdreNetRepository nets,
 			ExecutionOrdreRepository executions, OrdreNonExecuteRepository nonExecutes,
 			ArbitrageEnAttenteRepository enAttente, BouchonSocieteDeGestion bouchon, ChargementCatalogue catalogue,
-			DateMetier dateMetier, @Value("${app.execution.active:true}") boolean active) {
+			DateMetier dateMetier, JournalRecette journal, @Value("${app.execution.active:true}") boolean active) {
 		this.jours = jours;
 		this.nets = nets;
 		this.executions = executions;
@@ -58,6 +62,7 @@ class ExecutionTestController {
 		this.bouchon = bouchon;
 		this.catalogue = catalogue;
 		this.dateMetier = dateMetier;
+		this.journal = journal;
 		this.active = active;
 	}
 
@@ -109,6 +114,7 @@ class ExecutionTestController {
 			throw new ChaineSuspendue();
 		}
 		catalogue.publierMisAJour();
+		journal.enregistrer(PAGE, "Exécution des ordres du " + dateMetier.aujourdhui(), null, "lancée");
 	}
 
 	@GetMapping("/scenario")
@@ -121,8 +127,11 @@ class ExecutionTestController {
 		if (demande.reponse() == null || demande.codeIsin() != null && demande.codeIsin().strip().length() > 12) {
 			throw new ScenarioInvalide();
 		}
+		Scenario avant = bouchon.scenario();
 		bouchon.choisir(new Scenario(demande.reponse(), demande.codeIsin()));
-		return bouchon.scenario();
+		Scenario apres = bouchon.scenario();
+		journal.enregistrer(PAGE, "Réponse de la société de gestion", avant, apres);
+		return apres;
 	}
 
 	@ExceptionHandler(ScenarioInvalide.class)

@@ -49,7 +49,7 @@ export const FONCTIONNALITES = {
   // PER-12 (CU-319) et AV-08 (CU-339) : arbitrer entre fonds en euros et unités de compte.
   arbitrage: { phrase: 'Arbitrez entre fonds en euros et unités de compte : disponible prochainement.' },
   // D4 : outils de test (dev et qualif), portés par l'entrée « Outils de test » du menu.
-  'outils-test': { lien: '/test/fonctionnalites', phrase: 'Outils de test : réservés aux environnements de test.' },
+  'outils-test': { lien: '/test', phrase: 'Outils de test : réservés aux environnements de test.' },
 } satisfies Record<string, Fonctionnalite>;
 
 export type CleFonctionnalite = keyof typeof FONCTIONNALITES;

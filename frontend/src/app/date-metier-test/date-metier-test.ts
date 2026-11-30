@@ -13,7 +13,7 @@ type Etat = 'chargement' | 'affiche' | 'indisponible';
   imports: [RouterLink],
   template: `
     <main class="date-metier-test">
-      <a routerLink="/">← Retour au site</a>
+      <a routerLink="/test">← Outils de recette</a>
       <h1>Date métier (test)</h1>
       @switch (etat()) {
         @case ('chargement') {

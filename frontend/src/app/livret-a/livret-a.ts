@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
+import { CasDeTest } from '../identification/bouchons-identite';
 import { ResultatFiscal } from '../identification/bouchons-identite';
 
 export type StatutDemande =
@@ -111,7 +112,7 @@ export interface ControleIdentite {
   statut: StatutControleIdentite;
   message: string;
   utilisable: boolean;
-  aControler: { nomNaissance: string; prenoms: string; dateNaissance: string; nationalite: string } | null;
+  aControler: { nomNaissance: string; prenoms: string; dateNaissance: string; nationalite: string; casDeTest?: CasDeTest | null } | null;
 }
 
 /** CU-29 : pièce d'identité (le passeport est accepté pour renouveler une pièce expirée). */

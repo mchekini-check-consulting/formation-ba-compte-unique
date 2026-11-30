@@ -135,6 +135,6 @@ describe('GabaritEspace', () => {
   it('« Outils de test » apparaît quand son interrupteur est activé (dev et qualif)', async () => {
     etats.next({ 'outils-test': true });
     const { page } = await ouvrir('/espace');
-    expect(page.querySelector('[data-test="outils-test"]')?.getAttribute('href')).toBe('/test/fonctionnalites');
+    expect(page.querySelector('[data-test="outils-test"]')?.getAttribute('href')).toBe('/test');
   });
 });

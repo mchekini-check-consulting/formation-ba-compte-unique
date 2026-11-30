@@ -168,6 +168,20 @@ public class ConnexionService {
 		});
 	}
 
+	/** Outils de recette : cliente désignée par son identifiant, saisi sur une page de test. */
+	@Transactional(readOnly = true)
+	public Optional<Long> idParIdentifiant(String identifiant) {
+		return identifiants.findByIdentifiant(identifiant == null ? "" : identifiant.strip())
+				.map(IdentifiantConnexion::getId);
+	}
+
+	/** Outils de recette : identifiant masqué (« •••••120 »), seule désignation d'une cliente sur les pages de test. */
+	@Transactional(readOnly = true)
+	public String identifiantMasque(Long id) {
+		String identifiant = identifiants.findById(id).map(IdentifiantConnexion::getIdentifiant).orElse("");
+		return "•••••" + identifiant.substring(Math.max(0, identifiant.length() - 3));
+	}
+
 	/** Identifiant technique de la cliente connectée, vide si la session n'est pas active. */
 	@Transactional
 	public Optional<Long> idDeLaSession(String jetonSession) {

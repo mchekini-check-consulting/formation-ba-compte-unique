@@ -28,9 +28,11 @@ import com.example.compteunique.compte.Compte;
 import com.example.compteunique.compte.CompteRepository;
 import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.compte.MouvementRepository;
+import com.example.compteunique.conformite.ServiceSanctions;
 import com.example.compteunique.decouverte.DocumentsProduits;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.dossier.Categories.Nationalite;
 import com.example.compteunique.gestion.ModeDeGestion;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilKyc;
@@ -54,6 +56,12 @@ class SouscriptionIT {
 
 	@Autowired
 	private SouscriptionService service;
+
+	@Autowired
+	private SouscriptionControlee controlee;
+
+	@MockitoBean
+	private ServiceSanctions sanctions;
 
 	@Autowired
 	private SouscriptionRepository souscriptions;
@@ -99,6 +107,10 @@ class SouscriptionIT {
 		Dossier dossier = mock(Dossier.class);
 		when(dossier.getDateNaissance()).thenReturn(LocalDate.of(1980, 1, 15));
 		when(dossiers.findById(1L)).thenReturn(Optional.of(dossier));
+		when(dossier.getNationalite()).thenReturn(Nationalite.FRANCE);
+		when(comptes.compteDe(cliente)).thenReturn(compte);
+		when(comptes.identifiantMasque(cliente)).thenReturn("•••••001");
+		when(sanctions.interroger(any())).thenReturn(ServiceSanctions.Resultat.AUCUNE_CORRESPONDANCE);
 		ProfilKyc kyc = mock(ProfilKyc.class);
 		Reponses reponses = mock(Reponses.class);
 		when(kyc.getReponses()).thenReturn(reponses);
@@ -118,7 +130,7 @@ class SouscriptionIT {
 		service.choisirVersement(JETON, Produit.AV, new DemandeVersement(new BigDecimal("1000"), "EPARGNE", null,
 				List.of(new Beneficiaire("Martin", "Léa", LocalDate.of(2010, 5, 1), new BigDecimal("70")),
 						new Beneficiaire("Martin", "Hugo", LocalDate.of(2012, 3, 9), new BigDecimal("30")))));
-		service.envoyerCode(JETON, Produit.AV);
+		controlee.envoyerCode(JETON, Produit.AV);
 		var signe = service.signer(JETON, Produit.AV, "123456");
 
 		assertThat(signe.etape()).isEqualTo(Etape.SIGNEE);

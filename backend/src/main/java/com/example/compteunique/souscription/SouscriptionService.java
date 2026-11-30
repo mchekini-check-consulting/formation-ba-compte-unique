@@ -26,6 +26,8 @@ import com.example.compteunique.compte.CompteRepository;
 import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.compte.Mouvement;
 import com.example.compteunique.compte.MouvementRepository;
+import com.example.compteunique.conformite.ControleConformite;
+import com.example.compteunique.conformite.ControleConformite.Verdict;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.decouverte.DocumentsProduits;
 import com.example.compteunique.dossier.Dossier;
@@ -52,7 +54,8 @@ import com.example.compteunique.profil.ProfilKyc;
  * erroné, signature bloquée 30 minutes (décision PO du 22/11/2026).</li>
  * <li>Code correct : compte courant débité, contrat créé en gestion pilotée (module Gestion) et versement réparti
  * selon l'allocation (ordres, contrôle d'adéquation CU-349), dans une seule transaction.</li>
- * <li>PPE : reporté au contrôle PPE (décision BA du 27/11/2026).</li>
+ * <li>Gel des avoirs et PPE (CU-10) : contrôle refait quand la cliente demande le code ({@link SouscriptionControlee}) ;
+ * aucune signature sans contrôle favorable de cette souscription.</li>
  * </ul>
  */
 @Service
@@ -107,6 +110,10 @@ public class SouscriptionService {
 
 	}
 
+	/** Souscription dont la cliente demande le code de signature. */
+	record DemandeSignature(UUID cliente, Long souscriptionId) {
+	}
+
 	/** Demande de l'étape du premier versement ; bénéficiaires : assurance vie seulement (vide : succession). */
 	public record DemandeVersement(BigDecimal montant, String origineFonds, String originePrecision,
 			List<Beneficiaire> beneficiaires) {
@@ -115,7 +122,8 @@ public class SouscriptionService {
 	/** État du parcours, pour reprendre au même endroit. */
 	public record Etat(Produit produit, Statut profil, Etape etape, BigDecimal minimum, BigDecimal montant,
 			String origineFonds, String originePrecision, List<Beneficiaire> beneficiaires, OffsetDateTime codeEnvoyeLe,
-			OffsetDateTime bloqueeJusquAu, String numeroContrat, boolean documentsLus, ProfilGestion profilGestionParDefaut) {
+			OffsetDateTime bloqueeJusquAu, String numeroContrat, boolean documentsLus, ProfilGestion profilGestionParDefaut,
+			String statutControle, String messageControle) {
 	}
 
 	private final CompteService comptes;
@@ -129,12 +137,14 @@ public class SouscriptionService {
 	private final SouscriptionRepository souscriptions;
 	private final BeneficiaireClauseRepository clauses;
 	private final DocumentsProduits documents;
+	private final ControleConformite conformite;
 
 	@SuppressWarnings("java:S107") // un service de module qui appelle plusieurs fonctions publiques (ADR-001)
 	public SouscriptionService(CompteService comptes, CompteRepository comptesVerrouilles,
 			MouvementRepository mouvements, DossierRepository dossiers, ProfilClientService profils,
 			ModeDeGestion gestion, CodesSms codes, DateMetier dateMetier, SouscriptionRepository souscriptions,
-			BeneficiaireClauseRepository clauses, DocumentsProduits documents) {
+			BeneficiaireClauseRepository clauses, DocumentsProduits documents,
+			ControleConformite conformite) {
 		this.comptes = comptes;
 		this.comptesVerrouilles = comptesVerrouilles;
 		this.mouvements = mouvements;
@@ -146,6 +156,7 @@ public class SouscriptionService {
 		this.souscriptions = souscriptions;
 		this.clauses = clauses;
 		this.documents = documents;
+		this.conformite = conformite;
 	}
 
 	@Transactional // la lecture du profil peut enregistrer « à revalider » (CU-415)
@@ -160,13 +171,15 @@ public class SouscriptionService {
 		if (souscription.isEmpty()) {
 			String contratExistant = contratExistant(cliente, produit);
 			return new Etat(produit, profil, contratExistant == null ? Etape.VERSEMENT : Etape.SIGNEE, MINIMUM, null,
-					null, null, List.of(), null, null, contratExistant, documentsLus, parDefaut);
+					null, null, List.of(), null, null, contratExistant, documentsLus, parDefaut, null, null);
 		}
 		Souscription s = souscription.get();
+		Optional<Verdict> controle = s.estSignee() ? Optional.empty() : conformite.etatSouscription(s.getId());
 		return new Etat(produit, profil, s.estSignee() ? Etape.SIGNEE : Etape.SIGNATURE, MINIMUM, s.getMontant(),
 				s.getOrigineFonds(), s.getOriginePrecision(),
 				clauses.findBySouscriptionIdOrderByRang(s.getId()).stream().map(Beneficiaire::de).toList(),
-				s.getCodeEnvoyeLe(), s.getBloqueeJusquAu(), s.getNumeroContrat(), documentsLus, parDefaut);
+				s.getCodeEnvoyeLe(), s.getBloqueeJusquAu(), s.getNumeroContrat(), documentsLus, parDefaut,
+				controle.map(v -> v.statut().name()).orElse(null), controle.map(Verdict::message).orElse(null));
 	}
 
 	/**
@@ -190,6 +203,8 @@ public class SouscriptionService {
 		if (existante.map(Souscription::estSignee).orElse(false) || contratExistant(cliente, produit) != null) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, DEJA_SOUSCRIT.get(produit));
 		}
+		// CU-10 : demande en attente ou bloquée : aucune nouvelle saisie ; un ancien contrôle ne sert plus.
+		existante.map(Souscription::getId).ifPresent(conformite::nouvelleSaisie);
 		// CU-521 : le montant et l'origine sont renseignés avant le premier enregistrement (colonnes obligatoires).
 		Souscription souscription = existante.orElseGet(() -> new Souscription(cliente, produit, maintenant()));
 		souscription.versement(montant.setScale(MONTANT_ECHELLE_MAX), origine, precision);
@@ -201,6 +216,15 @@ public class SouscriptionService {
 					b.quotePartPct()));
 		}
 		return etat(jetonSession, produit);
+	}
+
+	/** CU-10 : vérifie, avant le contrôle gel des avoirs et PPE, que la souscription peut être signée. */
+	@Transactional
+	public DemandeSignature verifierAvantCode(String jetonSession, Produit produit) {
+		UUID cliente = comptes.compteCourant(jetonSession).getCustomerId();
+		Souscription souscription = enCoursAvecVersement(cliente, produit);
+		refuserSiBloquee(souscription, maintenant());
+		return new DemandeSignature(cliente, souscription.getId());
 	}
 
 	/** Envoie un code de signature par SMS (nouveau code après expiration ou erreur), sauf pendant un blocage. */
@@ -251,6 +275,10 @@ public class SouscriptionService {
 		// Tous les contrôles avant la première écriture : un refus ici ne laisse ni débit ni contrat.
 		exigerDocumentsLus(cliente, produit);
 		ProfilKyc profil = exigerProfilValide(cliente);
+		if (!conformite.utiliser(souscription.getId())) {
+			souscription.codeExpire();
+			throw new DemandeRefusee(HttpStatus.CONFLICT, CODE_REQUIS);
+		}
 		Compte aDebiter = comptesVerrouilles.verrouiller(compte.getId()).orElseThrow(CompteInaccessibleException::new);
 		long centimes = centimes(souscription.getMontant());
 		if (!aDebiter.isActif() || centimes > aDebiter.getSoldeCentimes()) {

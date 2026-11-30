@@ -7,6 +7,7 @@ import { SCENARIOS_PIECE } from '../identification/etape-piece';
 import { SCENARIOS_SELFIE } from '../identification/etape-selfie';
 import { SCENARIOS_PIECE_LIVRET_A, SCENARIOS_SELFIE_LIVRET_A } from '../livret-a/etape-piece-livret-a';
 import { CODES_DE_TEST } from '../ouverture/etape-signature';
+import { ControlePpe } from './controle-ppe';
 import { CleScenario, choisirScenario, scenarioChoisi, versionScenarios } from './scenarios';
 
 interface Groupe {
@@ -43,10 +44,10 @@ export const GROUPES: { parcours: string; ancre: string; groupes: Groupe[] }[] =
 // s'appliquent au prochain envoi de l'étape concernée. Sans choix : le cas nominal (premier de chaque liste).
 @Component({
   selector: 'app-scenarios-test',
-  imports: [RouterLink, ScenarioSocieteDeGestion],
+  imports: [RouterLink, ScenarioSocieteDeGestion, ControlePpe],
   template: `
     <main class="scenarios-test">
-      <a routerLink="/">← Retour au site</a>
+      <a routerLink="/test">← Outils de recette</a>
       <h1>Scénarios des bouchons (test)</h1>
       <p>
         Choisissez le résultat simulé avant l’étape du parcours : il s’applique au prochain envoi, dans ce navigateur.
@@ -77,6 +78,8 @@ export const GROUPES: { parcours: string; ancre: string; groupes: Groupe[] }[] =
           </fieldset>
         }
       }
+      <h2 id="controle-ppe">Contrôle gel des avoirs et PPE d’une cliente (CU-10, CU-28)</h2>
+      <app-controle-ppe />
       <h2 id="placements">PER et assurance vie</h2>
       <p>
         Enregistré sur le serveur : s’applique à la prochaine <a routerLink="/test/execution">exécution des ordres</a>, pour

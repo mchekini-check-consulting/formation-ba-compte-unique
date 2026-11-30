@@ -4,7 +4,8 @@ import { Observable, catchError, map, of } from 'rxjs';
 import { apiBase } from '../api';
 
 export interface VirementSimule {
-  iban: string;
+  /** Identifiant de la cliente qui reçoit le virement (page de test sans session). */
+  identifiant: string;
   montantCentimes: number;
   emetteur: string;
   libelle: string;

@@ -90,7 +90,7 @@ class LivretAIT {
 		assertEquals(StatutDemandeLivretA.EN_COURS_DE_VERIFICATION, sansReponse.statut());
 		assertThat(sansReponse.interrogationLe()).isNotNull();
 
-		DemandeLivretAVue enRetard = test.expirerDelai(creee.reference());
+		LivretATestController.DemandeEnCours enRetard = test.expirerDelai(creee.reference());
 		assertThat(enRetard.retard()).isTrue();
 		assertThat(livretA.etat(clienteA).demande().message()).isEqualTo(DemandeLivretAVue.MESSAGE_RETARD);
 

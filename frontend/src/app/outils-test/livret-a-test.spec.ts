@@ -3,43 +3,37 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
-import { ControleIdentite, DemandeLivretA, LivretAService } from '../livret-a/livret-a';
+import { LivretAService } from '../livret-a/livret-a';
+import { DemarcheLivretA, RecetteService } from './recette';
 import { LivretATest, MOTIF_REFUS_TEST } from './livret-a-test';
 
-const DEMANDE: DemandeLivretA = {
+const DEMANDE: NonNullable<DemarcheLivretA['demande']> = {
   reference: 'ref-1',
   statut: 'EN_COURS_DE_VERIFICATION',
   message: 'Votre demande est en cours de vérification.',
-  attestationLe: '2026-11-12T09:00:00Z',
-  partageDetailAutorise: true,
-  choixPartageLe: '2026-11-12T09:00:00Z',
   interrogationLe: '2026-11-12T09:00:00Z',
-  reponseFiscale: 'SANS_REPONSE',
   retard: false,
-  delai: '2 jours ouvrés',
-  transmission: null,
 };
-const ATTENTE: ControleIdentite = { reference: 'ci-1', statut: 'ATTENTE_RESPONSABLE', message: 'En cours d’examen.', utilisable: false, aControler: null };
+const ATTENTE = { reference: 'ci-1', statut: 'ATTENTE_RESPONSABLE', message: 'En cours d’examen.' };
 const refus = (status: number, error: unknown) => throwError(() => new HttpErrorResponse({ status, error }));
 
 // D4 : simulations de CU-28 (critère 9), CU-295 (critère 5) et CU-296, sorties de la page Livret A de la cliente.
 describe('LivretATest (/test/livret-a)', () => {
   const service = {
-    etat: vi.fn(),
-    identite: vi.fn(),
     simulerValidationResponsable: vi.fn(),
     simulerExpirationDelai: vi.fn(),
     simulerValidationCertificat: vi.fn(),
     simulerRefusCertificat: vi.fn(),
   };
 
+  const recette = { livretA: vi.fn() };
+
   beforeEach(() => {
     Object.values(service).forEach((f) => f.mockReset());
-    service.etat.mockReturnValue(of({ demande: DEMANDE }));
-    service.identite.mockReturnValue(of({ identite: null, controle: ATTENTE }));
+    recette.livretA.mockReset().mockReturnValue(of({ demande: DEMANDE, controle: ATTENTE }));
     TestBed.configureTestingModule({
       imports: [LivretATest],
-      providers: [provideRouter([]), { provide: LivretAService, useValue: service }],
+      providers: [provideRouter([]), { provide: LivretAService, useValue: service }, { provide: RecetteService, useValue: recette }],
     });
   });
 
@@ -48,6 +42,10 @@ describe('LivretATest (/test/livret-a)', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     const page = fixture.nativeElement as HTMLElement;
+    page.querySelector<HTMLInputElement>('[data-test="cliente"] input')!.value = ' 29559120 ';
+    page.querySelector('[data-test="cliente"]')!.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    await fixture.whenStable();
     const cliquer = async (test: string) => {
       page.querySelector<HTMLButtonElement>(`[data-test="${test}"]`)!.click();
       fixture.detectChanges();
@@ -62,7 +60,8 @@ describe('LivretATest (/test/livret-a)', () => {
     expect(page.querySelector('[data-test="controle"]')?.textContent).toBe('En cours d’examen.');
     await cliquer('responsable');
     expect(service.simulerValidationResponsable).toHaveBeenCalledWith('ci-1');
-    expect(service.etat).toHaveBeenCalledTimes(2);
+    expect(recette.livretA).toHaveBeenCalledTimes(2);
+    expect(recette.livretA).toHaveBeenCalledWith('29559120');
     expect(page.querySelector('[role=status]')?.textContent).toContain('Ouvrir mon Livret A');
   });
 
@@ -76,7 +75,7 @@ describe('LivretATest (/test/livret-a)', () => {
   });
 
   it('certificat à vérifier : refus avec motif puis validation par un conseiller (CU-296)', async () => {
-    service.etat.mockReturnValue(of({ demande: { ...DEMANDE, statut: 'CERTIFICAT_A_VERIFIER' } }));
+    recette.livretA.mockReturnValue(of({ demande: { ...DEMANDE, statut: 'CERTIFICAT_A_VERIFIER' }, controle: null }));
     service.simulerRefusCertificat.mockReturnValue(refus(409, { message: 'Pas de certificat.' }));
     service.simulerValidationCertificat.mockReturnValue(of(DEMANDE));
     const { page, cliquer } = await afficher();
@@ -88,15 +87,14 @@ describe('LivretATest (/test/livret-a)', () => {
     expect(service.simulerValidationCertificat).toHaveBeenCalledWith('ref-1');
   });
 
-  it('sans démarche ni contrôle : rien à simuler ; sans session : message', async () => {
-    service.etat.mockReturnValue(of({ demande: null }));
-    service.identite.mockReturnValue(of({ identite: null, controle: null }));
+  it('sans démarche ni contrôle : rien à simuler ; identifiant inconnu : message', async () => {
+    recette.livretA.mockReturnValue(of({ demande: null, controle: null }));
     const { page } = await afficher();
     expect(page.textContent).toContain('Aucune demande de Livret A en cours.');
-    expect(page.querySelector('button')).toBeNull();
+    expect(page.querySelectorAll('button').length).toBe(1);
 
-    service.etat.mockReturnValue(refus(401, null));
-    const sansSession = await afficher();
-    expect(sansSession.page.querySelector('[role=alert]')?.textContent).toContain('Connectez-vous d’abord');
+    recette.livretA.mockReturnValue(refus(404, { message: 'Aucune cliente' }));
+    const inconnue = await afficher();
+    expect(inconnue.page.querySelector('[role=alert]')?.textContent).toContain('Aucune cliente');
   });
 });

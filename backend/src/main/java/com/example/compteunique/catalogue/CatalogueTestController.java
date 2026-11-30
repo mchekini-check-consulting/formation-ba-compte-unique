@@ -22,6 +22,7 @@ import com.example.compteunique.catalogue.CatalogueService.ValeurLiquidative;
 import com.example.compteunique.catalogue.ChargementCatalogue.DepotInvalide;
 import com.example.compteunique.catalogue.ChargementCatalogue.JourNonOuvre;
 import com.example.compteunique.catalogue.JournalBatch.Declenchement;
+import com.example.compteunique.recette.JournalRecette;
 
 // CU-381 (TECH-13) : page de test /test/catalogue (sans session, comme les autres /test/...). Le prototype n'a pas de
 // dépôt fournisseur : la testeuse dépose le fichier du jour, lance le batch sans attendre l'heure et lit le journal.
@@ -38,15 +39,19 @@ import com.example.compteunique.catalogue.JournalBatch.Declenchement;
 @ConditionalOnProperty(name = "app.test.catalogue-simule", havingValue = "true")
 public class CatalogueTestController {
 
+	private static final String PAGE = "/test/catalogue";
+
 	private final ChargementCatalogue chargement;
 	private final CatalogueService catalogue;
 	private final SimulationSupports simulation;
+	private final JournalRecette journal;
 
 	public CatalogueTestController(ChargementCatalogue chargement, CatalogueService catalogue,
-			SimulationSupports simulation) {
+			SimulationSupports simulation, JournalRecette journal) {
 		this.chargement = chargement;
 		this.catalogue = catalogue;
 		this.simulation = simulation;
+		this.journal = journal;
 	}
 
 	public record Depot(String nomFichier, String contenu) {
@@ -87,7 +92,9 @@ public class CatalogueTestController {
 	@PostMapping("/fichiers")
 	@ResponseStatus(HttpStatus.CREATED)
 	public FichierVue deposer(@RequestBody Depot depot) {
-		return FichierVue.de(chargement.deposer(depot.nomFichier(), depot.contenu()));
+		FichierVue fichier = FichierVue.de(chargement.deposer(depot.nomFichier(), depot.contenu()));
+		journal.enregistrer(PAGE, "Fichier du catalogue", null, "déposé : " + fichier.nomFichier());
+		return fichier;
 	}
 
 	@GetMapping("/fichiers")
@@ -97,7 +104,10 @@ public class CatalogueTestController {
 
 	@PostMapping("/batch")
 	public JournalVue lancer() {
-		return JournalVue.de(chargement.lancer(Declenchement.MANUEL));
+		JournalVue resultat = JournalVue.de(chargement.lancer(Declenchement.MANUEL));
+		journal.enregistrer(PAGE, "Chargement du catalogue", null, resultat.statut() + " : " + resultat.ajoutes() + " ajoutés, "
+				+ resultat.modifies() + " modifiés, " + resultat.retires() + " retirés, " + resultat.rejetees() + " rejetés");
+		return resultat;
 	}
 
 	@GetMapping("/journal")
@@ -119,6 +129,7 @@ public class CatalogueTestController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void vider() {
 		chargement.vider();
+		journal.enregistrer(PAGE, "Catalogue", null, "vidé");
 	}
 
 	/** CU-417 : état de la simulation « liste des supports indisponible ». */
@@ -130,6 +141,8 @@ public class CatalogueTestController {
 	/** CU-417 : active ou désactive la simulation ; l'écran /supports affiche alors son message d'indisponibilité. */
 	@PutMapping("/simulation-supports")
 	public Simulation simulerSupports(@RequestBody Simulation demande) {
+		journal.enregistrer(PAGE, "Liste des supports indisponible", simulation.estIndisponible(),
+				demande.indisponible());
 		simulation.indisponible(demande.indisponible());
 		return simulationSupports();
 	}

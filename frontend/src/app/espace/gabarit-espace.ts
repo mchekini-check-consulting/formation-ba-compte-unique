@@ -107,7 +107,7 @@ export interface Ariane {
           @if (outilsTest()) {
             <!-- D4 : outils de test, seulement si leur interrupteur est activé (dev et qualif). -->
             <div class="sep">Recette</div>
-            <a routerLink="/test/fonctionnalites" data-test="outils-test"><i></i>Outils de test</a>
+            <a routerLink="/test" data-test="outils-test"><i></i>Outils de test</a>
           }
         </nav>
         <a class="cta" routerLink="/espace" fragment="epargne">Souscrire un produit</a>

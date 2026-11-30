@@ -258,7 +258,8 @@ export class GestionPage {
     } else if (avant === 'MANDAT' && vers !== 'MANDAT') {
       texte = 'Votre sortie du mandat est enregistrée, sans préavis ni frais.';
     }
-    this.envoyer(this.service.choisir(this.produit, vers, this.profil()), texte);
+    // CU-460 : en gestion libre, le profil (champ masqué) n'est pas envoyé.
+    this.envoyer(this.service.choisir(this.produit, vers, vers === 'LIBRE' ? null : this.profil()), texte);
   }
 
   private envoyer(appel: Observable<EtatGestion>, texte: string): void {

@@ -38,6 +38,7 @@ import com.example.compteunique.dossier.DossierRepository;
 import com.example.compteunique.livreta.IdentiteLivretAService.Identite;
 import com.example.compteunique.livreta.IdentiteLivretAService.IdentiteAControler;
 import com.example.compteunique.livreta.IdentiteLivretAService.Suivi;
+import com.example.compteunique.recette.ScenariosControle;
 
 // CU-28 (US-19) : un ou plusieurs cas de test par critère d'acceptation.
 class IdentiteLivretAServiceTest {
@@ -53,7 +54,8 @@ class IdentiteLivretAServiceTest {
 	private final ControleIdentiteLivretARepository controles = mock(ControleIdentiteLivretARepository.class);
 	private final Dossier dossier = mock(Dossier.class);
 	private final Compte compte = new Compte(7L, CLIENTE, Iban.de("99000000001"), 3L, MAINTENANT.minusDays(30));
-	private final IdentiteLivretAService service = new IdentiteLivretAService(comptes, dossiers, controles,
+	private final ScenariosControle scenarios = mock(ScenariosControle.class);
+	private final IdentiteLivretAService service = new IdentiteLivretAService(comptes, dossiers, controles, scenarios,
 			Clock.fixed(MAINTENANT.toInstant(), ZoneOffset.UTC));
 
 	@BeforeEach
@@ -187,7 +189,7 @@ class IdentiteLivretAServiceTest {
 		assertEquals(MAINTENANT, controle.getCreeLe());
 		assertEquals(7L, controle.getDossierId());
 		assertEquals(CLIENTE, controle.getCustomerId());
-		assertEquals(new IdentiteAControler("Cliente-A", "Test", LocalDate.of(1990, 5, 14), "FRANCE"),
+		assertEquals(new IdentiteAControler("Cliente-A", "Test", LocalDate.of(1990, 5, 14), "FRANCE", null),
 				suivi.aControler());
 	}
 

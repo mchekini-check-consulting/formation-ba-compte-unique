@@ -28,7 +28,7 @@ const LIBELLES: Record<string, string> = {
   imports: [RouterLink, ScenarioSocieteDeGestion],
   template: `
     <main class="execution-test">
-      <a routerLink="/">← Retour au site</a>
+      <a routerLink="/test">← Outils de recette</a>
       <h1>Exécution des ordres (test)</h1>
       @switch (etat()) {
         @case ('chargement') {

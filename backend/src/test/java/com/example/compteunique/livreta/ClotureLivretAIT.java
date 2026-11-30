@@ -105,12 +105,12 @@ class ClotureLivretAIT {
 		assertEquals(StatutDemandeLivretA.CERTIFICAT_A_VERIFIER, aVerifier.statut());
 		assertEquals("certificat.pdf", aVerifier.certificat().nomFichier());
 
-		DemandeLivretAVue refuse = test.refuserCertificat(reference, new RefusCertificat("Document illisible"));
+		LivretATestController.DemandeEnCours refuse = test.refuserCertificat(reference, new RefusCertificat("Document illisible"));
 		assertEquals(StatutDemandeLivretA.EN_ATTENTE_CERTIFICAT, refuse.statut());
 		assertThat(refuse.message()).contains("Document illisible");
 
 		livretA.deposerCertificat(cliente, reference, pdf("nouveau.pdf"));
-		DemandeLivretAVue validee = test.validerCertificat(reference);
+		LivretATestController.DemandeEnCours validee = test.validerCertificat(reference);
 		assertEquals(StatutDemandeLivretA.OUVERTURE_VALIDEE, validee.statut());
 		assertEquals(DemandeLivretAVue.CERTIFICAT_VALIDE, livretA.etat(cliente).demande().message());
 
