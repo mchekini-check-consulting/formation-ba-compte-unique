@@ -30,6 +30,9 @@ import com.example.compteunique.catalogue.CatalogueService.ValeurLiquidative;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.evenements.BoiteDEnvoiEnMemoire;
 import com.example.compteunique.ordres.OrdresService.DemandeOrdre;
+import com.example.compteunique.registre.Registre;
+import com.example.compteunique.registre.RegistreEnMemoire;
+import com.example.compteunique.souscription.ContratsSouscrits;
 
 /**
  * Pour les tests des modules qui suivent les ordres (CU-377, CU-378) : le vrai module Ordres et la vraie boîte d'envoi,
@@ -38,9 +41,7 @@ import com.example.compteunique.ordres.OrdresService.DemandeOrdre;
 public final class OrdresEnMemoire {
 
 	private final OrdreRepository depot = mock(OrdreRepository.class);
-	private final PositionTestRepository depotPositions = mock(PositionTestRepository.class);
 	private final List<Ordre> base = new ArrayList<>();
-	private final List<PositionTest> basePositions = new ArrayList<>();
 	private final Map<String, TreeMap<LocalDate, BigDecimal>> vl = new HashMap<>();
 	private final List<String> retires = new ArrayList<>();
 
@@ -49,8 +50,10 @@ public final class OrdresEnMemoire {
 	@SuppressWarnings("unchecked")
 	public final BoiteDEnvoiEnMemoire boite = new BoiteDEnvoiEnMemoire(dateMetier, mock(KafkaOperations.class));
 	public final DecimalesParts decimales = new DecimalesParts(6);
-	public final PositionsContrat positions = new PositionsContrat(depotPositions, catalogue, dateMetier, decimales,
-			mock(com.example.compteunique.souscription.ContratsSouscrits.class), true);
+	public final RegistreEnMemoire registreEnMemoire = new RegistreEnMemoire(catalogue, boite.evenements(), dateMetier);
+	public final Registre registre = registreEnMemoire.registre(true);
+	public final ContratsSouscrits contratsSouscrits = mock(ContratsSouscrits.class);
+	public final PositionsContrat positions = new PositionsContrat(registre, catalogue, contratsSouscrits, true);
 	public final OrdresService service = new OrdresService(depot, positions, boite.evenements(), dateMetier, catalogue,
 			LocalTime.NOON);
 	public final SuiviOrdres suivi = new SuiviOrdres(depot, dateMetier, LocalTime.NOON);
@@ -81,14 +84,11 @@ public final class OrdresEnMemoire {
 				appel.getArgument(0), appel.getArgument(1), appel.getArgument(2), Ordre::getMontant));
 		when(depot.partsEnCours(anyString(), anyString(), anyCollection())).thenAnswer(appel -> somme(
 				appel.getArgument(0), appel.getArgument(1), appel.getArgument(2), Ordre::getNombreParts));
-		when(depotPositions.save(any())).thenAnswer(appel -> {
-			basePositions.add(appel.getArgument(0));
-			return appel.getArgument(0);
+		when(catalogue.derniereValeurLiquidative(anyString(), any())).thenAnswer(appel -> {
+			var trouvee = vl.getOrDefault(appel.getArgument(0), new TreeMap<>()).floorEntry(appel.getArgument(1));
+			return trouvee == null ? Optional.empty()
+					: Optional.of(new ValeurLiquidative(trouvee.getKey(), trouvee.getValue(), "test"));
 		});
-		when(depotPositions.findByNumeroContratAndCodeIsin(anyString(), anyString())).thenAnswer(appel -> basePositions
-				.stream().filter(p -> p.getNumeroContrat().equals(appel.getArgument(0))
-						&& p.getCodeIsin().equals(appel.getArgument(1)))
-				.toList());
 	}
 
 	private BigDecimal somme(String contrat, String support, Collection<StatutOrdre> statuts,

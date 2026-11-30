@@ -1,11 +1,11 @@
 package com.example.compteunique.ordres;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
@@ -17,99 +17,73 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.compteunique.arrondi.Arrondi;
-import com.example.compteunique.arrondi.DecimalesParts;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.SupportUc;
-import com.example.compteunique.datemetier.DateMetier;
+import com.example.compteunique.catalogue.FondsEuros;
 import com.example.compteunique.logging.Loggable;
+import com.example.compteunique.ordres.OrdresService.DemandeInvalide;
+import com.example.compteunique.registre.Registre;
+import com.example.compteunique.registre.Registre.PositionContrat;
 import com.example.compteunique.souscription.ContratsSouscrits;
 
 /**
- * CU-376 : fonction publique « positions du contrat » (ADR-001, règle 1). En attendant le registre des mouvements
- * (TECH-10), elle lit les positions de test, enregistrées seulement en dev et qualif (app.test.ordres-simules) ;
- * ailleurs elles ne sont ni enregistrées ni lues. TECH-10 remplacera la lecture sans changer les appelants.
+ * CU-376 : fonction publique « positions du contrat » (ADR-001, règle 1). Depuis CU-378 (TECH-10), elle lit le registre
+ * des mouvements : encours = parts × dernière VL, ou solde du fonds en euros. Les appelants n'ont pas changé. Une
+ * position de test (dev et qualif, app.test.ordres-simules) est un mouvement « reprise de test » du registre.
  */
 @Service
 @Loggable
 public class PositionsContrat {
 
+	/** Une position de test enregistrée, en euros et en parts (parts vides pour le fonds en euros). */
+	public record RepriseTest(String numeroContrat, String codeIsin, BigDecimal montant, BigDecimal nombreParts,
+			OffsetDateTime enregistreeLe) {
+	}
+
 	private static final Pattern NUMERO_DE_TEST = Pattern.compile("^(AV|PER)-(TEST|RECETTE)-");
 
-	private final PositionTestRepository positionsTest;
+	private final Registre registre;
 	private final CatalogueService catalogue;
-	private final DateMetier dateMetier;
-	private final DecimalesParts decimales;
 	private final ContratsSouscrits contratsSouscrits;
 	private final boolean positionsDeTestActives;
 
 	@Autowired
-	public PositionsContrat(PositionTestRepository positionsTest, CatalogueService catalogue, DateMetier dateMetier,
-			DecimalesParts decimales, ContratsSouscrits contratsSouscrits,
+	public PositionsContrat(Registre registre, CatalogueService catalogue, ContratsSouscrits contratsSouscrits,
 			@Value("${app.test.ordres-simules:false}") boolean positionsDeTestActives) {
-		this.positionsTest = positionsTest;
+		this.registre = registre;
 		this.catalogue = catalogue;
-		this.dateMetier = dateMetier;
-		this.decimales = decimales;
 		this.contratsSouscrits = contratsSouscrits;
 		this.positionsDeTestActives = positionsDeTestActives;
 	}
 
-	/** Encours du contrat sur un support, en euros : montants, plus les parts valorisées à la dernière VL. */
+	/** Encours du contrat sur un support, en euros. */
 	@Transactional(readOnly = true)
 	public BigDecimal encours(String numeroContrat, String codeIsin) {
-		if (!positionsDeTestActives) {
-			return BigDecimal.ZERO;
-		}
-		BigDecimal total = BigDecimal.ZERO;
-		for (PositionTest position : positionsTest.findByNumeroContratAndCodeIsin(numeroContrat, codeIsin)) {
-			total = total.add(position.getMontant() != null ? position.getMontant()
-					: valoriser(position.getNombreParts(), codeIsin));
-		}
-		return total.setScale(2, Arrondi.MODE);
+		return encoursParSupport(numeroContrat).getOrDefault(codeIsin, Arrondi.euros(BigDecimal.ZERO));
 	}
 
-	/**
-	 * CU-314 / CU-338 : encours du contrat par support détenu (code ISIN → euros), pour le rééquilibrage et le minimum
-	 * du mandat. Vide hors dev et qualif, comme {@link #encours(String, String)}.
-	 */
+	/** CU-314 / CU-338 : encours du contrat par support détenu, pour le rééquilibrage et le minimum du mandat. */
 	@Transactional(readOnly = true)
 	public Map<String, BigDecimal> encoursParSupport(String numeroContrat) {
 		Map<String, BigDecimal> parSupport = new TreeMap<>();
-		if (!positionsDeTestActives) {
-			return parSupport;
+		for (PositionContrat position : registre.positions(numeroContrat)) {
+			parSupport.put(position.codeSupport(), Arrondi.euros(valoriser(position)));
 		}
-		for (PositionTest position : positionsTest.findByNumeroContrat(numeroContrat)) {
-			parSupport.merge(position.getCodeIsin(), position.getMontant() != null ? position.getMontant()
-					: valoriser(position.getNombreParts(), position.getCodeIsin()), BigDecimal::add);
-		}
-		parSupport.replaceAll((isin, montant) -> montant.setScale(2, Arrondi.MODE));
 		return parSupport;
 	}
 
-	/**
-	 * CU-377 : parts du contrat détenues sur un support (une vente ne peut pas en vendre plus). Une position de test en
-	 * euros est convertie à la dernière VL. Vide si le support n'a pas de VL connue.
-	 */
+	/** CU-377 : parts du contrat détenues sur un support (une vente ne peut pas en vendre plus). */
 	@Transactional(readOnly = true)
 	public BigDecimal parts(String numeroContrat, String codeIsin) {
-		BigDecimal total = BigDecimal.ZERO;
-		if (!positionsDeTestActives) {
-			return total;
-		}
-		Optional<BigDecimal> vl = catalogue.support(codeIsin).map(SupportUc::valeurLiquidative);
-		for (PositionTest position : positionsTest.findByNumeroContratAndCodeIsin(numeroContrat, codeIsin)) {
-			if (position.getNombreParts() != null) {
-				total = total.add(position.getNombreParts());
-			} else if (vl.isPresent()) {
-				total = total.add(decimales.parts(position.getMontant(), vl.get()));
-			}
-		}
-		return total;
+		return registre.positions(numeroContrat).stream()
+				.filter(p -> p.codeSupport().equals(codeIsin) && p.nombreParts() != null)
+				.map(PositionContrat::nombreParts).findFirst().orElse(BigDecimal.ZERO);
 	}
 
-	private BigDecimal valoriser(BigDecimal parts, String codeIsin) {
-		return catalogue.support(codeIsin).map(SupportUc::valeurLiquidative).map(parts::multiply)
-				.orElse(BigDecimal.ZERO);
+	private BigDecimal valoriser(PositionContrat position) {
+		return position.nombreParts() == null ? position.montant()
+				: catalogue.support(position.codeSupport()).map(SupportUc::valeurLiquidative)
+						.map(position.nombreParts()::multiply).orElse(BigDecimal.ZERO);
 	}
 
 	/** Dev et qualif seulement : enregistre une position de test, en euros ou en nombre de parts. */
@@ -117,36 +91,41 @@ public class PositionsContrat {
 	public void enregistrerPositionTest(String numeroContrat, String codeIsin, BigDecimal montant,
 			BigDecimal nombreParts) {
 		verifierAutorise();
-		positionsTest.save(
-				new PositionTest(numeroContrat, codeIsin, montant, nombreParts, dateMetier.maintenant().toOffsetDateTime()));
+		BigDecimal vl = null;
+		if (!FondsEuros.est(codeIsin)) {
+			vl = catalogue.support(codeIsin).map(SupportUc::valeurLiquidative).orElseThrow(() -> new DemandeInvalide(
+					"Aucune valeur liquidative connue pour " + codeIsin + " : chargez le catalogue avant la position."));
+		}
+		registre.reprendre(numeroContrat, codeIsin, montant, nombreParts, vl);
 	}
 
 	/** Dev et qualif seulement : les 50 dernières positions de test. */
 	@Transactional(readOnly = true)
-	public List<PositionTest> positionsDeTest() {
+	public List<RepriseTest> positionsDeTest() {
 		verifierAutorise();
-		return positionsTest.findTop50ByOrderByIdDesc();
+		return registre.reprises().stream().map(m -> new RepriseTest(m.getNumeroContrat(), m.getCodeSupport(),
+				m.getMontant(), m.getNombreParts(), m.getEnregistreLe())).toList();
 	}
 
 	/**
-	 * Dev et qualif seulement : parmi ces contrats, ceux de test (décision PO du 30/11/2026) : une position de test, ou un
+	 * Dev et qualif seulement : parmi ces contrats, ceux de test (décision PO du 30/11/2026) : une reprise de test, ou un
 	 * numéro AV-TEST-…, PER-TEST-… ou …-RECETTE-…, et jamais un contrat souscrit.
 	 */
 	@Transactional(readOnly = true)
 	public Set<String> contratsDeTest(Collection<String> contrats) {
 		verifierAutorise();
-		Set<String> avecPosition = new HashSet<>(positionsTest.contrats());
+		Set<String> avecReprise = new HashSet<>(registre.contratsAvecReprise());
 		return contrats.stream()
-				.filter(c -> (avecPosition.contains(c) || NUMERO_DE_TEST.matcher(c).find())
+				.filter(c -> (avecReprise.contains(c) || NUMERO_DE_TEST.matcher(c).find())
 						&& !contratsSouscrits.estSouscrit(c))
 				.collect(Collectors.toSet());
 	}
 
-	/** Dev et qualif seulement : efface les positions de test. */
+	/** Dev et qualif seulement : purge des contrats de test (décision PO D10). */
 	@Transactional
 	public void viderPositionsDeTest() {
 		verifierAutorise();
-		positionsTest.deleteAllInBatch();
+		registre.purgerTest(contratsSouscrits::estSouscrit);
 	}
 
 	/** Refuse une fonction de test en preprod et en prod. */

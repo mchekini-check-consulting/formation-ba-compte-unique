@@ -1,0 +1,337 @@
+package com.example.compteunique.registre;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Predicate;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.example.compteunique.arrondi.Arrondi;
+import com.example.compteunique.arrondi.DecimalesParts;
+import com.example.compteunique.catalogue.CatalogueService;
+import com.example.compteunique.catalogue.CatalogueService.ValeurLiquidative;
+import com.example.compteunique.catalogue.FondsEuros;
+import com.example.compteunique.datemetier.DateMetier;
+import com.example.compteunique.evenements.ConfigurationKafka.Topic;
+import com.example.compteunique.evenements.Evenements;
+import com.example.compteunique.logging.Loggable;
+import com.example.compteunique.registre.CalculPositions.Position;
+import com.example.compteunique.registre.MouvementRegistre.Operation;
+import com.example.compteunique.registre.MouvementRegistre.Sens;
+import com.example.compteunique.registre.MouvementRegistre.Type;
+
+/**
+ * CU-378 (TECH-10) : fonctions publiques du registre des mouvements (ADR-001, sections 2 à 3 bis). Le registre est en
+ * ajout seul ; positions, prix moyen et primes nettes sont calculés à partir des mouvements. Chaque mouvement publie
+ * « mouvement enregistré » (clé : contrat) ; l'instantané du jour publie « positions calculées » (clé : date métier).
+ */
+@Service
+@Loggable
+public class Registre {
+
+	/** Position d'un contrat sur un support : parts (vides pour le fonds en euros) et montant investi ou solde. */
+	public record PositionContrat(String codeSupport, BigDecimal nombreParts, BigDecimal montant) {
+	}
+
+	/** Comparaison d'un recalcul complet avec l'instantané du jour ; vrai s'ils sont identiques. */
+	record Comparaison(LocalDate dateInstantane, boolean identique, boolean mouvementsDepuis, List<Position> recalcul,
+			List<Position> instantane) {
+	}
+
+	private final MouvementRegistreRepository mouvements;
+	private final JourneeRepository journees;
+	private final InstantanePositionRepository instantanes;
+	private final PurgeTestRepository purges;
+	private final CatalogueService catalogue;
+	private final Evenements evenements;
+	private final DateMetier dateMetier;
+	private final DecimalesParts decimales;
+	private final boolean reprisesActives;
+
+	@Autowired
+	@SuppressWarnings("java:S107") // un service de module qui appelle plusieurs fonctions publiques (ADR-001)
+	public Registre(MouvementRegistreRepository mouvements, JourneeRepository journees, InstantanePositionRepository instantanes,
+			PurgeTestRepository purges, CatalogueService catalogue, Evenements evenements, DateMetier dateMetier,
+			DecimalesParts decimales, @Value("${app.test.ordres-simules:false}") boolean reprisesActives) {
+		this.mouvements = mouvements;
+		this.journees = journees;
+		this.instantanes = instantanes;
+		this.purges = purges;
+		this.catalogue = catalogue;
+		this.evenements = evenements;
+		this.dateMetier = dateMetier;
+		this.decimales = decimales;
+		this.reprisesActives = reprisesActives;
+	}
+
+	/** Ajoute le mouvement d'un ordre exécuté, puis l'instantané du jour si c'était le dernier attendu. */
+	@Transactional
+	public void enregistrerOrdreExecute(UUID evenementId, LocalDate jour, Operation operation) {
+		mouvements.verrouillerJour(jour.toString());
+		ajouter(operation, null, evenementId, jour);
+		calculerSiComplet(jour);
+	}
+
+	/** « Exécution du jour terminée » : l'instantané est calculé dès que tous les mouvements annoncés sont là. */
+	@Transactional
+	public void executionTerminee(LocalDate jour, int ordresExecutes) {
+		mouvements.verrouillerJour(jour.toString());
+		if (!journees.existsById(jour)) {
+			journees.saveAndFlush(new Journee(jour, ordresExecutes));
+		}
+		calculerSiComplet(jour);
+	}
+
+	/** Positions du contrat par support (non vides). */
+	@Transactional(readOnly = true)
+	public List<PositionContrat> positions(String numeroContrat) {
+		return positionsDetaillees(numeroContrat).stream()
+				.map(p -> new PositionContrat(p.codeSupport(), p.nombreParts(), p.montant())).toList();
+	}
+
+	/** Primes nettes du contrat (AV-11) : versements moins la part de primes des rachats, au prorata. */
+	@Transactional(readOnly = true)
+	public BigDecimal primesNettes(String numeroContrat) {
+		return CalculPositions.primesNettes(mouvements(numeroContrat),
+				(support, jour) -> catalogue.derniereValeurLiquidative(support, jour).map(ValeurLiquidative::valeur)
+						.orElse(null));
+	}
+
+	/** Positions avec leur prix moyen en pleine précision. */
+	@Transactional(readOnly = true)
+	List<Position> positionsDetaillees(String numeroContrat) {
+		return CalculPositions.positions(mouvements(numeroContrat));
+	}
+
+	/** Mouvements du contrat, annulés compris, dans l'ordre. Hors dev et qualif, jamais de reprise de test. */
+	@Transactional(readOnly = true)
+	List<MouvementRegistre> mouvements(String numeroContrat) {
+		return mouvements.findByNumeroContratOrderByDateValeurAscIdAsc(numeroContrat).stream()
+				.filter(m -> reprisesActives || m.getType() != Type.REPRISE_TEST).toList();
+	}
+
+	/** Contrats qui ont au moins un mouvement. */
+	@Transactional(readOnly = true)
+	List<String> contrats() {
+		return mouvements.contrats();
+	}
+
+	/**
+	 * Corrige une erreur : un mouvement d'annulation, puis un nouveau mouvement avec la bonne quantité ; l'original reste
+	 * dans l'historique. Quantité : parts pour une unité de compte (à la même VL), euros pour le fonds en euros.
+	 */
+	@Transactional
+	public MouvementRegistre corriger(UUID identifiant, BigDecimal quantite) {
+		MouvementRegistre errone = mouvements.findByIdentifiant(identifiant).orElseThrow(MouvementIntrouvable::new);
+		if (errone.getType() == Type.ANNULATION || mouvements.existsByMouvementAnnule(identifiant)) {
+			throw new CorrectionImpossible("Ce mouvement est une annulation, ou il est déjà annulé.");
+		}
+		boolean fonds = errone.getNombreParts() == null;
+		int echelleMax = fonds ? 2 : 6;
+		if (quantite == null || quantite.signum() <= 0 || quantite.stripTrailingZeros().scale() > echelleMax) {
+			throw new CorrectionImpossible("Indiquez une quantité positive (" + (fonds ? "euros et centimes"
+					: "6 décimales au plus") + ").");
+		}
+		LocalDate jour = dateMetier.aujourdhui();
+		ajouter(new Operation(errone.getNumeroContrat(), errone.getCodeSupport(), Type.ANNULATION,
+				errone.getSens().inverse(), errone.getNombreParts(), errone.getValeurLiquidative(), errone.getMontant(),
+				errone.getDateValeur()), identifiant, null, jour);
+		BigDecimal montant = fonds ? quantite : Arrondi.euros(quantite.multiply(errone.getValeurLiquidative()));
+		return ajouter(new Operation(errone.getNumeroContrat(), errone.getCodeSupport(), errone.getType(),
+				errone.getSens(), fonds ? null : quantite, errone.getValeurLiquidative(), montant,
+				errone.getDateValeur()), null, null, jour);
+	}
+
+	/** Recalcul complet depuis les mouvements, comparé au dernier instantané (vide sans instantané). */
+	@Transactional(readOnly = true)
+	Optional<Comparaison> comparer(String numeroContrat) {
+		return journees.findFirstByCalculeeLeIsNotNullOrderByCalculeeLeDesc().map(journee -> {
+			List<MouvementRegistre> tous = mouvements(numeroContrat);
+			List<MouvementRegistre> jusquALInstantane = jusquA(tous, journee.getDateMetier(), journee.getDernierMouvementId());
+			List<Position> recalcul = CalculPositions.positions(jusquALInstantane);
+			List<Position> instantane = instantane(journee.getDateMetier(), numeroContrat);
+			return new Comparaison(journee.getDateMetier(), identiques(recalcul, instantane),
+					jusquALInstantane.size() < tous.size(), recalcul, instantane);
+		});
+	}
+
+	/** Dernier instantané calculé, s'il y en a un. */
+	@Transactional(readOnly = true)
+	Optional<Journee> dernierInstantane() {
+		return journees.findFirstByCalculeeLeIsNotNullOrderByCalculeeLeDesc();
+	}
+
+	@Transactional(readOnly = true)
+	List<Position> instantane(LocalDate jour, String numeroContrat) {
+		return instantanes.findByDateMetierAndNumeroContratOrderByCodeSupport(jour, numeroContrat).stream()
+				.map(InstantanePosition::position).toList();
+	}
+
+	/**
+	 * Dev et qualif seulement (contrôlé par l'appelant) : position de test, enregistrée comme un mouvement « reprise de
+	 * test ». En euros (convertis en parts à la VL) ou en parts ; le fonds en euros reste en euros.
+	 */
+	@Transactional
+	public MouvementRegistre reprendre(String numeroContrat, String codeSupport, BigDecimal montant, BigDecimal parts,
+			BigDecimal valeurLiquidative) {
+		LocalDate jour = dateMetier.aujourdhui();
+		if (FondsEuros.est(codeSupport)) {
+			return ajouter(new Operation(numeroContrat, codeSupport, Type.REPRISE_TEST, Sens.ACHAT, null, null,
+					Arrondi.euros(montant), jour), null, null, jour);
+		}
+		BigDecimal nombre = parts != null ? parts.setScale(6, Arrondi.MODE) : decimales.parts(montant, valeurLiquidative);
+		BigDecimal euros = montant != null ? Arrondi.euros(montant) : Arrondi.euros(parts.multiply(valeurLiquidative));
+		return ajouter(new Operation(numeroContrat, codeSupport, Type.REPRISE_TEST, Sens.ACHAT, nombre,
+				valeurLiquidative, euros, jour), null, null, jour);
+	}
+
+	/** Contrats qui ont au moins une reprise de test. */
+	@Transactional(readOnly = true)
+	public List<String> contratsAvecReprise() {
+		return mouvements.contratsAvec(Type.REPRISE_TEST);
+	}
+
+	/** Les 50 dernières reprises de test. */
+	@Transactional(readOnly = true)
+	public List<MouvementRegistre> reprises() {
+		return mouvements.findTop50ByTypeOrderByIdDesc(Type.REPRISE_TEST);
+	}
+
+	/**
+	 * Purge de test (décision PO D10), dev et qualif seulement (contrôlé par l'appelant) : supprime tous les mouvements
+	 * des contrats de test qui ont une reprise de test. Sur un contrat souscrit, seules les reprises sont supprimées :
+	 * ses mouvements réels restent. Seule exception à l'ajout seul, journalisée.
+	 */
+	@Transactional
+	public void purgerTest(Predicate<String> contratSouscrit) {
+		List<String> avecReprise = mouvements.contratsAvec(Type.REPRISE_TEST);
+		if (avecReprise.isEmpty()) {
+			return;
+		}
+		List<String> deTest = avecReprise.stream().filter(contratSouscrit.negate()).toList();
+		List<String> souscrits = avecReprise.stream().filter(contratSouscrit).toList();
+		instantanes.deleteByNumeroContratIn(avecReprise);
+		mouvements.ouvrirPurge();
+		int supprimes = 0;
+		if (!deTest.isEmpty()) {
+			supprimes += mouvements.supprimerContrats(deTest);
+		}
+		if (!souscrits.isEmpty()) {
+			supprimes += mouvements.supprimerReprises();
+		}
+		mouvements.fermerPurge();
+		List<String> libelles = new ArrayList<>(deTest);
+		souscrits.forEach(contrat -> libelles.add(contrat + " (reprises seulement)"));
+		purges.save(new PurgeTest(maintenant(), String.join(", ", libelles), supprimes));
+	}
+
+	/** Les 10 dernières purges de test. */
+	@Transactional(readOnly = true)
+	List<PurgeTest> purges() {
+		return purges.findTop10ByOrderByIdDesc();
+	}
+
+	private MouvementRegistre ajouter(Operation operation, UUID annule, UUID origine, LocalDate jour) {
+		MouvementRegistre mouvement = mouvements.saveAndFlush(new MouvementRegistre(operation, annule, origine, jour, maintenant()));
+		Map<String, Object> contenu = new LinkedHashMap<>();
+		contenu.put("mouvementId", mouvement.getIdentifiant().toString());
+		contenu.put("numeroContrat", operation.numeroContrat());
+		contenu.put("support", operation.codeSupport());
+		contenu.put("type", operation.type().name());
+		contenu.put("sens", operation.sens().name());
+		contenu.put("montant", mouvement.getMontant().toPlainString());
+		contenu.put("dateValeur", operation.dateValeur().toString());
+		if (operation.nombreParts() != null) {
+			contenu.put("nombreParts", mouvement.getNombreParts().toPlainString());
+			contenu.put("valeurLiquidative", operation.valeurLiquidative().toPlainString());
+		}
+		if (annule != null) {
+			contenu.put("mouvementAnnule", annule.toString());
+		}
+		evenements.enregistrer(Topic.MOUVEMENTS, "MouvementEnregistre", operation.numeroContrat(), contenu);
+		return mouvement;
+	}
+
+	private void calculerSiComplet(LocalDate jour) {
+		Journee journee = journees.findById(jour).orElse(null);
+		if (journee == null || journee.estCalculee()
+				|| mouvements.countByDateMetierAndEvenementOrigineIsNotNull(jour) < journee.getMouvementsAttendus()) {
+			return;
+		}
+		long dernier = mouvements.dernierId();
+		int positions = 0;
+		int contrats = 0;
+		for (String contrat : mouvements.contrats()) {
+			List<Position> calculees = CalculPositions.positions(jusquA(mouvements(contrat), jour, dernier));
+			calculees.forEach(p -> instantanes.save(new InstantanePosition(jour, contrat, p)));
+			positions += calculees.size();
+			contrats += calculees.isEmpty() ? 0 : 1;
+		}
+		journee.calculer(dernier, maintenant());
+		Map<String, Object> contenu = new LinkedHashMap<>();
+		contenu.put("contrats", contrats);
+		contenu.put("positions", positions);
+		evenements.enregistrer(Topic.MOUVEMENTS, "PositionsCalculees", jour.toString(), contenu);
+	}
+
+	/** Mouvements connus à l'instantané : enregistrés avant lui, et pas datés d'un jour métier postérieur. */
+	private static List<MouvementRegistre> jusquA(List<MouvementRegistre> tous, LocalDate jour, long dernier) {
+		return tous.stream().filter(m -> m.getId() <= dernier && !m.getDateMetier().isAfter(jour)).toList();
+	}
+
+	private static boolean identiques(List<Position> a, List<Position> b) {
+		if (a.size() != b.size()) {
+			return false;
+		}
+		for (int i = 0; i < a.size(); i++) {
+			Position x = a.get(i);
+			Position y = b.get(i);
+			if (!x.codeSupport().equals(y.codeSupport()) || !egaux(x.nombreParts(), y.nombreParts())
+					|| !egaux(x.prixMoyen(), y.prixMoyen()) || !egaux(x.montant(), y.montant())) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private static boolean egaux(BigDecimal a, BigDecimal b) {
+		return a == null || b == null ? a == b : a.compareTo(b) == 0;
+	}
+
+	private OffsetDateTime maintenant() {
+		return dateMetier.maintenant().toOffsetDateTime();
+	}
+
+	/** MouvementRegistre inconnu (404). */
+	public static class MouvementIntrouvable extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		public MouvementIntrouvable() {
+			super("MouvementRegistre introuvable.");
+		}
+
+	}
+
+	/** Correction refusée (409), avec le message à afficher. */
+	public static class CorrectionImpossible extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		public CorrectionImpossible(String message) {
+			super(message);
+		}
+
+	}
+
+}

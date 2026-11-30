@@ -308,7 +308,7 @@ class ExecutionDesOrdresTest {
 
 		assertThat(ordre.getStatut()).isEqualTo(StatutOrdre.EN_COURS);
 		assertThat(base.baseNonExecutes.getLast().getMotif()).isEqualTo(ExecutionDesOrdres.ACHAT_A_SUIVRE);
-		// Les positions de test ne bougent pas avant TECH-10 : seul le blocage disparaît.
+		// La vente sort du registre par CU-378 (RegistreIT) ; ici, seul le blocage disparaît.
 		assertThat(ordres.service.montantDisponible(CONTRAT, UC)).isEqualByComparingTo("2000");
 		assertThatThrownBy(() -> ordres.service.annuler(ordre.getId())).isInstanceOf(AnnulationImpossible.class);
 	}

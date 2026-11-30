@@ -54,6 +54,8 @@ export const PAGES_PUBLIQUES: Routes = ([
   { path: 'test/ordres', loadComponent: () => import('./ordres-test/ordres-test').then((m) => m.OrdresTest) },
   // CU-377 : lancer la chaîne de nuit et voir les ordres exécutés ; absent en preprod et prod (404 du backend).
   { path: 'test/execution', loadComponent: () => import('./execution-test/execution-test').then((m) => m.ExecutionTest) },
+  // CU-378 : mouvements, positions, primes nettes et instantané d'un contrat ; absent en preprod et prod (404 du backend).
+  { path: 'test/positions', loadComponent: () => import('./positions-test/positions-test').then((m) => m.PositionsTest) },
   // CU-314 / CU-338 : contrat de test PER ou assurance vie de la cliente connectée, sorti du parcours « Mon mode de gestion ».
   { path: 'test/contrats', loadComponent: () => import('./outils-test/contrats-test').then((m) => m.ContratsTest) },
   // D4 : choix des bouchons et simulations sortis des parcours de la cliente (ouverture de compte, Livret A, virements).

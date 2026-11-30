@@ -114,6 +114,9 @@ app:
     # CU-377 (TECH-09) : page /test/execution (lancer la chaîne, réponse simulée de la société de gestion) en test
     # (local, dev, qualif) ; false en preprod et prod (helm.yaml) : routes absentes, réponse toujours « acceptée ».
     execution-simulee: ${EXECUTION_SIMULEE:true}
+    # CU-378 (TECH-10) : page /test/positions (mouvements, positions, primes nettes, recalcul) en test (local, dev, qualif) ;
+    # false en preprod et prod (helm.yaml) : routes absentes.
+    registre-simule: ${REGISTRE_SIMULE:true}
   ordres:
     # CU-376 : heure limite de prise en compte des ordres, selon la date métier (« 12 h, à confirmer », ADR-001 §7).
     heure-limite: ${ORDRES_HEURE_LIMITE:12:00}

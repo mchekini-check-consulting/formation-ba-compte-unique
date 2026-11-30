@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -49,6 +50,9 @@ class GestionIT {
 	private PositionsContrat positions;
 
 	@Autowired
+	private JdbcTemplate sql;
+
+	@Autowired
 	private SignalementNonCoteRepository signalements;
 
 	@Test
@@ -86,6 +90,11 @@ class GestionIT {
 			assertThat(s.getStatut()).isEqualTo("A_TRAITER");
 		});
 
+		// CU-378 : une position de test en euros est convertie en parts, le support doit avoir une valeur liquidative.
+		sql.update("insert into catalogue.support (code_isin, nom, type, categorie, produits_ouverts, niveau_risque, cote,"
+				+ " frais_support_pct, statut, valeur_liquidative, date_vl, devise, periodicite_vl, label,"
+				+ " societe_gestion, mis_a_jour_le) values ('QZ0000000017', 'UC', 'A', 'A', 'PER|AV', 4, true, 0.1, 'actif',"
+				+ " 9082.68, date '2026-11-20', 'EUR', 'quotidienne', 'aucun', 'SG', now())");
 		positions.enregistrerPositionTest(contrat.getNumeroContrat(), "QZ0000000017", new BigDecimal("100.00"), null);
 		positions.enregistrerPositionTest(contrat.getNumeroContrat(), "QZ0000000017", new BigDecimal("50.00"), null);
 		assertThat(positions.encoursParSupport(contrat.getNumeroContrat())).containsEntry("QZ0000000017",

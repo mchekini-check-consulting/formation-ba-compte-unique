@@ -33,6 +33,8 @@ import com.example.compteunique.evenements.EvenementADistribuer;
 import com.example.compteunique.evenements.MessageEvenement;
 import com.example.compteunique.evenements.RelaisEvenements;
 import com.example.compteunique.ordres.OrdresService.DemandeOrdre;
+import com.example.compteunique.registre.Registre;
+import com.example.compteunique.souscription.ContratsSouscrits;
 
 // CU-376 critères 6 à 8, avec la vraie boîte d'envoi et le vrai relais de TECH-14 (base et Kafka simulés). Rejoue
 // aussi en automatique les tests de TECH-14 qui attendaient les ordres : CU-387 (ordre demandé publié dans
@@ -53,7 +55,7 @@ class OrdresKafkaTest {
 	private final List<EvenementADistribuer> boite = boiteDEnvoi.contenu();
 	private final RelaisEvenements relais = boiteDEnvoi.relais();
 	private final OrdresService service = new OrdresService(ordres,
-			new PositionsContrat(mock(PositionTestRepository.class), catalogue, dateMetier, new com.example.compteunique.arrondi.DecimalesParts(6), mock(com.example.compteunique.souscription.ContratsSouscrits.class), true), boiteDEnvoi.evenements(),
+			new PositionsContrat(mock(Registre.class), catalogue, mock(ContratsSouscrits.class), true), boiteDEnvoi.evenements(),
 			dateMetier, catalogue, LocalTime.NOON);
 
 	@BeforeEach

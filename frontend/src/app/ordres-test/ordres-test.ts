@@ -42,7 +42,7 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
           <p class="vide">
             L’heure limite (12 h) suit la date métier. <a routerLink="/test/date-metier">Changer la date métier</a> ·
             <a routerLink="/test/evenements">Boîte d’envoi Kafka</a> ·
-            <a routerLink="/test/execution">Exécution</a> ·
+            <a routerLink="/test/execution">Exécution</a> · <a routerLink="/test/positions">Positions</a> ·
             <a routerLink="/test/catalogue">Catalogue</a> ·
             <a routerLink="/test/contrats">Créer un contrat de test</a>
           </p>
@@ -185,7 +185,7 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
                     <tr>
                       <td>{{ p.numeroContrat }}</td>
                       <td>{{ p.codeIsin }}</td>
-                      <td>{{ p.montant !== null ? euros(p.montant) : p.nombreParts + ' parts' }}</td>
+                      <td>{{ p.montant !== null ? euros(p.montant) : "" }}{{ p.nombreParts !== null ? " (" + p.nombreParts + " parts)" : "" }}</td>
                       <td>{{ afficher(p.enregistreeLe) }}</td>
                     </tr>
                   }
@@ -198,7 +198,7 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
 
           <h2>Remise à zéro</h2>
           @if (confirmerVidage()) {
-            <p class="erreur">Les ordres des contrats de test et les positions de test seront effacés. Jamais un ordre de souscription. Confirmez-vous ?</p>
+            <p class="erreur">Les ordres des contrats de test, les positions de test et les mouvements des contrats de test qui en ont une seront effacés. Jamais un ordre de souscription. Confirmez-vous ?</p>
             <div class="tableau" data-test="vidage">
               <table>
                 <thead>

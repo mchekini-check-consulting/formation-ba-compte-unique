@@ -65,6 +65,7 @@ export const PAGES_DE_TEST: { parcours: string; note?: string; pages: PageDeTest
     pages: [
       { lien: '/test/ordres', libelle: 'Ordres, positions de test et versement réparti' },
       { lien: '/test/execution', libelle: 'Exécution des ordres et société de gestion' },
+      { lien: '/test/positions', libelle: 'Registre des mouvements et positions' },
     ],
   },
   {
