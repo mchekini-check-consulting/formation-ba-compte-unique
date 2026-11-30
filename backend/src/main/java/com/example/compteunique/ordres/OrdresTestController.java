@@ -55,6 +55,8 @@ import com.example.compteunique.recette.JournalRecette;
 @ConditionalOnProperty(name = "app.test.ordres-simules", havingValue = "true")
 public class OrdresTestController {
 
+	private static final String PAGE = "/test/ordres";
+
 	private final OrdresService service;
 	private final PositionsContrat positions;
 	private final Evenements evenements;
@@ -103,8 +105,12 @@ public class OrdresTestController {
 	@PostMapping
 	public ResponseEntity<OrdreVue> passer(@RequestBody DemandeOrdre demande) {
 		Enregistrement resultat = service.passer(demande);
+		OrdreVue ordre = vue(resultat.ordre());
+		if (resultat.nouveau()) {
+			journal.enregistrer(PAGE, objet(ordre), null, ordre.statut());
+		}
 		return ResponseEntity.status(resultat.nouveau() ? HttpStatus.CREATED : HttpStatus.OK)
-				.body(vue(resultat.ordre()));
+				.body(ordre);
 	}
 
 	@GetMapping
@@ -114,7 +120,16 @@ public class OrdresTestController {
 
 	@PostMapping("/{id}/annulation")
 	public OrdreVue annuler(@PathVariable("id") UUID id) {
-		return vue(service.annuler(id).ordre());
+		OrdresService.Annulation annulation = service.annuler(id);
+		OrdreVue ordre = vue(annulation.ordre());
+		if (annulation.nouvelle()) {
+			journal.enregistrer(PAGE, objet(ordre), "DEMANDE", ordre.statut());
+		}
+		return ordre;
+	}
+
+	private static String objet(OrdreVue ordre) {
+		return "Ordre " + ordre.type() + ", " + ordre.numeroContrat() + ", " + ordre.id();
 	}
 
 	@PostMapping("/positions")
@@ -131,7 +146,7 @@ public class OrdresTestController {
 			throw new DemandeInvalide("Le fonds en euros n'a pas de parts : indiquez un montant en euros.");
 		}
 		positions.enregistrerPositionTest(contrat, isin, position.montant(), position.nombreParts());
-		journal.enregistrer("/test/ordres", "Position de test, " + contrat + ", " + isin, null,
+		journal.enregistrer(PAGE, "Position de test, " + contrat + ", " + isin, null,
 				"+ " + valeur.toPlainString() + (enEuros ? " €" : " parts"));
 		return disponible(contrat, isin);
 	}
@@ -181,7 +196,7 @@ public class OrdresTestController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void vider() {
 		service.viderOrdresEtPositionsDeTest();
-		journal.enregistrer("/test/ordres", "Ordres et positions de test", null, "vidés");
+		journal.enregistrer(PAGE, "Ordres et positions de test", null, "vidés");
 	}
 
 	@ExceptionHandler(DemandeInvalide.class)

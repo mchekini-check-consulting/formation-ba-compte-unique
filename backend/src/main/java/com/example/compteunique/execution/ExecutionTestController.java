@@ -36,6 +36,8 @@ import com.example.compteunique.recette.JournalRecette;
 @ConditionalOnProperty(name = "app.test.execution-simulee", havingValue = "true")
 class ExecutionTestController {
 
+	private static final String PAGE = "/test/execution";
+
 	private final ExecutionDuJourRepository jours;
 	private final OrdreNetRepository nets;
 	private final ExecutionOrdreRepository executions;
@@ -112,6 +114,7 @@ class ExecutionTestController {
 			throw new ChaineSuspendue();
 		}
 		catalogue.publierMisAJour();
+		journal.enregistrer(PAGE, "Exécution des ordres du " + dateMetier.aujourdhui(), null, "lancée");
 	}
 
 	@GetMapping("/scenario")
@@ -127,7 +130,7 @@ class ExecutionTestController {
 		Scenario avant = bouchon.scenario();
 		bouchon.choisir(new Scenario(demande.reponse(), demande.codeIsin()));
 		Scenario apres = bouchon.scenario();
-		journal.enregistrer("/test/execution", "Réponse de la société de gestion", avant, apres);
+		journal.enregistrer(PAGE, "Réponse de la société de gestion", avant, apres);
 		return apres;
 	}
 

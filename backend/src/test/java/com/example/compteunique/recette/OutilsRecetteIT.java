@@ -1,22 +1,33 @@
 package com.example.compteunique.recette;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.Arrays;
+import java.util.Set;
+import java.util.TreeSet;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpMethod;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -36,8 +47,42 @@ class OutilsRecetteIT {
 	@Autowired
 	private MockMvc http;
 
+	@Autowired
+	@Qualifier("requestMappingHandlerMapping")
+	private RequestMappingHandlerMapping routes;
+
 	@MockitoBean
 	private ServiceSanctions sanctions;
+
+	@Test
+	@DisplayName("Chaque adresse /test/... (lecture et modification) répond sans session")
+	void toutesSansSession() throws Exception {
+		Set<String> lues = new TreeSet<>();
+		for (var route : routes.getHandlerMethods().entrySet()) {
+			for (String adresse : route.getKey().getPatternValues()) {
+				if (!adresse.startsWith("/test/")) {
+					continue;
+				}
+				Set<RequestMethod> methodes = route.getKey().getMethodsCondition().getMethods();
+				String chemin = adresse.replaceAll("\\{[^}]+}", "1");
+				if (methodes.contains(RequestMethod.GET)) {
+					lues.add(adresse);
+					int code = http.perform(get(chemin)).andReturn().getResponse().getStatus();
+					assertThat(code).as("GET " + adresse).isNotIn(401, 403).isLessThan(500);
+				}
+				boolean corps = Arrays.stream(route.getValue().getMethodParameters())
+						.anyMatch(p -> p.hasParameterAnnotation(RequestBody.class));
+				if (corps) {
+					// Corps illisible : refusé (400) par la page elle-même, jamais faute de session.
+					String methode = methodes.iterator().next().name();
+					int code = http.perform(request(HttpMethod.valueOf(methode), chemin).contentType("application/json")
+							.content("{")).andReturn().getResponse().getStatus();
+					assertThat(code).as(methode + " " + adresse).isEqualTo(400);
+				}
+			}
+		}
+		assertThat(lues).hasSizeGreaterThan(20);
+	}
 
 	@ParameterizedTest
 	@ValueSource(strings = { "/test/journal", "/test/ppe", "/test/gestion", "/test/gestion/frais",

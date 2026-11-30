@@ -39,6 +39,8 @@ import com.example.compteunique.recette.JournalRecette;
 @ConditionalOnProperty(name = "app.test.catalogue-simule", havingValue = "true")
 public class CatalogueTestController {
 
+	private static final String PAGE = "/test/catalogue";
+
 	private final ChargementCatalogue chargement;
 	private final CatalogueService catalogue;
 	private final SimulationSupports simulation;
@@ -90,7 +92,9 @@ public class CatalogueTestController {
 	@PostMapping("/fichiers")
 	@ResponseStatus(HttpStatus.CREATED)
 	public FichierVue deposer(@RequestBody Depot depot) {
-		return FichierVue.de(chargement.deposer(depot.nomFichier(), depot.contenu()));
+		FichierVue fichier = FichierVue.de(chargement.deposer(depot.nomFichier(), depot.contenu()));
+		journal.enregistrer(PAGE, "Fichier du catalogue", null, "déposé : " + fichier.nomFichier());
+		return fichier;
 	}
 
 	@GetMapping("/fichiers")
@@ -100,7 +104,10 @@ public class CatalogueTestController {
 
 	@PostMapping("/batch")
 	public JournalVue lancer() {
-		return JournalVue.de(chargement.lancer(Declenchement.MANUEL));
+		JournalVue resultat = JournalVue.de(chargement.lancer(Declenchement.MANUEL));
+		journal.enregistrer(PAGE, "Chargement du catalogue", null, resultat.statut() + " : " + resultat.ajoutes() + " ajoutés, "
+				+ resultat.modifies() + " modifiés, " + resultat.retires() + " retirés, " + resultat.rejetees() + " rejetés");
+		return resultat;
 	}
 
 	@GetMapping("/journal")
@@ -122,7 +129,7 @@ public class CatalogueTestController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void vider() {
 		chargement.vider();
-		journal.enregistrer("/test/catalogue", "Catalogue", null, "vidé");
+		journal.enregistrer(PAGE, "Catalogue", null, "vidé");
 	}
 
 	/** CU-417 : état de la simulation « liste des supports indisponible ». */
@@ -134,7 +141,7 @@ public class CatalogueTestController {
 	/** CU-417 : active ou désactive la simulation ; l'écran /supports affiche alors son message d'indisponibilité. */
 	@PutMapping("/simulation-supports")
 	public Simulation simulerSupports(@RequestBody Simulation demande) {
-		journal.enregistrer("/test/catalogue", "Liste des supports indisponible", simulation.estIndisponible(),
+		journal.enregistrer(PAGE, "Liste des supports indisponible", simulation.estIndisponible(),
 				demande.indisponible());
 		simulation.indisponible(demande.indisponible());
 		return simulationSupports();

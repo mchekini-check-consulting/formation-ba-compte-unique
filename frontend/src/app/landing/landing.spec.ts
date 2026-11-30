@@ -329,6 +329,13 @@ describe('Landing', () => {
     expect(page.querySelector('#pstep')?.textContent).toContain('Étape 1 sur 6');
   });
 
+  it('aucun lien « Outils de recette » quand « Outils de test » est désactivé (preprod, prod)', async () => {
+    TestBed.inject(HttpTestingController).match('/api/backend/fonctionnalites').forEach((r) => r.flush({ 'outils-test': false }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(page.querySelector('[data-test="outils-recette"]')).toBeNull();
+  });
+
   it('lien discret « Outils de recette » seulement si « Outils de test » est activé (jamais en preprod ni en prod)', async () => {
     expect(page.querySelector('[data-test="outils-recette"]')).toBeNull();
     TestBed.inject(HttpTestingController).match('/api/backend/fonctionnalites').forEach((r) => r.flush({ 'outils-test': true }));

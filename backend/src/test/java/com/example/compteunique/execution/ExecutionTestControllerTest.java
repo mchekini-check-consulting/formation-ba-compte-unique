@@ -40,8 +40,9 @@ class ExecutionTestControllerTest {
 	private final DateMetier dateMetier = mock(DateMetier.class);
 	private final ChargementCatalogue catalogue = mock(ChargementCatalogue.class);
 	private final BouchonSocieteDeGestion bouchon = new BouchonSocieteDeGestion(base.scenarios, dateMetier, true);
+	private final JournalRecette journal = mock(JournalRecette.class);
 	private final ExecutionTestController routes = new ExecutionTestController(base.jours, base.nets, base.executions,
-			base.nonExecutes, base.enAttente, bouchon, catalogue, dateMetier, mock(JournalRecette.class), true);
+			base.nonExecutes, base.enAttente, bouchon, catalogue, dateMetier, journal, true);
 
 	@BeforeEach
 	void date() {
@@ -87,6 +88,7 @@ class ExecutionTestControllerTest {
 	void lancer() {
 		routes.lancer();
 		verify(catalogue).publierMisAJour();
+		verify(journal).enregistrer("/test/execution", "Exécution des ordres du 2026-12-02", null, "lancée");
 		assertThat(routes.etat().suspendue()).isFalse();
 		ExecutionTestController suspendue = new ExecutionTestController(base.jours, base.nets, base.executions,
 				base.nonExecutes, base.enAttente, bouchon, catalogue, dateMetier, mock(JournalRecette.class), false);

@@ -3,6 +3,7 @@ package com.example.compteunique.gestion;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.Month;
+import java.time.MonthDay;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -33,7 +34,7 @@ import com.example.compteunique.recette.JournalRecette;
 public class FraisDuMandat {
 
 	private static final BigDecimal CENT = new BigDecimal("100");
-	private static final int DERNIER_JOUR = 31;
+	private static final MonthDay ECHEANCE = MonthDay.of(Month.DECEMBER, 31);
 
 	private final ContratGestionRepository contrats;
 	private final FraisMandatRepository frais;
@@ -68,7 +69,7 @@ public class FraisDuMandat {
 	@Transactional(readOnly = true)
 	public List<Echeance> echeancesACalculer() {
 		LocalDate jour = dateMetier.aujourdhui();
-		int derniere = jour.getMonth() == Month.DECEMBER && jour.getDayOfMonth() == DERNIER_JOUR ? jour.getYear()
+		int derniere = ECHEANCE.equals(MonthDay.from(jour)) ? jour.getYear()
 				: jour.getYear() - 1;
 		List<Echeance> echeances = new ArrayList<>();
 		for (String numero : changements.contratsPassesEn(ModeGestion.MANDAT)) {

@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Type } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { routes } from '../app.routes';
 import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
@@ -71,6 +71,29 @@ describe('Outils de recette', () => {
     expect(pages.length).toBeGreaterThan(18);
     expect(pages.every((r) => r.canActivate?.length === 1)).toBe(true);
   });
+
+  it.each(routes.filter((r) => r.path === 'test' || r.path?.startsWith('test/')).map((r) => ['/' + r.path, r] as const))(
+    '%s s’ouvre sans session : aucun appel de session, aucun cookie envoyé',
+    async (_, route) => {
+      const composant = (route.component ?? (await route.loadComponent!())) as Type<unknown>;
+      const data = route.data ?? {};
+      TestBed.configureTestingModule({
+        imports: [composant],
+        providers: [
+          provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+          { provide: ActivatedRoute, useValue: { data: of(data), fragment: of(null), snapshot: { data, fragment: null } } },
+        ],
+      });
+      const fixture = TestBed.createComponent(composant);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      expect((fixture.nativeElement as HTMLElement).querySelector('h1')).not.toBeNull();
+      for (const r of TestBed.inject(HttpTestingController).match(() => true)) {
+        expect(r.request.url).not.toContain('/connexion');
+        expect(r.request.withCredentials).toBe(false);
+      }
+    },
+  );
 
   it('CU-467 : grille et quota modifiés, saisie invalide refusée, retour aux valeurs par défaut', async () => {
     const donnees = {
