@@ -6,8 +6,9 @@ import { EtatEvenements } from './evenements';
 import { EvenementsTest } from './evenements-test';
 
 const URL = '/api/backend/test/evenements';
-const VIDE: EtatEvenements = { aDistribuer: [], recus: [], enErreur: [] };
+const VIDE: EtatEvenements = { aDistribuer: [], recus: [], enErreur: [], types: ['ExecutionDuJourTerminee', 'OrdreExecute'] };
 const REMPLI: EtatEvenements = {
+  types: ['CatalogueMisAJour', 'StatutProfilModifie'],
   aDistribuer: [
     {
       id: 'e1',
@@ -99,6 +100,28 @@ describe('EvenementsTest (CU-382)', () => {
     http.expectOne(URL).flush(REMPLI);
     await fixture.whenStable();
     expect(page.textContent).toContain('cliente-1');
+  });
+
+  it('filtre par type et par date métier', async () => {
+    const fixture = creer();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne(URL).flush(VIDE);
+    await fixture.whenStable();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('[data-test="portee"]')!.textContent).toContain('50 derniers');
+    const type = page.querySelector<HTMLSelectElement>('[data-test="type"]')!;
+    expect([...type.options].map((o) => o.value)).toEqual(['', 'ExecutionDuJourTerminee', 'OrdreExecute']);
+    type.value = 'ExecutionDuJourTerminee';
+    type.dispatchEvent(new Event('change'));
+    http.expectOne(`${URL}?type=ExecutionDuJourTerminee`).flush(VIDE);
+    await fixture.whenStable();
+    const date = page.querySelector<HTMLInputElement>('[data-test="date"]')!;
+    date.value = '2026-11-30';
+    date.dispatchEvent(new Event('change'));
+    http.expectOne(`${URL}?type=ExecutionDuJourTerminee&date=2026-11-30`).flush(REMPLI);
+    await fixture.whenStable();
+    expect(page.querySelector('[data-test="portee"]')!.textContent).toContain('200 événements au plus');
+    expect(page.querySelector('[data-test="a-distribuer"]')!.textContent).toContain('CatalogueMisAJour');
   });
 
   it('envoie un message invalide et explique la suite', async () => {

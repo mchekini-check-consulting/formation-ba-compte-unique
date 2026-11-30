@@ -76,6 +76,17 @@ public class Evenements {
 		return aDistribuer.findTop50ByOrderByIdDesc();
 	}
 
+	/** Page de test : les 50 derniers sans filtre, sinon 200 au plus pour ce type et cette date métier. */
+	@Transactional(readOnly = true)
+	public List<EvenementADistribuer> chercher(RechercheEvenements r) {
+		return r.vide() ? derniersADistribuer() : aDistribuer.chercher(r.type(), r.du(), r.au(), r.limite());
+	}
+
+	@Transactional(readOnly = true)
+	public List<String> types() {
+		return aDistribuer.types();
+	}
+
 	/** Les 50 derniers messages en erreur (page de test, back-office). */
 	@Transactional(readOnly = true)
 	public List<MessageEnErreur> derniersEnErreur() {

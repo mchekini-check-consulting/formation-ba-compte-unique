@@ -25,9 +25,19 @@ type Etat = 'chargement' | 'affiche' | 'indisponible';
         }
         @case ('affiche') {
           <div class="actions">
+            <label>Type
+              <select data-test="type" [value]="type()" (change)="type.set(valeur($event)); charger()">
+                <option value="">Tous</option>
+                @for (t of donnees()!.types; track t) {
+                  <option [value]="t" [selected]="t === type()">{{ t }}</option>
+                }
+              </select>
+            </label>
+            <label>Date métier <input type="date" data-test="date" [value]="date()" (change)="date.set(valeur($event)); charger()" /></label>
             <button type="button" (click)="charger()">Actualiser</button>
             <button type="button" class="secondaire" (click)="envoyerMessageInvalide()">Envoyer un message invalide</button>
           </div>
+          <p class="vide" data-test="portee">{{ type() || date() ? '200 événements au plus pour ce filtre.' : 'Les 50 derniers événements. Filtrez pour en retrouver un plus ancien.' }}</p>
           @if (message()) {
             <p class="succes" role="status">{{ message() }}</p>
           }
@@ -143,7 +153,9 @@ type Etat = 'chargement' | 'affiche' | 'indisponible';
     a { color: #0b2545; font-weight: 700; }
     h1 { color: #0b2545; margin: 24px 0 12px; }
     h2 { color: #0b2545; margin: 32px 0 12px; font-size: 20px; }
-    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+    label { display: grid; gap: 4px; font-weight: 700; font-size: 14px; }
+    select, input { padding: 9px 10px; border: 1px solid #b7c3d9; border-radius: 8px; font: inherit; font-weight: 400; }
     button { padding: 10px 18px; border-radius: 10px; border: 1px solid #0b2545; background: #0b2545; color: #fff; font-weight: 700; cursor: pointer; }
     button.secondaire { background: #fff; color: #0b2545; }
     .vide { color: #5d6887; line-height: 1.6; }
@@ -163,13 +175,19 @@ export class EvenementsTest {
   protected readonly message = signal<string | null>(null);
   protected readonly erreur = signal<string | null>(null);
   protected readonly afficher = afficherDate;
+  protected readonly type = signal('');
+  protected readonly date = signal('');
 
   constructor() {
     this.charger();
   }
 
+  protected valeur(event: Event): string {
+    return (event.target as HTMLInputElement | HTMLSelectElement).value;
+  }
+
   protected charger(): void {
-    this.service.lire().subscribe({
+    this.service.lire(this.type(), this.date()).subscribe({
       next: (donnees) => {
         this.donnees.set(donnees);
         this.etat.set('affiche');

@@ -40,6 +40,8 @@ export interface EtatEvenements {
   aDistribuer: EvenementADistribuer[];
   recus: EvenementRecu[];
   enErreur: MessageEnErreur[];
+  /** Tous les types connus (filtre). */
+  types: string[];
 }
 
 // CU-382 (TECH-14) : routes /test/evenements du backend (absentes en preprod et prod : 404).
@@ -48,8 +50,10 @@ export class EvenementsTestService {
   private readonly http = inject(HttpClient);
   private readonly url = `${apiBase('backend')}/test/evenements`;
 
-  lire(): Observable<EtatEvenements> {
-    return this.http.get<EtatEvenements>(this.url);
+  /** Sans filtre : les 50 derniers ; sinon 200 au plus pour ce type et cette date métier. */
+  lire(type = '', date = ''): Observable<EtatEvenements> {
+    const params: Record<string, string> = { ...(type && { type }), ...(date && { date }) };
+    return this.http.get<EtatEvenements>(this.url, { params });
   }
 
   envoyerMessageInvalide(): Observable<void> {
