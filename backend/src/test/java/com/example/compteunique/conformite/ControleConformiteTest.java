@@ -177,6 +177,7 @@ class ControleConformiteTest {
 		service.nouvelleSaisie(7L);
 
 		assertThat(service.utiliser(7L)).isFalse();
+		assertThat(base.getFirst().getStatut()).isEqualTo(Statut.ACCORDE);
 		assertThat(souscrire().statut()).isEqualTo(Statut.ATTENTE_RESPONSABLE);
 		verify(sanctions, times(2)).interroger(any());
 	}
@@ -196,6 +197,29 @@ class ControleConformiteTest {
 		assertThat(service.utiliser(7L)).isFalse();
 		service.nouvelleSaisie(7L);
 		assertThat(service.etatSouscription(7L)).isEmpty();
+		// CU-10 : la décision reste enregistrée (accord ou refus, responsable, motif, date).
+		when(repository.findTop50ByDecideLeIsNotNullOrderByDecideLeDesc()).thenReturn(base);
+		assertThat(routes.etat().decisions()).singleElement().satisfies(d -> {
+			assertThat(d.statut()).isEqualTo(Statut.REFUSE);
+			assertThat(d.responsable()).isEqualTo("R");
+			assertThat(d.motif()).isEqualTo("Motif");
+		});
+		assertThat(souscrire().statut()).isEqualTo(Statut.ATTENTE_RESPONSABLE);
+		assertThat(base).hasSize(2);
+	}
+
+	@Test
+	@DisplayName("Nouvelle saisie après plusieurs contrôles favorables : aucun ancien contrôle ne redevient valable")
+	void ancienControleJamaisRepris() {
+		when(sanctions.interroger(any())).thenReturn(Resultat.AUCUNE_CORRESPONDANCE);
+		souscrire();
+		souscrire();
+
+		service.nouvelleSaisie(7L);
+
+		assertThat(service.etatSouscription(7L)).isEmpty();
+		assertThat(service.utiliser(7L)).isFalse();
+		assertThat(base).extracting(Controle::getStatut).containsExactly(Statut.VALIDE, Statut.VALIDE);
 	}
 
 	@Test
@@ -222,10 +246,11 @@ class ControleConformiteTest {
 		assertThat(verdict.message()).isEqualTo(ControleConformite.NE_PEUT_PAS_ABOUTIR).doesNotContain("gel")
 				.doesNotContain("avoirs");
 		assertThat(base.getFirst().getAlerteConformiteLe()).isEqualTo(LE.toOffsetDateTime());
-		when(repository.findTop100ByStatutInOrderByIdDesc(any())).thenReturn(base);
+		when(repository.findTop100ByStatutInAndClosLeIsNullOrderByIdDesc(any())).thenReturn(base);
 		assertThat(routes.etat().arretees()).singleElement()
 				.satisfies(d -> assertThat(d.alerteConformiteLe()).isNotNull());
-		assertThat(routes.clore(1L).statut()).isEqualTo(Statut.CLOS);
+		assertThat(routes.clore(1L).statut()).isEqualTo(Statut.BLOQUE);
+		assertThat(base.getFirst().estClos()).isTrue();
 		verify(journal).enregistrer(any(), any(), eq(Statut.BLOQUE), eq(Statut.CLOS));
 		assertThatThrownBy(() -> registre.cloreEnTest(1L)).hasMessage(RegistreControles.PAS_SUSPENDUE);
 	}

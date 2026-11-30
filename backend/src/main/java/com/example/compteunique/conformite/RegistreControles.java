@@ -72,13 +72,18 @@ public class RegistreControles {
 
 	@Transactional(readOnly = true)
 	public Optional<Statut> dernierDeSouscription(Long souscriptionId) {
-		return controles.findFirstBySouscriptionIdOrderByIdDesc(souscriptionId).map(Controle::getStatut);
+		return dernierOuvert(souscriptionId).map(Controle::getStatut);
 	}
 
 	@Transactional(readOnly = true)
 	public Optional<Statut> derniereProposition(UUID cliente, Produit produit) {
 		return controles.findFirstByCustomerIdAndOperationAndProduitOrderByIdDesc(cliente, Operation.PROPOSITION, produit)
-				.map(Controle::getStatut);
+				.filter(c -> !c.estClos()).map(Controle::getStatut);
+	}
+
+	/** Dernier contrôle de la souscription, s'il n'est pas clos : un contrôle plus ancien ne redevient jamais valable. */
+	private Optional<Controle> dernierOuvert(Long souscriptionId) {
+		return controles.findFirstBySouscriptionIdOrderByIdDesc(souscriptionId).filter(c -> !c.estClos());
 	}
 
 	/**
@@ -98,15 +103,15 @@ public class RegistreControles {
 		return statut;
 	}
 
-	/** Un contrôle ne sert qu'à une seule demande : l'ancien est clos. */
+	/** Un contrôle ne sert qu'à une seule demande : l'ancien est clos, son résultat et sa décision sont gardés. */
 	@Transactional
 	public void clore(Long souscriptionId) {
-		controles.findFirstBySouscriptionIdOrderByIdDesc(souscriptionId).ifPresent(Controle::clore);
+		dernierOuvert(souscriptionId).ifPresent(c -> c.clore(maintenant()));
 	}
 
 	@Transactional
 	public boolean utiliser(Long souscriptionId) {
-		Optional<Controle> valide = controles.findFirstBySouscriptionIdOrderByIdDesc(souscriptionId)
+		Optional<Controle> valide = dernierOuvert(souscriptionId)
 				.filter(c -> c.getUtiliseLe() == null)
 				.filter(c -> c.getStatut() == Statut.VALIDE || c.getStatut() == Statut.ACCORDE);
 		valide.ifPresent(c -> c.utiliser(maintenant()));
@@ -116,7 +121,7 @@ public class RegistreControles {
 	/** Demandes arrêtées : PPE en attente d'un responsable, gel des avoirs, service sans réponse. */
 	@Transactional(readOnly = true)
 	public List<Controle> arretes() {
-		return controles.findTop100ByStatutInOrderByIdDesc(ARRETS);
+		return controles.findTop100ByStatutInAndClosLeIsNullOrderByIdDesc(ARRETS);
 	}
 
 	/** Décisions des responsables, de la plus récente à la plus ancienne. */
@@ -139,7 +144,7 @@ public class RegistreControles {
 				texteEmail(controle, accord))) {
 			controle.informee(maintenant());
 		}
-		journaliser(controle, Statut.ATTENTE_RESPONSABLE);
+		journaliser(controle, Statut.ATTENTE_RESPONSABLE, controle.getStatut());
 		return controle;
 	}
 
@@ -148,11 +153,11 @@ public class RegistreControles {
 	public Controle cloreEnTest(Long id) {
 		Controle controle = verrouiller(id);
 		Statut avant = controle.getStatut();
-		if (avant != Statut.BLOQUE && avant != Statut.EN_ATTENTE) {
+		if (controle.estClos() || avant != Statut.BLOQUE && avant != Statut.EN_ATTENTE) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, PAS_SUSPENDUE);
 		}
-		controle.clore();
-		journaliser(controle, avant);
+		controle.clore(maintenant());
+		journaliser(controle, avant, Statut.CLOS);
 		return controle;
 	}
 
@@ -168,9 +173,9 @@ public class RegistreControles {
 				: "Votre demande de souscription (" + produit + ") n'est pas acceptée : aucun contrat n'est créé.";
 	}
 
-	private void journaliser(Controle controle, Statut avant) {
+	private void journaliser(Controle controle, Statut avant, Statut apres) {
 		journal.enregistrer(PAGE, controle.getOperation() + " " + controle.getProduit() + ", cliente "
-				+ comptes.identifiantMasque(controle.getCustomerId()), avant, controle.getStatut());
+				+ comptes.identifiantMasque(controle.getCustomerId()), avant, apres);
 	}
 
 	private Controle verrouiller(Long id) {
