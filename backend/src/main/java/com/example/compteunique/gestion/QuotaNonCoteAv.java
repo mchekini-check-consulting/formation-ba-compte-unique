@@ -23,6 +23,9 @@ public class QuotaNonCoteAv {
 	/** Part du fonds en euros (décision PO du 30/11/2026) ; 0 : il n'est pas dans la grille. */
 	private BigDecimal partFondsEurosPct = BigDecimal.ZERO;
 
+	/** CU-467 : valeur par défaut. */
+	private BigDecimal defautNonCotePct;
+
 	private OffsetDateTime modifieLe;
 
 	protected QuotaNonCoteAv() {
@@ -30,6 +33,7 @@ public class QuotaNonCoteAv {
 
 	QuotaNonCoteAv(ProfilGestion profil, BigDecimal partMinNonCotePct, OffsetDateTime le) {
 		this.profil = profil;
+		this.defautNonCotePct = partMinNonCotePct;
 		modifier(partMinNonCotePct, le);
 	}
 
@@ -44,6 +48,10 @@ public class QuotaNonCoteAv {
 
 	public BigDecimal getPartFondsEurosPct() {
 		return partFondsEurosPct;
+	}
+
+	public BigDecimal getDefautNonCotePct() {
+		return defautNonCotePct;
 	}
 
 	public ProfilGestion getProfil() {

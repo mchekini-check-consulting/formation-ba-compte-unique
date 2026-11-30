@@ -362,4 +362,16 @@ class ConnexionServiceTest {
 
 	}
 
+	@Test
+	void outilsDeRecetteIdentifiantSaisiPuisMasque() {
+		IdentifiantConnexion compte = compteActif();
+		ReflectionTestUtils.setField(compte, "id", 7L);
+		when(identifiants.findById(7L)).thenReturn(Optional.of(compte));
+
+		assertEquals(Optional.of(7L), service.idParIdentifiant(" ABC12345 "));
+		assertEquals(Optional.empty(), service.idParIdentifiant(null));
+		assertEquals("•••••345", service.identifiantMasque(7L));
+		assertEquals("•••••", service.identifiantMasque(8L));
+	}
+
 }

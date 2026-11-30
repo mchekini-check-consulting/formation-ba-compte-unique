@@ -40,6 +40,9 @@ export interface EtatSouscription {
   /** PER-02 / AV-02 : les deux documents du produit ont été ouverts et cochés. */
   documentsLus: boolean;
   /** Lot 5 : profil de gestion pilotée avec lequel le contrat démarrera (règle PER-07 / AV-07), null sans profil validé. */
+  /** CU-10 : contrôle gel des avoirs / PPE de cette souscription ; message vide quand elle peut continuer. */
+  statutControle?: string | null;
+  messageControle?: string | null;
   profilGestionParDefaut: 'PRUDENT' | 'EQUILIBRE' | 'DYNAMIQUE' | null;
 }
 

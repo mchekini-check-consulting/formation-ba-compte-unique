@@ -251,7 +251,7 @@ export class EtapeIdentiteLivretA implements OnInit {
     defer(() => {
       essais++;
       this.essai.set(essais);
-      return this.bouchons.controlerSanctions({ ...controle.aControler!, casDeTest: this.casSanctions() });
+      return this.bouchons.controlerSanctions({ ...controle.aControler!, casDeTest: controle.aControler!.casDeTest ?? this.casSanctions() });
     })
       .pipe(retry({ count: RELANCES }))
       .subscribe({

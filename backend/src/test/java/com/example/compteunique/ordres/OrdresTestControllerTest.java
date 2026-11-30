@@ -31,6 +31,7 @@ import com.example.compteunique.ordres.OrdresService.Enregistrement;
 import com.example.compteunique.ordres.OrdresService.MontantInsuffisant;
 import com.example.compteunique.ordres.OrdresService.OrdreIntrouvable;
 import com.example.compteunique.ordres.OrdresTestController.PositionDemandee;
+import com.example.compteunique.recette.JournalRecette;
 
 // CU-376 : page de test /test/ordres (routes du backend).
 class OrdresTestControllerTest {
@@ -41,7 +42,9 @@ class OrdresTestControllerTest {
 	private final PositionsContrat positions = mock(PositionsContrat.class);
 	private final Evenements evenements = mock(Evenements.class);
 	private final RetraitNonDebites retrait = mock(RetraitNonDebites.class);
-	private final OrdresTestController routes = new OrdresTestController(service, positions, evenements, retrait);
+	private final JournalRecette journal = mock(JournalRecette.class);
+	private final OrdresTestController routes = new OrdresTestController(service, positions, evenements, retrait,
+			journal);
 
 	private static Ordre ordre(UUID evenementId) {
 		Ordre ordre = new Ordre(new DemandeOrdre(UUID.randomUUID(), "AV-TEST-0001", TypeOrdre.RACHAT, "QZ0000000017",
@@ -70,6 +73,8 @@ class OrdresTestControllerTest {
 
 		assertThat(cree.getStatusCode()).isEqualTo(HttpStatus.CREATED);
 		assertThat(doublon.getStatusCode()).isEqualTo(HttpStatus.OK);
+		// Un doublon n'est pas une modification : une seule ligne au journal.
+		verify(journal).enregistrer("/test/ordres", "Ordre RACHAT, AV-TEST-0001, " + ordre.getId(), null, "DEMANDE");
 		assertThat(cree.getBody()).satisfies(vue -> {
 			assertThat(vue.statut()).isEqualTo("DEMANDE");
 			assertThat(vue.demandeLe()).isEqualTo("2026-12-01T10:00:00+01:00");
@@ -152,6 +157,8 @@ class OrdresTestControllerTest {
 		when(service.montantDisponible(any(), any())).thenReturn(new BigDecimal("3000"));
 
 		var vue = routes.annuler(ordre.getId());
+		verify(journal).enregistrer("/test/ordres", "Ordre RACHAT, AV-TEST-0001, " + ordre.getId(), "DEMANDE",
+				"ANNULE");
 
 		assertThat(vue.statut()).isEqualTo("ANNULE");
 		assertThat(vue.annuleLe()).isEqualTo("2026-12-01T11:00:00+01:00");

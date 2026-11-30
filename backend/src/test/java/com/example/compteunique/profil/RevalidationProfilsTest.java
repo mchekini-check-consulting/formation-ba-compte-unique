@@ -28,6 +28,7 @@ import com.example.compteunique.dossier.DossierRepository;
 import com.example.compteunique.evenements.ConfigurationKafka.Topic;
 import com.example.compteunique.evenements.Evenements;
 import com.example.compteunique.profil.ProfilClientService.Statut;
+import com.example.compteunique.recette.JournalRecette;
 
 // CU-415 : le passage de « validé » à « à revalider » est enregistré (statut et événement, même transaction) par la
 // tâche quotidienne, ou à la lecture du profil si la tâche n'est pas encore passée, une seule fois.
@@ -168,10 +169,13 @@ class RevalidationProfilsTest {
 	@Test
 	@DisplayName("En test, le bouton lance la tâche à la main et renvoie le nombre de profils passés « à revalider »")
 	void boutonDeTest() {
-		ProfilTestController routes = new ProfilTestController(publication);
+		JournalRecette recette = mock(JournalRecette.class);
+		ProfilTestController routes = new ProfilTestController(publication, recette);
 
 		assertThat(routes.lancerRevalidation().profilsARevalider()).isEqualTo(1);
 		assertThat(routes.lancerRevalidation().profilsARevalider()).isZero();
+		verify(recette).enregistrer("/test/date-metier", "Revalidation des profils échus", null,
+				"1 profil(s) « à revalider »");
 		verifierUnSeulEvenement();
 	}
 

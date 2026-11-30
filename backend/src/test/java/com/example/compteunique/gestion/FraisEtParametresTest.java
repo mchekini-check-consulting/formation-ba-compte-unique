@@ -28,6 +28,7 @@ import com.example.compteunique.gestion.ModeDeGestion.ContratIntrouvable;
 import com.example.compteunique.gestion.ModeDeGestion.DemandeInvalide;
 import com.example.compteunique.gestion.ModeDeGestion.Mandat;
 import com.example.compteunique.ordres.PositionsContrat;
+import com.example.compteunique.recette.JournalRecette;
 
 // CU-314 / CU-338 : frais de la gestion sous mandat plafonnés au taux tout compris, et paramètres modifiables.
 class FraisEtParametresTest {
@@ -43,15 +44,19 @@ class FraisEtParametresTest {
 	private final GrilleHorizonPerRepository grille = mock(GrilleHorizonPerRepository.class);
 	private final QuotaNonCoteAvRepository quotas = mock(QuotaNonCoteAvRepository.class);
 	private final ParametreMandatRepository mandats = mock(ParametreMandatRepository.class);
+	private final ChangementGestionRepository changements = mock(ChangementGestionRepository.class);
+	private final JournalRecette journal = mock(JournalRecette.class);
 	private final FraisDuMandat frais = new FraisDuMandat(contrats, fraisRepo, gestion, positions, catalogue,
-			dateMetier);
-	private final ParametresGestion parametres = new ParametresGestion(grille, quotas, mandats, contrats, dateMetier);
+			dateMetier, changements, journal);
+	private final ParametresGestion parametres = new ParametresGestion(grille, quotas, mandats, contrats, dateMetier,
+			journal);
 
 	private ContratGestion contrat;
 
 	@BeforeEach
 	void preparer() {
 		when(dateMetier.maintenant()).thenReturn(LE);
+		when(dateMetier.aujourdhui()).thenReturn(LE.toLocalDate());
 		contrat = new ContratGestion("AV-TEST-0001", UUID.randomUUID(), Produit.AV, null, ProfilGestion.EQUILIBRE,
 				LE.toOffsetDateTime());
 		when(contrats.findByNumeroContrat("AV-TEST-0001")).thenReturn(Optional.of(contrat));

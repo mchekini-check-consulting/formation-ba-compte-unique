@@ -91,11 +91,7 @@ export class GestionService {
     return this.http.get<LigneContrat[]>(`${this.url}/contrats`, { withCredentials: true });
   }
 
-  creerContratDeTest(produit: Produit): Observable<EtatGestion> {
-    return this.http.post<EtatGestion>(`${this.url}/contrats`, { produit }, { withCredentials: true });
-  }
-
-  choisir(produit: Produit, mode: ModeGestion, profil: ProfilGestion): Observable<EtatGestion> {
+  choisir(produit: Produit, mode: ModeGestion, profil: ProfilGestion | null): Observable<EtatGestion> {
     return this.http.post<EtatGestion>(`${this.url}/choix`, { produit, mode, profil }, { withCredentials: true });
   }
 }

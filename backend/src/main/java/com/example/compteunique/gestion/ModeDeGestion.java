@@ -190,10 +190,15 @@ public class ModeDeGestion {
 	 */
 	@Transactional
 	public Etat creerContratDeTest(String jetonSession, Produit produit) {
+		return creerContratDeTest(customerId(jetonSession), produit);
+	}
+
+	/** Même contrat de test, pour une cliente désignée par son identifiant (page de test, sans session). */
+	@Transactional
+	public Etat creerContratDeTest(UUID cliente, Produit produit) {
 		if (!contratsDeTest) {
 			throw new ContratsDeTestIndisponibles();
 		}
-		UUID cliente = customerId(jetonSession);
 		ProfilKyc profil = profils.profilValide(cliente).orElseThrow(ProfilRequis::new);
 		Optional<ContratGestion> existant = contrats.findByCustomerIdAndProduit(cliente, produit);
 		if (existant.isEmpty()) {
@@ -261,9 +266,10 @@ public class ModeDeGestion {
 		changements.save(new ChangementGestion(contrat.getNumeroContrat(), mode, profil, horizon(contrat), maintenant));
 		if (allocation != null && avant != ModeGestion.PILOTEE) {
 			reequilibrer(contrat, maintenant);
-			if (produit == Produit.AV) {
-				signalerNonCotesHorsProfil(contrat, maintenant);
-			}
+		}
+		// Décision PO du 30/11/2026 : au passage en gestion pilotée et au changement de profil en gestion pilotée.
+		if (allocation != null && produit == Produit.AV) {
+			signalerNonCotesHorsProfil(contrat, maintenant);
 		}
 		return etat(cliente, produit, Optional.of(contrat));
 	}
@@ -271,11 +277,27 @@ public class ModeDeGestion {
 	/** Gestion pilotée : un versement réparti selon l'allocation, un ordre de versement par support (doublon ignoré). */
 	@Transactional
 	public Versement verser(String jetonSession, Produit produit, UUID id, BigDecimal montant) {
+		return verser(contrats.findByCustomerIdAndProduit(customerId(jetonSession), produit)
+				.orElseThrow(ContratIntrouvable::new), id, montant);
+	}
+
+	/**
+	 * Page /test/ordres (décision PO du 30/11/2026, « Verser » étant « Bientôt ») : versement réparti sur un contrat de test
+	 * en gestion pilotée, avec la même répartition et les mêmes contrôles.
+	 */
+	@Transactional
+	public Versement verserEnTest(String numeroContrat, UUID id, BigDecimal montant) {
+		String numero = numeroContrat == null ? "" : numeroContrat.strip();
+		if (!contratsDeTest || !positions.contratsDeTest(List.of(numero)).contains(numero)) {
+			throw new DemandeInvalide("Le versement réparti est réservé aux contrats de test.");
+		}
+		return verser(contrats.findByNumeroContrat(numero).orElseThrow(ContratIntrouvable::new), id, montant);
+	}
+
+	private Versement verser(ContratGestion contrat, UUID id, BigDecimal montant) {
 		if (id == null || montant == null || montant.signum() <= 0 || montant.scale() > MONTANT_ECHELLE_MAX) {
 			throw new DemandeInvalide("Indiquez un montant positif, en euros et centimes.");
 		}
-		ContratGestion contrat = contrats.findByCustomerIdAndProduit(customerId(jetonSession), produit)
-				.orElseThrow(ContratIntrouvable::new);
 		if (contrat.getMode() != ModeGestion.PILOTEE) {
 			throw new VersementImpossible();
 		}
@@ -438,7 +460,8 @@ public class ModeDeGestion {
 	}
 
 	/**
-	 * AV-07 (décision PO du 26/11/2026) : après le passage en pilotée, chaque support non coté conservé dont le niveau
+	 * AV-07 (décisions PO des 26 et 30/11/2026) : quand un profil de gestion pilotée devient applicable (passage en pilotée
+	 * ou changement de profil), chaque support non coté conservé dont le niveau
 	 * de risque dépasse le maximum du profil de gestion choisi est signalé au back-office, « à traiter ». Les autres ne
 	 * le sont pas.
 	 */

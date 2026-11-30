@@ -1,0 +1,144 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { Observable } from 'rxjs';
+import { LigneGrille, PROFILS_TEST, ParametresTest, QuotaTest, RecetteService, STYLE_TEST, enPourcent, messageRefus, nombreSaisi } from './recette';
+
+const INVALIDE = 'Saisissez un pourcentage entre 0 et 100, par exemple 25 ou 12,5.';
+
+// CU-467 : page /test/parametres (local, dev et qualif). Grille PER par horizon et quotas de non coté de l'assurance vie :
+// les mêmes paramètres que l'application, appliqués aux allocations suivantes sans redéploiement.
+@Component({
+  selector: 'app-parametres-test',
+  imports: [RouterLink],
+  template: `
+    <main>
+      <a routerLink="/test">← Outils de recette</a>
+      <h1>Paramètres de la gestion pilotée</h1>
+      <p class="aide">
+        Une modification s’applique tout de suite à toutes les allocations suivantes de cet environnement, et elle est
+        enregistrée dans le <a routerLink="/test/journal">journal</a>.
+      </p>
+      @if (message()) {
+        <p class="succes" role="status">{{ message() }}</p>
+      }
+      @if (erreur()) {
+        <p class="erreur" role="alert">{{ erreur() }}</p>
+      }
+      @if (donnees(); as d) {
+        <h2>PER : grille par horizon</h2>
+        <div class="tableau">
+          <table data-test="grille">
+            <thead>
+              <tr>
+                <th scope="col">Profil</th><th scope="col">Années avant la retraite</th>
+                <th scope="col">Part minimale à faible risque (%)</th><th scope="col">Part minimale de non coté (%)</th>
+                <th scope="col">Valeurs par défaut</th><th scope="col"><span class="masque">Action</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (l of d.grille; track l.id) {
+                <tr>
+                  <td>{{ profils[l.profil] }}</td>
+                  <td>{{ l.anneesMin }} ans et plus</td>
+                  <td><input #faible class="court" inputmode="decimal" [value]="l.partMinFaibleRisquePct" [attr.aria-label]="'Faible risque, ' + profils[l.profil] + ', ' + l.anneesMin + ' ans'" /></td>
+                  <td><input #nonCote class="court" inputmode="decimal" [value]="l.partMinNonCotePct" [attr.aria-label]="'Non coté, ' + profils[l.profil] + ', ' + l.anneesMin + ' ans'" /></td>
+                  <td>{{ defautGrille(l) }}</td>
+                  <td><button type="button" class="secondaire" [disabled]="envoi()" (click)="grille(l, faible.value, nonCote.value)">Enregistrer</button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <h2>Assurance vie : quota minimal de non coté</h2>
+        <div class="tableau">
+          <table data-test="quotas">
+            <thead><tr><th scope="col">Profil</th><th scope="col">Quota (%)</th><th scope="col">Valeur par défaut</th><th scope="col"><span class="masque">Action</span></th></tr></thead>
+            <tbody>
+              @for (q of d.quotas; track q.profil) {
+                <tr>
+                  <td>{{ profils[q.profil] }}</td>
+                  <td><input #quota class="court" inputmode="decimal" [value]="q.partMinNonCotePct" [attr.aria-label]="'Quota, ' + profils[q.profil]" /></td>
+                  <td>{{ q.defautNonCotePct === null ? '—' : pourcent(q.defautNonCotePct) }}</td>
+                  <td><button type="button" class="secondaire" [disabled]="envoi()" (click)="modifierQuota(q, quota.value)">Enregistrer</button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="ligne"><button type="button" data-test="defaut" [disabled]="envoi()" (click)="parDefaut()">Revenir aux valeurs par défaut</button></p>
+      }
+    </main>
+  `,
+  styles: STYLE_TEST,
+})
+export class ParametresTestPage {
+  private readonly service = inject(RecetteService);
+  protected readonly profils = PROFILS_TEST;
+  protected readonly pourcent = enPourcent;
+  protected readonly donnees = signal<ParametresTest | null>(null);
+  protected readonly message = signal('');
+  protected readonly erreur = signal('');
+  protected readonly envoi = signal(false);
+
+  constructor() {
+    this.charger();
+  }
+
+  protected defautGrille(l: LigneGrille): string {
+    return l.defautFaibleRisquePct === null || l.defautNonCotePct === null
+      ? '—'
+      : `${enPourcent(l.defautFaibleRisquePct)} et ${enPourcent(l.defautNonCotePct)}`;
+  }
+
+  protected grille(l: LigneGrille, faible: string, nonCote: string): void {
+    const a = nombreSaisi(faible);
+    const b = nombreSaisi(nonCote);
+    if (a === null || b === null) {
+      this.refuser(INVALIDE);
+      return;
+    }
+    this.appeler(this.service.modifierGrille(l.id, a, b), 'Grille modifiée : les allocations suivantes l’appliquent.');
+  }
+
+  protected modifierQuota(q: QuotaTest, saisie: string): void {
+    const part = nombreSaisi(saisie);
+    if (part === null) {
+      this.refuser(INVALIDE);
+      return;
+    }
+    this.appeler(this.service.modifierQuota(q.profil, part), 'Quota modifié : les versements suivants l’appliquent.');
+  }
+
+  protected parDefaut(): void {
+    this.appeler(this.service.valeursParDefaut(), 'Grille et quotas remis à leurs valeurs par défaut.');
+  }
+
+  private refuser(texte: string): void {
+    this.message.set('');
+    this.erreur.set(texte);
+  }
+
+  private appeler(appel: Observable<unknown>, texte: string): void {
+    this.envoi.set(true);
+    this.refuser('');
+    appel.subscribe({
+      next: () => {
+        this.envoi.set(false);
+        this.message.set(texte);
+        this.charger();
+      },
+      error: (refus: HttpErrorResponse) => {
+        this.envoi.set(false);
+        this.refuser(messageRefus(refus));
+      },
+    });
+  }
+
+  private charger(): void {
+    this.service.parametres().subscribe({
+      next: (d) => this.donnees.set(d),
+      error: (refus: HttpErrorResponse) => this.refuser(messageRefus(refus)),
+    });
+  }
+}

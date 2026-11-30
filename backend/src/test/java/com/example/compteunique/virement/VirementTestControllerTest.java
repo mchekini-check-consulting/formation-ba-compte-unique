@@ -15,6 +15,8 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
+import com.example.compteunique.compte.CompteService;
+import com.example.compteunique.recette.JournalRecette;
 import com.example.compteunique.virement.ReceptionVirement.Resultat;
 import com.example.compteunique.virement.VirementTestController.Demande;
 import com.example.compteunique.virement.VirementTestController.Refus;
@@ -23,7 +25,9 @@ import com.example.compteunique.virement.VirementTestController.Reponse;
 class VirementTestControllerTest {
 
 	private final ReceptionVirement reception = mock(ReceptionVirement.class);
-	private final VirementTestController controller = new VirementTestController(reception);
+	private final CompteService comptes = mock(CompteService.class);
+	private final VirementTestController controller = new VirementTestController(reception, comptes,
+			mock(JournalRecette.class));
 
 	private VirementEntrant virementTransmis() {
 		ArgumentCaptor<VirementEntrant> virement = ArgumentCaptor.forClass(VirementEntrant.class);
@@ -41,7 +45,7 @@ class VirementTestControllerTest {
 		when(reception.recevoir(any())).thenReturn(Resultat.CREDITE);
 
 		ResponseEntity<Reponse> reponse = controller
-				.simuler(new Demande("FR7699999000019900000000105", new BigDecimal("1250"), "Emetteur", "Libellé"));
+				.simuler(new Demande(null, "FR7699999000019900000000105", new BigDecimal("1250"), "Emetteur", "Libellé"));
 
 		assertEquals(HttpStatus.CREATED, reponse.getStatusCode());
 		assertEquals(new Reponse(Resultat.CREDITE, "Virement reçu : le solde du compte a augmenté"), reponse.getBody());
@@ -56,7 +60,7 @@ class VirementTestControllerTest {
 		when(reception.recevoir(any())).thenReturn(Resultat.RENVOYE);
 
 		ResponseEntity<Reponse> reponse = controller
-				.simuler(new Demande("FR7699999000019900000000396", new BigDecimal("100"), "Emetteur", "Libellé"));
+				.simuler(new Demande(null, "FR7699999000019900000000396", new BigDecimal("100"), "Emetteur", "Libellé"));
 
 		assertEquals(HttpStatus.OK, reponse.getStatusCode());
 		assertThat(reponse.getBody().message()).contains("compte clôturé (AC04)");
@@ -64,10 +68,10 @@ class VirementTestControllerTest {
 
 	@Test
 	void unMontantAbsentNonEntierOuTropGrandEstTransmisCommeZero() {
-		assertEquals(0L, new Demande(null, null, null, null).enCentimes());
-		assertEquals(0L, new Demande(null, new BigDecimal("12.5"), null, null).enCentimes());
-		assertEquals(0L, new Demande(null, new BigDecimal("1e30"), null, null).enCentimes());
-		assertEquals(1250L, new Demande(null, new BigDecimal("1250.00"), null, null).enCentimes());
+		assertEquals(0L, new Demande(null, null, null, null, null).enCentimes());
+		assertEquals(0L, new Demande(null, null, new BigDecimal("12.5"), null, null).enCentimes());
+		assertEquals(0L, new Demande(null, null, new BigDecimal("1e30"), null, null).enCentimes());
+		assertEquals(1250L, new Demande(null, null, new BigDecimal("1250.00"), null, null).enCentimes());
 	}
 
 	@Test
@@ -97,7 +101,8 @@ class VirementTestControllerTest {
 	@Test
 	void horsEnvironnementDeTestLeBouchonNExistePas() {
 		ApplicationContextRunner contexte = new ApplicationContextRunner()
-				.withBean(ReceptionVirement.class, () -> reception)
+				.withBean(ReceptionVirement.class, () -> reception).withBean(CompteService.class, () -> comptes)
+				.withBean(JournalRecette.class, () -> mock(JournalRecette.class))
 				.withUserConfiguration(VirementTestController.class);
 
 		contexte.withPropertyValues("app.test.virements-simules=false")

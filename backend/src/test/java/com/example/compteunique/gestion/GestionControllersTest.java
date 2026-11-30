@@ -17,6 +17,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 
 import com.example.compteunique.catalogue.CatalogueService.Produit;
+import com.example.compteunique.catalogue.CatalogueService;
+import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.gestion.Allocation.AllocationImpossible;
 import com.example.compteunique.gestion.GestionController.Choix;
 import com.example.compteunique.gestion.GestionController.DemandeContrat;
@@ -32,6 +34,7 @@ import com.example.compteunique.gestion.ModeDeGestion.Etat;
 import com.example.compteunique.gestion.ModeDeGestion.Mandat;
 import com.example.compteunique.gestion.ModeDeGestion.ProfilRequis;
 import com.example.compteunique.gestion.ModeDeGestion.Versement;
+import com.example.compteunique.recette.JournalRecette;
 
 // CU-314 / CU-338 : routes /gestion (cliente connectée) et /test/gestion (page de test).
 class GestionControllersTest {
@@ -43,7 +46,11 @@ class GestionControllersTest {
 	private final GestionController routes = new GestionController(service, versements);
 	private final ParametresGestion parametres = mock(ParametresGestion.class);
 	private final FraisDuMandat frais = mock(FraisDuMandat.class);
-	private final GestionTestController routesTest = new GestionTestController(parametres, frais, service);
+	private final CompteService comptes = mock(CompteService.class);
+	private final CatalogueService catalogue = mock(CatalogueService.class);
+	private final JournalRecette journal = mock(JournalRecette.class);
+	private final GestionTestController routesTest = new GestionTestController(parametres, frais, service, comptes,
+			catalogue, journal);
 
 	private static final Etat ETAT = new Etat(Produit.AV, "EQUILIBRE", true,
 			new Mandat(new BigDecimal("1.50"), new BigDecimal("50000.00")), null);
@@ -94,7 +101,7 @@ class GestionControllersTest {
 		ParametreMandat mandat = new ParametreMandat(Produit.PER, new BigDecimal("1.5"), new BigDecimal("50000"), LE);
 		ContratGestion contrat = new ContratGestion("PER-TEST-1", UUID.randomUUID(), Produit.PER, 2041,
 				ProfilGestion.EQUILIBRE, LE);
-		FraisMandat calcule = new FraisMandat("PER-TEST-1", LE, BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ONE,
+		FraisMandat calcule = new FraisMandat("PER-TEST-1", 2026, FraisMandat.Nature.TEST, LE, BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ONE,
 				BigDecimal.ONE, BigDecimal.ZERO);
 		when(parametres.grille()).thenReturn(List.of(ligne));
 		when(parametres.quotas()).thenReturn(List.of(quota));
@@ -153,6 +160,49 @@ class GestionControllersTest {
 		when(service.contrats("jeton")).thenReturn(List.of(ligne));
 
 		assertThat(routes.contrats("jeton")).containsExactly(ligne);
+	}
+
+	@Test
+	@DisplayName("/test/gestion sans session : contrat de test par identifiant, versement réparti, frais du mandat, valeurs "
+			+ "par défaut, signalements avec le nom du support")
+	void routesDeRecette() {
+		UUID cliente = UUID.randomUUID();
+		com.example.compteunique.compte.Compte compte = mock(com.example.compteunique.compte.Compte.class);
+		when(compte.getCustomerId()).thenReturn(cliente);
+		when(comptes.compteParIdentifiant("29559120")).thenReturn(compte);
+		ModeDeGestion.ContratVue vue = new ModeDeGestion.ContratVue("AV-TEST-1", ModeGestion.PILOTEE, ProfilGestion.EQUILIBRE,
+				LE, BigDecimal.ZERO, BigDecimal.ZERO, null, List.of(), null, List.of(), List.of());
+		when(service.creerContratDeTest(cliente, Produit.AV))
+				.thenReturn(new Etat(Produit.AV, "EQUILIBRE", true, null, vue));
+		assertThat(routesTest.creerContrat(new GestionTestController.DemandeContrat("29559120", Produit.AV)).numeroContrat())
+				.isEqualTo("AV-TEST-1");
+		GestionTestController.DemandeContrat sansProduit = new GestionTestController.DemandeContrat("29559120", null);
+		org.assertj.core.api.Assertions.assertThatThrownBy(() -> routesTest.creerContrat(sansProduit))
+				.isInstanceOf(DemandeInvalide.class);
+
+		UUID id = UUID.randomUUID();
+		Versement versement = new Versement(id, BigDecimal.TEN, List.of());
+		when(service.verserEnTest("AV-TEST-1", id, BigDecimal.TEN)).thenReturn(versement);
+		assertThat(routesTest.verser(new GestionTestController.DemandeVersement("AV-TEST-1", id, BigDecimal.TEN)))
+				.isEqualTo(versement);
+
+		ContratGestion mandat = new ContratGestion("PER-TEST-1", cliente, Produit.PER, 2041, ProfilGestion.EQUILIBRE, LE);
+		when(frais.contratsSousMandat()).thenReturn(List.of(mandat));
+		when(frais.derniers()).thenReturn(List.of(new FraisMandat("PER-TEST-1", 2026, FraisMandat.Nature.ANNUEL, LE,
+				BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO)));
+		assertThat(routesTest.calculerAnnee().frais()).singleElement().satisfies(f -> {
+			assertThat(f.annee()).isEqualTo(2026);
+			assertThat(f.nature()).isEqualTo(FraisMandat.Nature.ANNUEL);
+		});
+		org.mockito.Mockito.verify(frais).calculerTest();
+		routesTest.valeursParDefaut();
+		org.mockito.Mockito.verify(parametres).revenirAuxValeursParDefaut();
+
+		when(service.signalements()).thenReturn(List.of(new SignalementNonCote("AV-TEST-1", "QZ0000000868",
+				new BigDecimal("1500"), 6, ProfilGestion.PRUDENT, LE)));
+		assertThat(routesTest.signalements()).singleElement().satisfies(s -> assertThat(s.support()).isNull());
+		assertThat(routesTest.inconnue().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+		assertThat(routesTest.impossible(new ProfilRequis()).getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
 	}
 
 }

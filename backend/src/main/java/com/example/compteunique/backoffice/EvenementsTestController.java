@@ -19,6 +19,7 @@ import com.example.compteunique.evenements.ConfigurationKafka.Topic;
 import com.example.compteunique.evenements.EvenementADistribuer;
 import com.example.compteunique.evenements.Evenements;
 import com.example.compteunique.evenements.MessageEnErreur;
+import com.example.compteunique.recette.JournalRecette;
 
 /**
  * CU-382 (TECH-14) : page de test /test/evenements (sans session, comme les autres pages /test/...).
@@ -41,13 +42,15 @@ public class EvenementsTestController {
 	private final JournalBackOffice journal;
 	private final KafkaOperations<String, String> kafka;
 	private final ConfigurationKafka configuration;
+	private final JournalRecette recette;
 
 	public EvenementsTestController(Evenements evenements, JournalBackOffice journal,
-			KafkaOperations<String, String> kafka, ConfigurationKafka configuration) {
+			KafkaOperations<String, String> kafka, ConfigurationKafka configuration, JournalRecette recette) {
 		this.evenements = evenements;
 		this.journal = journal;
 		this.kafka = kafka;
 		this.configuration = configuration;
+		this.recette = recette;
 	}
 
 	public record ADistribuerVue(UUID id, String type, String topic, String cle, LocalDate dateMetier,
@@ -93,6 +96,7 @@ public class EvenementsTestController {
 	@ResponseStatus(HttpStatus.ACCEPTED)
 	public void envoyerMessageInvalide() {
 		kafka.send(configuration.nom(Topic.PROFIL_CLIENT), "test-message-invalide", MESSAGE_INVALIDE);
+		recette.enregistrer("/test/evenements", "Message Kafka invalide", null, "envoyé");
 	}
 
 }

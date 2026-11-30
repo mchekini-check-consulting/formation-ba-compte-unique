@@ -32,6 +32,7 @@ import com.example.compteunique.ordres.OrdresService.Enregistrement;
 import com.example.compteunique.ordres.OrdresService.MontantInsuffisant;
 import com.example.compteunique.ordres.OrdresService.OrdreIntrouvable;
 import com.example.compteunique.ordres.OrdresService.Vidage;
+import com.example.compteunique.recette.JournalRecette;
 
 // CU-376 (TECH-08) : page de test /test/ordres (sans session, comme les autres /test/...). Aucun écran client ne
 // passe encore d'ordre et les positions ne viendront qu'avec TECH-10 : la testeuse passe des ordres sur des contrats
@@ -54,17 +55,21 @@ import com.example.compteunique.ordres.OrdresService.Vidage;
 @ConditionalOnProperty(name = "app.test.ordres-simules", havingValue = "true")
 public class OrdresTestController {
 
+	private static final String PAGE = "/test/ordres";
+
 	private final OrdresService service;
 	private final PositionsContrat positions;
 	private final Evenements evenements;
 	private final RetraitNonDebites retrait;
+	private final JournalRecette journal;
 
 	public OrdresTestController(OrdresService service, PositionsContrat positions, Evenements evenements,
-			RetraitNonDebites retrait) {
+			RetraitNonDebites retrait, JournalRecette journal) {
 		this.service = service;
 		this.positions = positions;
 		this.evenements = evenements;
 		this.retrait = retrait;
+		this.journal = journal;
 	}
 
 	/** Suivi de l'événement « ordre demandé » : EN_ATTENTE (pas encore dans Kafka) ou PUBLIE. */
@@ -100,8 +105,12 @@ public class OrdresTestController {
 	@PostMapping
 	public ResponseEntity<OrdreVue> passer(@RequestBody DemandeOrdre demande) {
 		Enregistrement resultat = service.passer(demande);
+		OrdreVue ordre = vue(resultat.ordre());
+		if (resultat.nouveau()) {
+			journal.enregistrer(PAGE, objet(ordre), null, ordre.statut());
+		}
 		return ResponseEntity.status(resultat.nouveau() ? HttpStatus.CREATED : HttpStatus.OK)
-				.body(vue(resultat.ordre()));
+				.body(ordre);
 	}
 
 	@GetMapping
@@ -111,7 +120,16 @@ public class OrdresTestController {
 
 	@PostMapping("/{id}/annulation")
 	public OrdreVue annuler(@PathVariable("id") UUID id) {
-		return vue(service.annuler(id).ordre());
+		OrdresService.Annulation annulation = service.annuler(id);
+		OrdreVue ordre = vue(annulation.ordre());
+		if (annulation.nouvelle()) {
+			journal.enregistrer(PAGE, objet(ordre), "DEMANDE", ordre.statut());
+		}
+		return ordre;
+	}
+
+	private static String objet(OrdreVue ordre) {
+		return "Ordre " + ordre.type() + ", " + ordre.numeroContrat() + ", " + ordre.id();
 	}
 
 	@PostMapping("/positions")
@@ -128,6 +146,8 @@ public class OrdresTestController {
 			throw new DemandeInvalide("Le fonds en euros n'a pas de parts : indiquez un montant en euros.");
 		}
 		positions.enregistrerPositionTest(contrat, isin, position.montant(), position.nombreParts());
+		journal.enregistrer(PAGE, "Position de test, " + contrat + ", " + isin, null,
+				"+ " + valeur.toPlainString() + (enEuros ? " €" : " parts"));
 		return disponible(contrat, isin);
 	}
 
@@ -176,6 +196,7 @@ public class OrdresTestController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void vider() {
 		service.viderOrdresEtPositionsDeTest();
+		journal.enregistrer(PAGE, "Ordres et positions de test", null, "vidés");
 	}
 
 	@ExceptionHandler(DemandeInvalide.class)

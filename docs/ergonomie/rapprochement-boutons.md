@@ -1,0 +1,53 @@
+# Rapprochement des boutons et des fonctionnalités
+
+Tableau produit à l'étape 0 du chantier « Amélioration de l'expérience client » (27/11/2026) et mis à jour à chaque lot.
+Dernière mise à jour : 30/11/2026 (bouton « Verser » de `/gestion`).
+
+Un bouton est « Bientôt » tant que son interrupteur est désactivé. Interrupteur : propriété `app.fonctionnalites.<nom>`,
+variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
+
+## Boutons « Bientôt »
+
+| Bouton ou emplacement | Écran | Interrupteur | Story |
+|---|---|---|---|
+| **Verser (mode de gestion)** | `/gestion` | `fonctionnalites.versement-libre.active` (`versement-libre`) | PER-05 (CU-350), AV-03 (CU-332) |
+| Verser (contrat, action rapide) | Espace | `versement-libre` | PER-05 (CU-350), AV-03 (CU-332) |
+| Panneau « Ma répartition » | Supports, étape « Mes supports » | `repartition-gestion-libre` | GL-01 (CU-525) |
+| Changer mon mot de passe | Espace, sécurité | `changer-mot-de-passe` | SEC-01 (CU-526) |
+| Arbitrer | Lignes de contrat | `arbitrage` | PER-12 (CU-319), AV-08 (CU-339) |
+| Mes opérations | Lignes de contrat | `operations-contrat` | PER-10 (CU-317) |
+| Suivre mon contrat | Lignes de contrat | `suivi-contrat` | PER-09 (CU-316), AV-09 (CU-334) |
+| Programmer des versements | Tunnel, « Mon versement » | `versements-programmes` | PER-13 (CU-320), AV-04 (CU-333) |
+| Document d'informations du support | Fiche d'un support | `document-support` | Sans story (D7) |
+| Contacter mon conseiller | Tunnel, chaque étape ; espace | `contact-conseiller` | Sans story (D3) |
+| Messages | En-tête | `messagerie` | Sans story (D3) |
+| Ajouter un compte | Menu, espace | `ajout-compte-externe` | Sans story (D3) |
+| Programmer un virement sur le compte courant | Espace | `virement-programme` | Sans story (D3) |
+| LDDS, CEL | Espace, produits | `ldds`, `cel` | Sans story (D3) |
+| Crédit immobilier, rachat de crédits, crédit à la consommation, simulateur de crédit | Espace, crédits | `demande-credit-immo`, `demande-rachat-credits`, `demande-credit-conso`, `simulateur-credit` | Autre projet (D3, CU-55) |
+| Simulateurs PER et assurance vie | Espace, simulateurs | `simulateur-per`, `simulateur-av` | Autre projet (D3, CU-55) |
+| Consulter : convention, relevés, attestation Livret A | Espace, documents | `document-convention`, `document-releve`, `document-attestation-livret-a` | Sans story (D3) |
+| Clôturer mon compte | Espace | `cloture-compte` | CU-21 (étape 0) |
+
+## Sans bouton aujourd'hui
+
+| Sujet | Story | État |
+|---|---|---|
+| Reprendre ma souscription plus tard | SOU-01 (CU-527) | Aucun bouton (D6) |
+| Choisir la gestion avant de signer | SOU-02 (CU-528) | Tunnel réordonnable, ordre actuel conservé |
+| Frais enregistrés avec le contrat | CTR-01 (CU-529) | Aucun écran |
+| Taux net du fonds en euros de l'assurance vie | AV-17 (CU-530) | Affiché seulement si le paramètre `fonds-euros-av.frais-gestion` est renseigné |
+
+## Fonctionnalités développées et leurs accès
+
+| Fonctionnalité | Page | Story | Accès |
+|---|---|---|---|
+| Mes comptes | `/comptes`, `/comptes/:id` | CU-19, CU-20 | Menu |
+| Virement | `/versement` | CU-11, CU-147, CU-250 | Menu, espace |
+| Mes bénéficiaires | `/beneficiaires` | CU-146 | Menu, « Virements et bénéficiaires » |
+| Supports disponibles | `/supports` | CU-412 | Menu, « Épargne et placements » ; tunnel |
+| Mode de gestion | `/gestion` | CU-314, CU-338 | Menu, lignes de contrat, fin de souscription |
+| Profil investisseur | `/profil` | CU-10 | Menu, « Mon profil et sécurité » ; tunnel |
+| Livret A | `/livret-a` | CU-27 à CU-33 | Menu, espace, page publique |
+| Découvrir, puis souscrire | `/decouvrir`, `/souscrire` | CU-311, CU-331, CU-312, CU-330 | Cartes PER et assurance vie |
+| Outils de recette | `/test` | outils | Page publique (lien en bas) et espace, si `outils-test` est activé (local, dev, qualif) |

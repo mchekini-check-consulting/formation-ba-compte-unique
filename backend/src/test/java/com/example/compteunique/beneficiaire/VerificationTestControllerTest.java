@@ -19,13 +19,14 @@ import com.example.compteunique.beneficiaire.VerificationTestController.Demande;
 import com.example.compteunique.beneficiaire.VerificationTestController.Etat;
 import com.example.compteunique.beneficiaire.VerificationTestController.Refus;
 import com.example.compteunique.beneficiaire.VerificationTestController.Selecteur;
+import com.example.compteunique.recette.JournalRecette;
 
 class VerificationTestControllerTest {
 
 	private static final String IBAN = "FR7699999000019900000000105";
 
 	private final VerificationBeneficiaire verification = mock(VerificationBeneficiaire.class);
-	private final VerificationTestController controller = new VerificationTestController(verification);
+	private final VerificationTestController controller = new VerificationTestController(verification, mock(JournalRecette.class));
 
 	@Test
 	void laVerificationEstFaiteSurLIbanNormalise() {

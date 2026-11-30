@@ -28,6 +28,7 @@ import com.example.compteunique.evenements.ConfigurationKafka;
 import com.example.compteunique.evenements.ConfigurationKafka.Topic;
 import com.example.compteunique.evenements.Evenements;
 import com.example.compteunique.evenements.MessageEvenement.MessageIllisible;
+import com.example.compteunique.recette.JournalRecette;
 
 // CU-382 (TECH-14) : journal back-office, premier module lecteur (critères 5 et 9) et page de test.
 class JournalBackOfficeTest {
@@ -107,9 +108,10 @@ class JournalBackOfficeTest {
 	void pageDeTest() {
 		@SuppressWarnings("unchecked")
 		KafkaOperations<String, String> kafka = mock(KafkaOperations.class);
+		JournalRecette recette = mock(JournalRecette.class);
 		when(evenements.derniersADistribuer()).thenReturn(List.of());
 		when(evenements.derniersEnErreur()).thenReturn(List.of());
-		EvenementsTestController routes = new EvenementsTestController(evenements, journal, kafka, configuration);
+		EvenementsTestController routes = new EvenementsTestController(evenements, journal, kafka, configuration, recette);
 		journal.recevoir(message(UUID.randomUUID(), "cliente-2"));
 
 		EvenementsTestController.Etat etat = routes.lire();
@@ -121,6 +123,7 @@ class JournalBackOfficeTest {
 		assertThat(etat.enErreur()).isEmpty();
 		verify(kafka).send("cu-epargne.profil_client", "test-message-invalide",
 				EvenementsTestController.MESSAGE_INVALIDE);
+		verify(recette).enregistrer("/test/evenements", "Message Kafka invalide", null, "envoyé");
 	}
 
 }

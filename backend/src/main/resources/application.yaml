@@ -129,6 +129,12 @@ app:
   alertes:
     # CU-382 : adresse de l'équipe pour les alertes (traitements en échec). Vide : alerte journalisée, pas d'e-mail.
     email: ${ALERTE_EQUIPE_EMAIL:alertes-equipe@hitechbank.test}
+  conformite:
+    # CU-10 : service de contrôle gel des avoirs / PPE, appelé par le serveur (bouchons-identite en local, dev et qualif).
+    # Vide ou sans réponse : aucune souscription n'est validée.
+    url-controle: ${CONTROLE_SANCTIONS_URL:http://localhost:8081}
+    # 5 secondes par essai (1 envoi et 3 relances).
+    delai: ${CONTROLE_SANCTIONS_DELAI:5s}
   profil:
     # CU-415 : heure de la tâche quotidienne qui passe les profils échus « à revalider », selon la date métier.
     heure-revalidation: ${PROFIL_HEURE_REVALIDATION:1}

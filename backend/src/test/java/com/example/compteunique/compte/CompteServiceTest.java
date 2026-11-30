@@ -142,4 +142,23 @@ class CompteServiceTest {
 		verify(journal, never()).save(any());
 	}
 
+	@Test
+	void outilsDeRecetteLaClienteEstDesigneeParSonIdentifiant() {
+		clienteAvecCompte();
+		when(connexion.idParIdentifiant("29559120")).thenReturn(Optional.of(CLIENTE));
+		when(connexion.identifiantMasque(CLIENTE)).thenReturn("•••••120");
+		when(comptes.findByCustomerId(TITULAIRE)).thenReturn(List.of(compte));
+
+		assertEquals(compte, service.compteParIdentifiant("29559120"));
+		assertEquals(compte, service.compteDe(TITULAIRE));
+		assertEquals("•••••120", service.identifiantMasque(TITULAIRE));
+		assertEquals("inconnue", service.identifiantMasque(UUID.randomUUID()));
+		when(connexion.idParIdentifiant("x")).thenReturn(Optional.empty());
+		org.junit.jupiter.api.Assertions.assertThrows(CompteInaccessibleException.class,
+				() -> service.compteParIdentifiant("x"));
+		UUID inconnue = UUID.randomUUID();
+		org.junit.jupiter.api.Assertions.assertThrows(CompteInaccessibleException.class,
+				() -> service.compteDe(inconnue));
+	}
+
 }

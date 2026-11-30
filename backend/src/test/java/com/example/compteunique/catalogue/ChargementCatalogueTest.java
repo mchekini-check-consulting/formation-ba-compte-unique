@@ -40,6 +40,7 @@ import com.example.compteunique.catalogue.JournalBatch.Statut;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.evenements.ConfigurationKafka.Topic;
 import com.example.compteunique.evenements.Evenements;
+import com.example.compteunique.recette.JournalRecette;
 
 // CU-381 (TECH-13) : critères d'acceptation du chargement nocturne du catalogue, base simulée en mémoire.
 // Critère 9 (TECH-09 utilise les VL chargées) : vérifié par CatalogueService.valeurLiquidative, que l'exécution des
@@ -451,7 +452,9 @@ class ChargementCatalogueTest {
 	@Test
 	@DisplayName("Page de test : dépôt, lancement, journal, et refus clairs (400 dépôt invalide, 409 week-end)")
 	void routesDeTest() {
-		CatalogueTestController routes = new CatalogueTestController(chargement, catalogue, new SimulationSupports());
+		JournalRecette recette = mock(JournalRecette.class);
+		CatalogueTestController routes = new CatalogueTestController(chargement, catalogue, new SimulationSupports(),
+				recette);
 
 		assertThat(routes.deposer(new Depot(" catalogue_uc_2026-11-23.csv ", FichiersCatalogue.avecAnomalies())))
 				.satisfies(f -> assertThat(f.dateFichier()).isEqualTo(LocalDate.of(2026, 11, 23)));
@@ -461,6 +464,10 @@ class ChargementCatalogueTest {
 		assertThat(vue.declenchement()).isEqualTo("MANUEL");
 		assertThat(vue.ajoutes()).isEqualTo(101);
 		assertThat(vue.lignesRejetees()).hasSize(7);
+		verify(recette).enregistrer("/test/catalogue", "Fichier du catalogue", null,
+				"déposé : catalogue_uc_2026-11-23.csv");
+		verify(recette).enregistrer("/test/catalogue", "Chargement du catalogue", null,
+				"TERMINE : 101 ajoutés, 0 modifiés, 0 retirés, 7 rejetés");
 		assertThat(routes.journal()).singleElement().extracting(JournalVue::rejetees).isEqualTo(7);
 		assertThat(routes.fichiers()).singleElement().extracting("nomFichier")
 				.isEqualTo("catalogue_uc_2026-11-23.csv");
@@ -475,7 +482,8 @@ class ChargementCatalogueTest {
 	@DisplayName("Page de test : historique des valeurs liquidatives (404 si le support est inconnu) et action "
 			+ "« Vider le catalogue »")
 	void routesHistoriqueEtVider() {
-		CatalogueTestController routes = new CatalogueTestController(chargement, catalogue, new SimulationSupports());
+		CatalogueTestController routes = new CatalogueTestController(chargement, catalogue, new SimulationSupports(),
+				mock(JournalRecette.class));
 		routes.deposer(new Depot("catalogue_uc_2026-11-23.csv", FichiersCatalogue.principal()));
 		routes.lancer();
 

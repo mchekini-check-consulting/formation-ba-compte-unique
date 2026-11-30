@@ -16,7 +16,7 @@ type Etat = 'chargement' | 'affiche' | 'indisponible';
   imports: [RouterLink, JournalAlertes],
   template: `
     <main class="catalogue-test">
-      <a routerLink="/">← Retour au site</a>
+      <a routerLink="/test">← Outils de recette</a>
       <h1>Catalogue des unités de compte (test)</h1>
       @switch (etat()) {
         @case ('chargement') {

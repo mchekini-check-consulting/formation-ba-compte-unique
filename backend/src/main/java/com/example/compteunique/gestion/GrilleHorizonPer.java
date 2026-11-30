@@ -35,6 +35,11 @@ public class GrilleHorizonPer {
 
 	private boolean aValider;
 
+	/** CU-467 : valeurs par défaut (celles de la mise en place de la grille). */
+	private BigDecimal defautFaibleRisquePct;
+
+	private BigDecimal defautNonCotePct;
+
 	private OffsetDateTime modifieLe;
 
 	protected GrilleHorizonPer() {
@@ -45,6 +50,8 @@ public class GrilleHorizonPer {
 		this.profil = profil;
 		this.anneesMin = anneesMin;
 		this.aValider = true;
+		this.defautFaibleRisquePct = faibleRisque;
+		this.defautNonCotePct = nonCote;
 		modifier(faibleRisque, nonCote, le);
 	}
 
@@ -60,6 +67,14 @@ public class GrilleHorizonPer {
 
 	public BigDecimal getPartFondsEurosPct() {
 		return partFondsEurosPct;
+	}
+
+	public BigDecimal getDefautFaibleRisquePct() {
+		return defautFaibleRisquePct;
+	}
+
+	public BigDecimal getDefautNonCotePct() {
+		return defautNonCotePct;
 	}
 
 	public Long getId() {

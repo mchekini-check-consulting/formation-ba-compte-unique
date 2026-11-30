@@ -3,6 +3,7 @@ package com.example.compteunique.gestion;
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.UUID;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
@@ -17,11 +18,23 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.compteunique.catalogue.Adequation.SupportInadapte;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
+import com.example.compteunique.catalogue.CatalogueService.SupportUc;
+import com.example.compteunique.catalogue.CatalogueService;
+import com.example.compteunique.compte.CompteInaccessibleException;
+import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.datemetier.DateMetier;
+import com.example.compteunique.gestion.Allocation.AllocationImpossible;
 import com.example.compteunique.gestion.FraisDuMandat.HorsMandat;
+import com.example.compteunique.gestion.FraisMandat.Nature;
 import com.example.compteunique.gestion.ModeDeGestion.ContratIntrouvable;
+import com.example.compteunique.gestion.ModeDeGestion.ContratVue;
 import com.example.compteunique.gestion.ModeDeGestion.DemandeInvalide;
+import com.example.compteunique.gestion.ModeDeGestion.ProfilRequis;
+import com.example.compteunique.gestion.ModeDeGestion.Versement;
+import com.example.compteunique.gestion.ModeDeGestion.VersementImpossible;
+import com.example.compteunique.recette.JournalRecette;
 
 // CU-314 / CU-338 : routes de test /test/gestion (sans session, comme les autres /test/...), sans écran (décision BA
 // du 26/11/2026) : à appeler depuis Swagger en dev et qualif.
@@ -40,19 +53,27 @@ public class GestionTestController {
 	private final ParametresGestion parametres;
 	private final FraisDuMandat frais;
 	private final ModeDeGestion gestion;
+	private final CompteService comptes;
+	private final CatalogueService catalogue;
+	private final JournalRecette journal;
 
-	public GestionTestController(ParametresGestion parametres, FraisDuMandat frais, ModeDeGestion gestion) {
+	public GestionTestController(ParametresGestion parametres, FraisDuMandat frais, ModeDeGestion gestion,
+			CompteService comptes, CatalogueService catalogue, JournalRecette journal) {
+		this.comptes = comptes;
+		this.catalogue = catalogue;
+		this.journal = journal;
 		this.parametres = parametres;
 		this.frais = frais;
 		this.gestion = gestion;
 	}
 
 	public record LigneGrille(Long id, ProfilGestion profil, int anneesMin, BigDecimal partMinFaibleRisquePct,
-			BigDecimal partMinNonCotePct, BigDecimal partFondsEurosPct, boolean aValider, OffsetDateTime modifieLe) {
+			BigDecimal partMinNonCotePct, BigDecimal partFondsEurosPct, boolean aValider, OffsetDateTime modifieLe,
+			BigDecimal defautFaibleRisquePct, BigDecimal defautNonCotePct) {
 	}
 
 	public record Quota(ProfilGestion profil, BigDecimal partMinNonCotePct, BigDecimal partFondsEurosPct,
-			OffsetDateTime modifieLe) {
+			OffsetDateTime modifieLe, BigDecimal defautNonCotePct) {
 	}
 
 	public record Mandat(Produit produit, BigDecimal tauxToutComprisPct, BigDecimal montantMinimum,
@@ -63,7 +84,7 @@ public class GestionTestController {
 			OffsetDateTime changeLe) {
 	}
 
-	public record Frais(String numeroContrat, OffsetDateTime calculeLe, BigDecimal encours,
+	public record Frais(String numeroContrat, int annee, Nature nature, OffsetDateTime calculeLe, BigDecimal encours,
 			BigDecimal tauxToutComprisPct, BigDecimal fraisCliente, BigDecimal coutReelSupports,
 			BigDecimal ecartEtablissement) {
 	}
@@ -83,11 +104,21 @@ public class GestionTestController {
 	public record ModificationMandat(BigDecimal tauxToutComprisPct, BigDecimal montantMinimum) {
 	}
 
-	public record Signalement(String numeroContrat, String codeIsin, BigDecimal montant, int niveauRisque,
+	public record Signalement(String numeroContrat, String codeIsin, String support, BigDecimal montant, int niveauRisque,
 			ProfilGestion profil, OffsetDateTime signaleLe, String statut) {
 	}
 
 	public record DemandeFrais(String numeroContrat) {
+	}
+
+	/** Contrat de test à créer pour la cliente dont l'identifiant est saisi. */
+	public record DemandeContrat(String identifiant, Produit produit) {
+	}
+
+	public record DemandeVersement(String numeroContrat, UUID id, BigDecimal montant) {
+	}
+
+	public record FraisDuMandatVue(List<Contrat> contratsSousMandat, List<Frais> frais) {
 	}
 
 	public record Refus(String message) {
@@ -96,13 +127,9 @@ public class GestionTestController {
 	@GetMapping
 	public Parametres parametres() {
 		return new Parametres(parametres.grille().stream().map(GestionTestController::ligne).toList(),
-				parametres.quotas().stream()
-						.map(q -> new Quota(q.getProfil(), q.getPartMinNonCotePct(), q.getPartFondsEurosPct(),
-								paris(q.getModifieLe())))
-						.toList(),
+				parametres.quotas().stream().map(GestionTestController::quota).toList(),
 				parametres.mandats().stream().map(GestionTestController::mandat).toList(),
-				parametres.contrats().stream().map(c -> new Contrat(c.getNumeroContrat(), c.getProduit(),
-						c.getMode(), c.getProfil(), paris(c.getChangeLe()))).toList(),
+				parametres.contrats().stream().map(GestionTestController::contrat).toList(),
 				frais.derniers().stream().map(GestionTestController::frais).toList());
 	}
 
@@ -115,9 +142,7 @@ public class GestionTestController {
 	@PutMapping("/quotas/{profil}")
 	public Quota modifierQuota(@PathVariable("profil") ProfilGestion profil,
 			@RequestBody ModificationQuota modification) {
-		QuotaNonCoteAv q = parametres.modifierQuota(profil, modification.partMinNonCotePct(),
-				modification.partFondsEurosPct());
-		return new Quota(q.getProfil(), q.getPartMinNonCotePct(), q.getPartFondsEurosPct(), paris(q.getModifieLe()));
+		return quota(parametres.modifierQuota(profil, modification.partMinNonCotePct(), modification.partFondsEurosPct()));
 	}
 
 	@PutMapping("/mandats/{produit}")
@@ -125,6 +150,51 @@ public class GestionTestController {
 			@RequestBody ModificationMandat modification) {
 		return mandat(parametres.modifierMandat(produit, modification.tauxToutComprisPct(),
 				modification.montantMinimum()));
+	}
+
+	/** CU-467 : « Revenir aux valeurs par défaut » (grille PER et quotas de non coté). */
+	@PostMapping("/valeurs-par-defaut")
+	public Parametres valeursParDefaut() {
+		parametres.revenirAuxValeursParDefaut();
+		return parametres();
+	}
+
+	/** Contrat de test, sans session (la cliente est désignée par son identifiant). */
+	@PostMapping("/contrats")
+	@ResponseStatus(HttpStatus.CREATED)
+	public Contrat creerContrat(@RequestBody DemandeContrat demande) {
+		if (demande.produit() == null) {
+			throw new DemandeInvalide("Choisissez un produit.");
+		}
+		ContratVue contrat = gestion.creerContratDeTest(
+				comptes.compteParIdentifiant(demande.identifiant()).getCustomerId(), demande.produit()).contrat();
+		journal.enregistrer("/test/contrats", "Contrat de test " + demande.produit(), null, contrat.numeroContrat());
+		return new Contrat(contrat.numeroContrat(), demande.produit(), contrat.mode(), contrat.profil(),
+				contrat.changeLe());
+	}
+
+	/** Versement réparti sur un contrat de test en gestion pilotée (CU-338 : 80 € et 98,77 €). */
+	@PostMapping("/versements")
+	@ResponseStatus(HttpStatus.CREATED)
+	public Versement verser(@RequestBody DemandeVersement demande) {
+		Versement versement = gestion.verserEnTest(demande.numeroContrat(), demande.id(), demande.montant());
+		journal.enregistrer("/test/ordres", "Versement réparti, " + demande.numeroContrat().strip(), null,
+				demande.montant() + " €");
+		return versement;
+	}
+
+	/** Frais du mandat : contrats sous mandat et 50 derniers calculs. */
+	@GetMapping("/frais")
+	public FraisDuMandatVue fraisDuMandat() {
+		return new FraisDuMandatVue(frais.contratsSousMandat().stream().map(GestionTestController::contrat).toList(),
+				frais.derniers().stream().map(GestionTestController::frais).toList());
+	}
+
+	/** « Calculer les frais de l'année » : calcul marqué « test », remplacé à chaque clic. */
+	@PostMapping("/frais/annee")
+	public FraisDuMandatVue calculerAnnee() {
+		frais.calculerTest();
+		return fraisDuMandat();
 	}
 
 	@PostMapping("/frais")
@@ -136,7 +206,7 @@ public class GestionTestController {
 	@GetMapping("/signalements")
 	public List<Signalement> signalements() {
 		return gestion.signalements().stream().map(s -> new Signalement(s.getNumeroContrat(), s.getCodeIsin(),
-				s.getMontant(), s.getNiveauRisque(), s.getProfil(), paris(s.getSignaleLe()), s.getStatut())).toList();
+				catalogue.support(s.getCodeIsin()).map(SupportUc::nom).orElse(null), s.getMontant(), s.getNiveauRisque(), s.getProfil(), paris(s.getSignaleLe()), s.getStatut())).toList();
 	}
 
 	@ExceptionHandler(DemandeInvalide.class)
@@ -156,7 +226,8 @@ public class GestionTestController {
 
 	private static LigneGrille ligne(GrilleHorizonPer l) {
 		return new LigneGrille(l.getId(), l.getProfil(), l.getAnneesMin(), l.getPartMinFaibleRisquePct(),
-				l.getPartMinNonCotePct(), l.getPartFondsEurosPct(), l.isAValider(), paris(l.getModifieLe()));
+				l.getPartMinNonCotePct(), l.getPartFondsEurosPct(), l.isAValider(), paris(l.getModifieLe()), l.getDefautFaibleRisquePct(),
+				l.getDefautNonCotePct());
 	}
 
 	private static Mandat mandat(ParametreMandat m) {
@@ -164,12 +235,31 @@ public class GestionTestController {
 	}
 
 	private static Frais frais(FraisMandat f) {
-		return new Frais(f.getNumeroContrat(), paris(f.getCalculeLe()), f.getEncours(), f.getTauxToutComprisPct(),
+		return new Frais(f.getNumeroContrat(), f.getAnnee(), f.getNature(), paris(f.getCalculeLe()), f.getEncours(), f.getTauxToutComprisPct(),
 				f.getFraisCliente(), f.getCoutReelSupports(), f.getEcartEtablissement());
 	}
 
 	private static OffsetDateTime paris(OffsetDateTime heure) {
 		return DateMetier.heureDeParis(heure);
+	}
+
+	private static Quota quota(QuotaNonCoteAv q) {
+		return new Quota(q.getProfil(), q.getPartMinNonCotePct(), q.getPartFondsEurosPct(), paris(q.getModifieLe()),
+				q.getDefautNonCotePct());
+	}
+
+	private static Contrat contrat(ContratGestion c) {
+		return new Contrat(c.getNumeroContrat(), c.getProduit(), c.getMode(), c.getProfil(), paris(c.getChangeLe()));
+	}
+
+	@ExceptionHandler(CompteInaccessibleException.class)
+	public ResponseEntity<Refus> inconnue() {
+		return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new Refus(CompteService.CLIENTE_INCONNUE));
+	}
+
+	@ExceptionHandler({ ProfilRequis.class, VersementImpossible.class, AllocationImpossible.class, SupportInadapte.class })
+	public ResponseEntity<Refus> impossible(RuntimeException refus) {
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(new Refus(refus.getMessage()));
 	}
 
 }

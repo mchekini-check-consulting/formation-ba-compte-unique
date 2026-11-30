@@ -2,6 +2,7 @@ package com.example.compteunique.catalogue;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -12,6 +13,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
@@ -19,10 +21,14 @@ import org.springframework.http.HttpStatus;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.catalogue.SupportsEligibles.SupportEligible;
 import com.example.compteunique.compte.ClienteNonConnecteeException;
+import com.example.compteunique.conformite.Controle;
+import com.example.compteunique.conformite.ControleConformite.Verdict;
+import com.example.compteunique.conformite.ControleConformite;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilClientService.Etat;
 import com.example.compteunique.profil.ProfilClientService.Statut;
 import com.example.compteunique.profil.ProfilKyc;
+import com.example.compteunique.recette.JournalRecette;
 
 // CU-412 (CAT-01B) : route GET /catalogue/supports de la cliente connectée (l'écran « Supports disponibles »).
 class SupportsControllerTest {
@@ -34,8 +40,14 @@ class SupportsControllerTest {
 	private final ProfilClientService profils = mock(ProfilClientService.class);
 	private final Adequation adequation = mock(Adequation.class);
 	private final CatalogueService catalogue = mock(CatalogueService.class);
+	private final ControleConformite conformite = mock(ControleConformite.class);
 	private final SupportsController routes = new SupportsController(eligibles, profils, new SimulationSupports(), adequation,
-			catalogue);
+			catalogue, conformite);
+
+	@BeforeEach
+	void sansCorrespondance() {
+		when(conformite.controlerProposition(any(), any())).thenReturn(new Verdict(Controle.Statut.VALIDE, null));
+	}
 
 	private void profil(Statut statut, String profilInvestisseur) {
 		ProfilKyc profil = mock(ProfilKyc.class);
@@ -85,7 +97,8 @@ class SupportsControllerTest {
 			+ "revenue disponible, elle répond normalement")
 	void serviceIndisponibleSimule() {
 		SimulationSupports simulation = new SimulationSupports();
-		SupportsController avecSimulation = new SupportsController(eligibles, profils, simulation, adequation, catalogue);
+		SupportsController avecSimulation = new SupportsController(eligibles, profils, simulation, adequation, catalogue,
+				conformite);
 		profil(Statut.VALIDE, "PRUDENT");
 		when(eligibles.lister(Produit.PER, "PRUDENT")).thenReturn(List.of(SCPI));
 
@@ -105,7 +118,7 @@ class SupportsControllerTest {
 	void interrupteurDeTest() {
 		SimulationSupports simulation = new SimulationSupports();
 		CatalogueTestController routes = new CatalogueTestController(mock(ChargementCatalogue.class),
-				mock(CatalogueService.class), simulation);
+				mock(CatalogueService.class), simulation, mock(JournalRecette.class));
 
 		assertThat(routes.simulationSupports().indisponible()).isFalse();
 		assertThat(routes.simulerSupports(new CatalogueTestController.Simulation(true)).indisponible()).isTrue();
@@ -143,6 +156,22 @@ class SupportsControllerTest {
 
 		assertThatThrownBy(() -> routes.historique(null, "QZ0000000751")).isInstanceOf(ClienteNonConnecteeException.class);
 		verify(catalogue, never()).historiqueVl("QZ0000000751");
+	}
+
+	@Test
+	@DisplayName("CU-494 : cliente PPE, aucune proposition ni rapport, message « en cours de validation »")
+	void ppeSansProposition() {
+		profil(Statut.VALIDE, "PRUDENT");
+		when(conformite.controlerProposition(any(), any())).thenReturn(
+				new Verdict(Controle.Statut.ATTENTE_RESPONSABLE, ControleConformite.EN_COURS_DE_VALIDATION));
+
+		var vue = routes.supports("jeton", "PER");
+
+		assertThat(vue.profilValide()).isTrue();
+		assertThat(vue.supports()).isEmpty();
+		assertThat(vue.message()).isEqualTo("Votre demande est en cours de validation. Vous serez informée de la décision.");
+		verify(adequation, never()).rapporter(any(), any(), any(), any());
+		verify(eligibles, never()).lister(any(), any());
 	}
 
 }

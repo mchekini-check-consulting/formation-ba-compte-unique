@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
@@ -15,6 +17,11 @@ import jakarta.persistence.Table;
 @Table(schema = "gestion", name = "frais_mandat")
 public class FraisMandat {
 
+	/** ANNUEL : calcul du 31/12, une seule fois par contrat et par année ; TEST : calcul de la page de test. */
+	public enum Nature {
+		ANNUEL, TEST
+	}
+
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
@@ -22,6 +29,11 @@ public class FraisMandat {
 	private String numeroContrat;
 
 	private OffsetDateTime calculeLe;
+
+	private short annee;
+
+	@Enumerated(EnumType.STRING)
+	private Nature nature;
 
 	private BigDecimal encours;
 
@@ -36,9 +48,12 @@ public class FraisMandat {
 	protected FraisMandat() {
 	}
 
-	FraisMandat(String numeroContrat, OffsetDateTime calculeLe, BigDecimal encours, BigDecimal tauxToutComprisPct,
+	@SuppressWarnings("java:S107") // une ligne de calcul
+	FraisMandat(String numeroContrat, int annee, Nature nature, OffsetDateTime calculeLe, BigDecimal encours, BigDecimal tauxToutComprisPct,
 			BigDecimal fraisCliente, BigDecimal coutReelSupports, BigDecimal ecartEtablissement) {
 		this.numeroContrat = numeroContrat;
+		this.annee = (short) annee;
+		this.nature = nature;
 		this.calculeLe = calculeLe;
 		this.encours = encours;
 		this.tauxToutComprisPct = tauxToutComprisPct;
@@ -49,6 +64,14 @@ public class FraisMandat {
 
 	public String getNumeroContrat() {
 		return numeroContrat;
+	}
+
+	public int getAnnee() {
+		return annee;
+	}
+
+	public Nature getNature() {
+		return nature;
 	}
 
 	public OffsetDateTime getCalculeLe() {

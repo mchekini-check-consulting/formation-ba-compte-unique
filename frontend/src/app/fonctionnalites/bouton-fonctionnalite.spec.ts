@@ -52,7 +52,7 @@ describe('BoutonFonctionnalite', () => {
     const page = await afficher({ 'simulateur-per': true, 'outils-test': true });
     const lien = page.querySelector<HTMLAnchorElement>('[data-fonctionnalite="outils-test"]')!;
     expect(lien.tagName).toBe('A');
-    expect(lien.getAttribute('href')).toBe('/test/fonctionnalites');
+    expect(lien.getAttribute('href')).toBe('/test');
     expect(lien.getAttribute('data-etat')).toBe('disponible');
     // Interrupteur activé mais page pas encore développée : reste « Bientôt » (le test des liens le signale).
     expect(page.querySelector('[data-fonctionnalite="simulateur-per"]')?.getAttribute('data-etat')).toBe('bientot');
@@ -92,7 +92,7 @@ describe('Outils de test (D4)', () => {
     expect(String(garde(() => of({})))).toBe('/');
   });
 
-  it('page /test/fonctionnalites : état de chaque interrupteur et accès aux pages de test', async () => {
+  it('page /test/fonctionnalites : état de chaque interrupteur', async () => {
     TestBed.configureTestingModule({
       imports: [FonctionnalitesTest],
       providers: [provideRouter([]), { provide: FonctionnalitesService, useValue: { etats: () => of({ messagerie: false, 'outils-test': true }) } }],
@@ -103,15 +103,6 @@ describe('Outils de test (D4)', () => {
     const page = fixture.nativeElement as HTMLElement;
     const lignes = [...page.querySelectorAll('[data-test="interrupteurs"] tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent).join(' '));
     expect(lignes).toEqual(['messagerie Bientôt', 'outils-test Disponible']);
-    expect(page.querySelectorAll('[data-test="pages"] a').length).toBe(16);
-    expect([...page.querySelectorAll('[data-test="pages"] h2')].map((h) => h.textContent)).toEqual([
-      'Ouverture de compte',
-      'Ouverture d’un Livret A',
-      'Virements et bénéficiaires',
-      'PER et assurance vie',
-      'Transverse',
-    ]);
-    expect(page.querySelector('[data-test="pages"] a')?.getAttribute('href')).toBe('/test/scenarios#ouverture-compte');
   });
 
   it('interrupteurs illisibles (le service renvoie une liste vide) : message', async () => {

@@ -271,4 +271,24 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
     const { page } = await ouvrirPage(etat({ etape: 'SIGNEE', numeroContrat: 'PER-TEST-1' }));
     expect(page.querySelector('[data-test="signee"]')?.textContent).toContain('PER-TEST-1');
   });
+
+  it('CU-503 / CU-515 : cliente PPE : aucun code envoyé, message « en cours de validation », plus de bouton', async () => {
+    const { http, page, rafraichir, base } = await ouvrirPage(etat({ etape: 'SIGNATURE', montant: 500, origineFonds: 'REVENUS' }));
+    bouton(page, 'code').click();
+    await rafraichir();
+    http.expectOne(`${base}/code`).flush(etat({ etape: 'SIGNATURE', montant: 500, origineFonds: 'REVENUS', statutControle: 'ATTENTE_RESPONSABLE', messageControle: 'Votre demande est en cours de validation. Vous serez informée de la décision.' }));
+    await rafraichir();
+    expect(page.querySelector('[data-test="controle"]')!.textContent).toContain('Votre demande est en cours de validation. Vous serez informée de la décision.');
+    expect(page.querySelector('[data-test="code"]')).toBeNull();
+    expect(page.textContent).not.toContain('Un code vous a été envoyé');
+    expect(page.querySelector('[data-test="nouvelle-demande"]')).toBeNull();
+  });
+
+  it('CU-10 : refus du responsable : message, aucun contrat, nouvelle demande possible', async () => {
+    const { page, rafraichir } = await ouvrirPage(etat({ etape: 'SIGNATURE', montant: 500, origineFonds: 'REVENUS', statutControle: 'REFUSE', messageControle: 'Votre demande n’a pas été acceptée.' }));
+    expect(page.querySelector('[data-test="controle"]')!.textContent).toContain('Aucun contrat n’a été créé.');
+    bouton(page, 'nouvelle-demande').click();
+    await rafraichir();
+    expect(page.querySelector('[data-test="versement"]')).not.toBeNull();
+  });
 });

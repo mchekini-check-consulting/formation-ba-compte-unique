@@ -23,7 +23,8 @@ import com.example.compteunique.souscription.SouscriptionService.Etat;
 class SouscriptionControllerTest {
 
 	private final SouscriptionService service = mock(SouscriptionService.class);
-	private final SouscriptionController routes = new SouscriptionController(service);
+	private final SouscriptionControlee controlee = mock(SouscriptionControlee.class);
+	private final SouscriptionController routes = new SouscriptionController(service, controlee);
 	private final Etat etat = mock(Etat.class);
 
 	@Test
@@ -32,7 +33,7 @@ class SouscriptionControllerTest {
 		DemandeVersement demande = new DemandeVersement(BigDecimal.TEN, "AUTRE", "Prime", List.of());
 		when(service.etat("j", Produit.AV)).thenReturn(etat);
 		when(service.choisirVersement("j", Produit.PER, demande)).thenReturn(etat);
-		when(service.envoyerCode("j", Produit.AV)).thenReturn(etat);
+		when(controlee.envoyerCode("j", Produit.AV)).thenReturn(etat);
 		when(service.signer("j", Produit.PER, "123456")).thenReturn(etat);
 
 		assertThat(routes.etat("j", "av")).isSameAs(etat);
