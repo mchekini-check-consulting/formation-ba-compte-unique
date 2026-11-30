@@ -32,6 +32,7 @@ import com.example.compteunique.ordres.OrdresService.Enregistrement;
 import com.example.compteunique.ordres.OrdresService.MontantInsuffisant;
 import com.example.compteunique.ordres.OrdresService.OrdreIntrouvable;
 import com.example.compteunique.ordres.OrdresService.Vidage;
+import com.example.compteunique.recette.JournalRecette;
 
 // CU-376 (TECH-08) : page de test /test/ordres (sans session, comme les autres /test/...). Aucun écran client ne
 // passe encore d'ordre et les positions ne viendront qu'avec TECH-10 : la testeuse passe des ordres sur des contrats
@@ -58,13 +59,15 @@ public class OrdresTestController {
 	private final PositionsContrat positions;
 	private final Evenements evenements;
 	private final RetraitNonDebites retrait;
+	private final JournalRecette journal;
 
 	public OrdresTestController(OrdresService service, PositionsContrat positions, Evenements evenements,
-			RetraitNonDebites retrait) {
+			RetraitNonDebites retrait, JournalRecette journal) {
 		this.service = service;
 		this.positions = positions;
 		this.evenements = evenements;
 		this.retrait = retrait;
+		this.journal = journal;
 	}
 
 	/** Suivi de l'événement « ordre demandé » : EN_ATTENTE (pas encore dans Kafka) ou PUBLIE. */
@@ -128,6 +131,8 @@ public class OrdresTestController {
 			throw new DemandeInvalide("Le fonds en euros n'a pas de parts : indiquez un montant en euros.");
 		}
 		positions.enregistrerPositionTest(contrat, isin, position.montant(), position.nombreParts());
+		journal.enregistrer("/test/ordres", "Position de test, " + contrat + ", " + isin, null,
+				"+ " + valeur.toPlainString() + (enEuros ? " €" : " parts"));
 		return disponible(contrat, isin);
 	}
 
@@ -176,6 +181,7 @@ public class OrdresTestController {
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	public void vider() {
 		service.viderOrdresEtPositionsDeTest();
+		journal.enregistrer("/test/ordres", "Ordres et positions de test", null, "vidés");
 	}
 
 	@ExceptionHandler(DemandeInvalide.class)

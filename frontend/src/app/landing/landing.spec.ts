@@ -328,4 +328,12 @@ describe('Landing', () => {
     await cliquer('.top .btn.p');
     expect(page.querySelector('#pstep')?.textContent).toContain('Étape 1 sur 6');
   });
+
+  it('lien discret « Outils de recette » seulement si « Outils de test » est activé (jamais en preprod ni en prod)', async () => {
+    expect(page.querySelector('[data-test="outils-recette"]')).toBeNull();
+    TestBed.inject(HttpTestingController).match('/api/backend/fonctionnalites').forEach((r) => r.flush({ 'outils-test': true }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(page.querySelector('[data-test="outils-recette"]')?.getAttribute('href')).toBe('/test');
+  });
 });

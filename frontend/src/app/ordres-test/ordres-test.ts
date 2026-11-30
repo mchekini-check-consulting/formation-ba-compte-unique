@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
+import { VersementRepartiTest } from '../outils-test/versement-reparti';
 import { RetraitNonDebites } from './retrait-non-debites';
 import { afficherDate } from '../date-metier-test/date-metier';
 import { DemandeOrdre, OrdreTest, OrdresTestService, PositionTest, TypeOrdre, VidageContrat } from './ordres';
@@ -25,10 +26,10 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
 // Absente en preprod et prod.
 @Component({
   selector: 'app-ordres-test',
-  imports: [RouterLink, RetraitNonDebites],
+  imports: [RouterLink, RetraitNonDebites, VersementRepartiTest],
   template: `
     <main class="ordres-test">
-      <a routerLink="/">← Retour au site</a>
+      <a routerLink="/test">← Outils de recette</a>
       <h1>Ordres (test)</h1>
       @switch (etat()) {
         @case ('chargement') {
@@ -101,6 +102,8 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
               <button type="button" class="secondaire" data-test="renvoyer" [disabled]="enCours()" (click)="envoyer(dernier()!)">Renvoyer le même ordre</button>
             }
           </form>
+
+          <app-versement-reparti (verse)="charger()" />
 
           <h2>Ordres</h2>
           @if (ordres().length === 0) {
@@ -459,7 +462,7 @@ export class OrdresTest {
     return texte === '' ? null : texte;
   }
 
-  private charger(): void {
+  protected charger(): void {
     forkJoin({ ordres: this.service.ordres(), positions: this.service.positions() }).subscribe({
       next: ({ ordres, positions }) => {
         this.ordres.set(ordres);

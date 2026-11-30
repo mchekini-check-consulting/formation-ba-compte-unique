@@ -36,6 +36,7 @@ import com.example.compteunique.compte.CompteRepository;
 import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.compte.Mouvement;
 import com.example.compteunique.compte.MouvementRepository;
+import com.example.compteunique.conformite.ControleConformite;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.decouverte.DocumentsProduits;
 import com.example.compteunique.dossier.Dossier;
@@ -74,13 +75,14 @@ class SouscriptionServiceTest {
 	private final SouscriptionRepository souscriptions = mock(SouscriptionRepository.class);
 	private final BeneficiaireClauseRepository clauses = mock(BeneficiaireClauseRepository.class);
 	private final DocumentsProduits documents = mock(DocumentsProduits.class);
+	private final ControleConformite conformite = mock(ControleConformite.class);
 	private final Compte compte = mock(Compte.class);
 	private final AtomicReference<ZonedDateTime> maintenant = new AtomicReference<>(DEBUT);
 	private final List<Souscription> base = new ArrayList<>();
 	private final List<BeneficiaireClause> baseClauses = new ArrayList<>();
 
 	private final SouscriptionService service = new SouscriptionService(comptes, comptesVerrouilles, mouvements,
-			dossiers, profils, gestion, codes, dateMetier, souscriptions, clauses, documents);
+			dossiers, profils, gestion, codes, dateMetier, souscriptions, clauses, documents, conformite);
 
 	@BeforeEach
 	void cliente() {
@@ -121,6 +123,8 @@ class SouscriptionServiceTest {
 				.equals(appel.getArgument(0)))).when(clauses).supprimer(anyLong());
 		when(clauses.findBySouscriptionIdOrderByRang(anyLong())).thenAnswer(appel -> baseClauses.stream()
 				.filter(b -> ReflectionTestUtils.getField(b, "souscriptionId").equals(appel.getArgument(0))).toList());
+		when(conformite.utiliser(any())).thenReturn(true);
+		when(conformite.etatSouscription(any())).thenReturn(Optional.empty());
 		profilValide(true);
 		when(documents.peutContinuer(eq(CLIENTE), any())).thenReturn(true);
 	}
@@ -435,6 +439,34 @@ class SouscriptionServiceTest {
 		service.envoyerCode(JETON, AV);
 		verify(codes).envoyer(eq(compte), texte.capture());
 		assertThat(texte.getValue().apply("111111")).contains("assurance vie", "111111", "5 minutes");
+	}
+
+	@Test
+	@DisplayName("CU-10 : sans contrôle favorable de cette souscription, aucune signature : ni débit ni contrat")
+	void signatureSansControle() {
+		verser(PER, versement("500", "REVENUS", null));
+		service.envoyerCode(JETON, PER);
+		when(conformite.utiliser(any())).thenReturn(false);
+
+		assertThat(refus(() -> service.signer(JETON, PER, BON_CODE)).getMessage())
+				.isEqualTo(SouscriptionService.CODE_REQUIS);
+		assertThat(base.getFirst().estSignee()).isFalse();
+		assertThat(service.etat(JETON, PER).codeEnvoyeLe()).isNull();
+	}
+
+	@Test
+	@DisplayName("CU-503 : PPE en attente : l'état porte le message, une nouvelle saisie est refusée")
+	void etatEnAttente() {
+		verser(PER, versement("500", "REVENUS", null));
+		when(conformite.etatSouscription(1L)).thenReturn(Optional.of(new ControleConformite.Verdict(
+				com.example.compteunique.conformite.Controle.Statut.ATTENTE_RESPONSABLE, "m")));
+		assertThat(service.etat(JETON, PER).messageControle()).isEqualTo("m");
+		assertThat(service.etat(JETON, PER).statutControle()).isEqualTo("ATTENTE_RESPONSABLE");
+		assertThat(service.verifierAvantCode(JETON, PER).souscriptionId()).isEqualTo(1L);
+
+		org.mockito.Mockito.doThrow(new DemandeRefusee(org.springframework.http.HttpStatus.CONFLICT, "m"))
+				.when(conformite).nouvelleSaisie(1L);
+		assertThat(refus(() -> verser(PER, versement("600", "REVENUS", null))).getMessage()).isEqualTo("m");
 	}
 
 }

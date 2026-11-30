@@ -26,7 +26,7 @@ type Etat = 'chargement' | 'affiche' | 'indisponible';
   imports: [RouterLink],
   template: `
     <main class="journal-test">
-      <a routerLink="/">← Retour au site</a>
+      <a routerLink="/test">← Outils de recette</a>
       <h1>Journal de sécurité (test)</h1>
       <p class="muted">Environnement de test : les 100 derniers événements, du plus récent au plus ancien.</p>
       <form (submit)="filtrer($event, identifiant.value)">

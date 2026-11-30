@@ -12,14 +12,17 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.example.compteunique.compte.CompteInaccessibleException;
+import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.compte.MontantInvalideException;
+import com.example.compteunique.recette.JournalRecette;
 import com.example.compteunique.virement.ReceptionVirement.Resultat;
 
 // CU-143 (TECH-04) : bouchon « Simuler un virement entrant », en environnement de test seulement
 // (app.test.virements-simules, VIREMENTS_SIMULES dans helm.yaml : false en preprod et prod). Hors test, ce
 // contrôleur n'est pas créé : aucun point d'accès, toute demande reçoit 404.
 // GET  /test/virements-entrants : 204 si le bouchon est disponible.
-// POST /test/virements-entrants {"iban", "montantCentimes", "emetteur", "libelle"} : traité comme un virement
+// POST /test/virements-entrants {"identifiant" (de la cliente, sans IBAN), "iban", "montantCentimes", "emetteur", "libelle"} : traité comme un virement
 // reçu, par le même chemin que CU-11 (ReceptionVirement), marqué « simulé ». Aucun virement réel.
 @RestController
 @RequestMapping("/test/virements-entrants")
@@ -35,13 +38,17 @@ public class VirementTestController {
 	static final String VIREMENT_RENVOYE = "Virement renvoyé à l’émetteur : compte clôturé (AC04)";
 
 	private final ReceptionVirement reception;
+	private final CompteService comptes;
+	private final JournalRecette journal;
 
-	public VirementTestController(ReceptionVirement reception) {
+	public VirementTestController(ReceptionVirement reception, CompteService comptes, JournalRecette journal) {
 		this.reception = reception;
+		this.comptes = comptes;
+		this.journal = journal;
 	}
 
 	/** montantCentimes : nombre entier de centimes (1250 = 12,50 €). */
-	public record Demande(String iban, BigDecimal montantCentimes, String emetteur, String libelle) {
+	public record Demande(String identifiant, String iban, BigDecimal montantCentimes, String emetteur, String libelle) {
 
 		long enCentimes() {
 			if (montantCentimes == null) {
@@ -69,9 +76,14 @@ public class VirementTestController {
 
 	@PostMapping
 	public ResponseEntity<Reponse> simuler(@RequestBody(required = false) Demande demande) {
-		Demande lue = demande == null ? new Demande(null, null, null, null) : demande;
+		Demande lue = demande == null ? new Demande(null, null, null, null, null) : demande;
+		String iban = lue.iban() == null && lue.identifiant() != null
+				? comptes.compteParIdentifiant(lue.identifiant()).getIban()
+				: lue.iban();
 		Resultat resultat = reception.recevoir(
-				new VirementEntrant(lue.iban(), lue.enCentimes(), lue.emetteur(), lue.libelle(), true));
+				new VirementEntrant(iban, lue.enCentimes(), lue.emetteur(), lue.libelle(), true));
+		journal.enregistrer("/test/virements", "Virement entrant simulé", null,
+				resultat + ", " + lue.enCentimes() + " centimes");
 		return resultat == Resultat.CREDITE
 				? ResponseEntity.status(HttpStatus.CREATED).body(new Reponse(resultat, VIREMENT_RECU))
 				: ResponseEntity.ok(new Reponse(resultat, VIREMENT_RENVOYE));
@@ -85,6 +97,11 @@ public class VirementTestController {
 	@ExceptionHandler(InformationsVirementIncompletesException.class)
 	public ResponseEntity<Refus> informationsIncompletes() {
 		return ResponseEntity.badRequest().body(new Refus(INFORMATIONS_INCOMPLETES));
+	}
+
+	@ExceptionHandler(CompteInaccessibleException.class)
+	public ResponseEntity<Refus> inconnue() {
+		return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new Refus(CompteService.CLIENTE_INCONNUE));
 	}
 
 	@ExceptionHandler(CompteIntrouvableException.class)

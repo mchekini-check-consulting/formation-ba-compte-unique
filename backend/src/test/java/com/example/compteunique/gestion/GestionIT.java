@@ -76,7 +76,7 @@ class GestionIT {
 		assertThat(reequilibrages.findByNumeroContratOrderByIdDesc(contrat.getNumeroContrat())).singleElement()
 				.satisfies(r -> assertThat(r.getOrdres()).singleElement()
 						.satisfies(o -> assertThat(o.getMontant()).isEqualByComparingTo("12.34")));
-		frais.save(new FraisMandat(contrat.getNumeroContrat(), OffsetDateTime.now(), BigDecimal.TEN, BigDecimal.ONE,
+		frais.save(new FraisMandat(contrat.getNumeroContrat(), 2026, FraisMandat.Nature.TEST, OffsetDateTime.now(), BigDecimal.TEN, BigDecimal.ONE,
 				BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO));
 		assertThat(frais.findTop50ByOrderByIdDesc()).hasSize(1);
 		signalements.save(new SignalementNonCote(contrat.getNumeroContrat(), "QZ0000000033", new BigDecimal("1500.00"),

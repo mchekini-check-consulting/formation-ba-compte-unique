@@ -95,6 +95,14 @@ const ligneComplete = (l: Ligne) =>
               Votre profil investisseur doit être complété ou revalidé avant de souscrire.
               <a routerLink="/profil">Compléter mon profil</a>
             </p>
+          } @else if (donnees()!.messageControle && !modification()) {
+            <!-- CU-10 : PPE en attente, gel des avoirs (sans la raison), service sans réponse ou refus du responsable. -->
+            <section class="carte" data-test="controle">
+              <p role="status">{{ donnees()!.messageControle }}</p>
+              @if (donnees()!.statutControle === 'REFUSE') {
+                <p>Aucun contrat n’a été créé. <button class="lien" type="button" data-test="nouvelle-demande" (click)="modifier()">Faire une nouvelle demande</button></p>
+              }
+            </section>
           } @else if (donnees()!.etape === 'VERSEMENT' || modification()) {
             <form class="carte" data-test="versement" (submit)="continuer($event)">
               <h2>{{ textes.versement }}</h2>
@@ -169,7 +177,7 @@ const ligneComplete = (l: Ligne) =>
               }
               <p>Un code à 6 chiffres vous est envoyé par SMS ; il est valable 5 minutes.</p>
               <button class="btn o" type="button" data-test="code" [disabled]="envoi()" (click)="envoyerCode()">
-                {{ donnees()!.codeEnvoyeLe ? 'Recevoir un nouveau code' : 'Recevoir mon code par SMS' }}
+                {{ envoi() ? 'Vérification en cours…' : donnees()!.codeEnvoyeLe ? 'Recevoir un nouveau code' : 'Recevoir mon code par SMS' }}
               </button>
               @if (donnees()!.codeEnvoyeLe) {
                 <form class="code" data-test="formulaire-code" (submit)="signer($event)">
@@ -334,7 +342,7 @@ export class SouscriptionPage {
 
   protected envoyerCode(): void {
     this.code.set('');
-    this.appeler(this.service.envoyerCode(this.produit), 'Un code vous a été envoyé par SMS.', 'code');
+    this.appeler(this.service.envoyerCode(this.produit), (d) => (d.messageControle ? '' : 'Un code vous a été envoyé par SMS.'), 'code');
   }
 
   protected signer(event: Event): void {
@@ -344,7 +352,7 @@ export class SouscriptionPage {
   }
 
   /** Lot 7 : le refus du serveur s'affiche à côté de ce qui a été envoyé (versement ou code SMS), mot pour mot. */
-  private appeler(appel: Observable<EtatSouscription>, texte: string, zone: ZoneErreur): void {
+  private appeler(appel: Observable<EtatSouscription>, texte: string | ((d: EtatSouscription) => string), zone: ZoneErreur): void {
     this.zoneErreur.set(zone);
     this.envoi.set(true);
     this.erreur.set('');
@@ -353,7 +361,7 @@ export class SouscriptionPage {
       next: (donnees) => {
         this.afficher(donnees);
         this.envoi.set(false);
-        this.message.set(texte);
+        this.message.set(typeof texte === 'string' ? texte : texte(donnees));
       },
       error: (refus: HttpErrorResponse) => {
         this.envoi.set(false);

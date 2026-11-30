@@ -47,7 +47,9 @@ class ProtectionPreprodIT {
 		assertThat(ProtectionFonctionsDeTest.INTERRUPTEURS)
 				.allSatisfy(i -> assertThat(environnement.getProperty(i)).as(i).isEqualTo("false"));
 		assertThat(Arrays.stream(contexte.getBeanDefinitionNames())).doesNotContain("executionTestController",
-				"positionsTestController", "ordresTestController", "catalogueTestController", "gestionTestController");
+				"positionsTestController", "ordresTestController", "catalogueTestController", "gestionTestController",
+				"journalRecetteController", "ppeTestController", "adequationTestController", "scenariosControleController",
+				"livretATestController", "refusBanqueTestController", "virementTestController");
 		BigDecimal dix = BigDecimal.TEN;
 		assertThatThrownBy(() -> positions.enregistrerPositionTest("AV-1", "QZ0000000017", dix, null))
 				.hasMessageContaining("ne sont pas disponibles");

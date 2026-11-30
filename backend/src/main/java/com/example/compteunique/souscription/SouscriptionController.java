@@ -34,9 +34,11 @@ public class SouscriptionController {
 	private static final Map<String, Produit> PRODUITS = Map.of("per", Produit.PER, "av", Produit.AV);
 
 	private final SouscriptionService service;
+	private final SouscriptionControlee controlee;
 
-	public SouscriptionController(SouscriptionService service) {
+	public SouscriptionController(SouscriptionService service, SouscriptionControlee controlee) {
 		this.service = service;
+		this.controlee = controlee;
 	}
 
 	public record DemandeSignature(String code) {
@@ -61,7 +63,7 @@ public class SouscriptionController {
 	@PostMapping("/code")
 	public Etat code(@CookieValue(name = COOKIE, required = false) String jetonSession,
 			@PathVariable("produit") String produit) {
-		return service.envoyerCode(jetonSession, produit(produit));
+		return controlee.envoyerCode(jetonSession, produit(produit));
 	}
 
 	@PostMapping("/signature")

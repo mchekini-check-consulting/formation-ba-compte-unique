@@ -23,7 +23,7 @@ type Etat = 'chargement' | 'affiche' | 'aucun';
   imports: [RouterLink],
   template: `
     <main class="messages-test">
-      <a routerLink="/">← Retour au site</a>
+      <a routerLink="/test">← Outils de recette</a>
       <h1>{{ titre }}</h1>
       <p class="muted">Environnement de test : aucun message ne quitte l'environnement. Le dernier message envoyé remplace le précédent.</p>
       @switch (etat()) {

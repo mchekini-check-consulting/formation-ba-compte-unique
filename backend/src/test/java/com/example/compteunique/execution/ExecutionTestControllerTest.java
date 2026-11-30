@@ -28,6 +28,7 @@ import com.example.compteunique.execution.OrdreNet.ReponseNet;
 import com.example.compteunique.execution.OrdreNonExecute.Resultat;
 import com.example.compteunique.ordres.SuiviOrdres.OrdreAExecuter;
 import com.example.compteunique.ordres.TypeOrdre;
+import com.example.compteunique.recette.JournalRecette;
 
 // CU-377 : page de test /test/execution (routes du backend) et bouchon de la société de gestion.
 class ExecutionTestControllerTest {
@@ -40,7 +41,7 @@ class ExecutionTestControllerTest {
 	private final ChargementCatalogue catalogue = mock(ChargementCatalogue.class);
 	private final BouchonSocieteDeGestion bouchon = new BouchonSocieteDeGestion(base.scenarios, dateMetier, true);
 	private final ExecutionTestController routes = new ExecutionTestController(base.jours, base.nets, base.executions,
-			base.nonExecutes, base.enAttente, bouchon, catalogue, dateMetier, true);
+			base.nonExecutes, base.enAttente, bouchon, catalogue, dateMetier, mock(JournalRecette.class), true);
 
 	@BeforeEach
 	void date() {
@@ -88,7 +89,7 @@ class ExecutionTestControllerTest {
 		verify(catalogue).publierMisAJour();
 		assertThat(routes.etat().suspendue()).isFalse();
 		ExecutionTestController suspendue = new ExecutionTestController(base.jours, base.nets, base.executions,
-				base.nonExecutes, base.enAttente, bouchon, catalogue, dateMetier, false);
+				base.nonExecutes, base.enAttente, bouchon, catalogue, dateMetier, mock(JournalRecette.class), false);
 		assertThat(suspendue.etat().suspendue()).isTrue();
 		assertThatThrownBy(suspendue::lancer).isInstanceOf(ExecutionTestController.ChaineSuspendue.class);
 		assertThat(suspendue.suspendue(new ExecutionTestController.ChaineSuspendue()).getStatusCode().value())

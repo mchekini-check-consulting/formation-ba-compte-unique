@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.example.compteunique.beneficiaire.VerificationBeneficiaire.CompteExterne;
+import com.example.compteunique.recette.JournalRecette;
 import com.example.compteunique.virement.IbanBeneficiaire;
 
 // CU-145 (TECH-06) : page de test du bouchon « Vérification du Bénéficiaire (VoP) », en environnement de test
@@ -29,8 +30,10 @@ public class VerificationTestController {
 	static final String IBAN_INVALIDE = "IBAN invalide";
 
 	private final VerificationBeneficiaire verification;
+	private final JournalRecette journal;
 
-	public VerificationTestController(VerificationBeneficiaire verification) {
+	public VerificationTestController(VerificationBeneficiaire verification, JournalRecette journal) {
+		this.journal = journal;
 		this.verification = verification;
 	}
 
@@ -63,7 +66,9 @@ public class VerificationTestController {
 
 	@PutMapping("/indisponible")
 	public Etat selecteur(@RequestBody(required = false) Selecteur selecteur) {
-		verification.rendreIndisponible(selecteur != null && selecteur.indisponible());
+		boolean apres = selecteur != null && selecteur.indisponible();
+		journal.enregistrer("/test/verification-beneficiaire", "Service indisponible", verification.estIndisponible(), apres);
+		verification.rendreIndisponible(apres);
 		return etat();
 	}
 

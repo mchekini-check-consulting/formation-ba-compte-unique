@@ -10,6 +10,7 @@ import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.gestion.ModeDeGestion.DemandeInvalide;
 import com.example.compteunique.logging.Loggable;
+import com.example.compteunique.recette.JournalRecette;
 
 /**
  * CU-314 / CU-338 : paramètres de la gestion (grille PER par horizon, quota de non coté AV, mandat). Ils sont lus à
@@ -19,6 +20,8 @@ import com.example.compteunique.logging.Loggable;
 @Loggable
 public class ParametresGestion {
 
+	static final String PAGE = "/test/parametres";
+
 	private static final BigDecimal CENT = new BigDecimal("100");
 
 	private final GrilleHorizonPerRepository grille;
@@ -26,14 +29,17 @@ public class ParametresGestion {
 	private final ParametreMandatRepository mandats;
 	private final ContratGestionRepository contrats;
 	private final DateMetier dateMetier;
+	private final JournalRecette journal;
 
 	public ParametresGestion(GrilleHorizonPerRepository grille, QuotaNonCoteAvRepository quotas,
-			ParametreMandatRepository mandats, ContratGestionRepository contrats, DateMetier dateMetier) {
+			ParametreMandatRepository mandats, ContratGestionRepository contrats, DateMetier dateMetier,
+			JournalRecette journal) {
 		this.grille = grille;
 		this.quotas = quotas;
 		this.mandats = mandats;
 		this.contrats = contrats;
 		this.dateMetier = dateMetier;
+		this.journal = journal;
 	}
 
 	@Transactional(readOnly = true)
@@ -68,8 +74,11 @@ public class ParametresGestion {
 		BigDecimal fonds = fondsEuros == null ? ligne.getPartFondsEurosPct() : fondsEuros;
 		// Le fonds en euros compte dans le minimum à faible risque : seul son excédent s'ajoute au non coté.
 		partDuFondsEnEuros(fonds, nonCote);
+		String avant = texte(ligne);
 		ligne.modifier(faibleRisque, nonCote, dateMetier.maintenant().toOffsetDateTime());
 		ligne.fondsEuros(fonds);
+		journal.enregistrer(PAGE, "Grille PER, " + ligne.getProfil() + ", à partir de " + ligne.getAnneesMin() + " ans",
+				avant, texte(ligne));
 		return ligne;
 	}
 
@@ -79,8 +88,10 @@ public class ParametresGestion {
 		QuotaNonCoteAv quota = quotas.findById(profil).orElseThrow(() -> new DemandeInvalide("Profil inconnu."));
 		BigDecimal fonds = fondsEuros == null ? quota.getPartFondsEurosPct() : fondsEuros;
 		partDuFondsEnEuros(fonds, nonCote);
+		String avant = texte(quota);
 		quota.modifier(nonCote, dateMetier.maintenant().toOffsetDateTime());
 		quota.fondsEuros(fonds);
+		journal.enregistrer(PAGE, "Quota de non coté AV, " + profil, avant, texte(quota));
 		return quota;
 	}
 
@@ -91,8 +102,41 @@ public class ParametresGestion {
 			throw new DemandeInvalide("Le montant minimum du mandat doit être positif, en euros et centimes.");
 		}
 		ParametreMandat mandat = mandats.findById(produit).orElseThrow(() -> new DemandeInvalide("Produit inconnu."));
+		String avant = texte(mandat);
 		mandat.modifier(taux, minimum, dateMetier.maintenant().toOffsetDateTime());
+		journal.enregistrer(PAGE, "Mandat " + produit, avant, texte(mandat));
 		return mandat;
+	}
+
+	/** CU-467 : la grille PER et les quotas de non coté reprennent leurs valeurs par défaut (fonds en euros inchangé). */
+	@Transactional
+	public void revenirAuxValeursParDefaut() {
+		for (GrilleHorizonPer ligne : grille.findAll()) {
+			if (ligne.getDefautFaibleRisquePct() != null && ligne.getDefautNonCotePct() != null
+					&& (ligne.getPartMinFaibleRisquePct().compareTo(ligne.getDefautFaibleRisquePct()) != 0
+							|| ligne.getPartMinNonCotePct().compareTo(ligne.getDefautNonCotePct()) != 0)) {
+				modifierGrille(ligne.getId(), ligne.getDefautFaibleRisquePct(), ligne.getDefautNonCotePct(), null);
+			}
+		}
+		for (QuotaNonCoteAv quota : quotas.findAll()) {
+			if (quota.getDefautNonCotePct() != null
+					&& quota.getPartMinNonCotePct().compareTo(quota.getDefautNonCotePct()) != 0) {
+				modifierQuota(quota.getProfil(), quota.getDefautNonCotePct(), null);
+			}
+		}
+	}
+
+	private static String texte(GrilleHorizonPer l) {
+		return "faible risque " + l.getPartMinFaibleRisquePct() + " %, non coté " + l.getPartMinNonCotePct()
+				+ " %, fonds en euros " + l.getPartFondsEurosPct() + " %";
+	}
+
+	private static String texte(QuotaNonCoteAv q) {
+		return "non coté " + q.getPartMinNonCotePct() + " %, fonds en euros " + q.getPartFondsEurosPct() + " %";
+	}
+
+	private static String texte(ParametreMandat m) {
+		return "taux " + m.getTauxToutComprisPct() + " %, minimum " + m.getMontantMinimum() + " €";
 	}
 
 	private static void partDuFondsEnEuros(BigDecimal fonds, BigDecimal autres) {

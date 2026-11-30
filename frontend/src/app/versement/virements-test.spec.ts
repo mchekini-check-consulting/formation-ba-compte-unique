@@ -50,7 +50,7 @@ describe('VirementsTestService', () => {
   });
 
   it('envoie le virement simulé au backend', async () => {
-    const virement = { iban: 'FR76', montantCentimes: 1250, emetteur: 'Emetteur', libelle: 'Libellé' };
+    const virement = { identifiant: '29559120', montantCentimes: 1250, emetteur: 'Emetteur', libelle: 'Libellé' };
     const resultat = firstValueFrom(service.simuler(virement));
     const requete = http.expectOne('/api/backend/test/virements-entrants');
     expect(requete.request.method).toBe('POST');

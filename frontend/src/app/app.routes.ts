@@ -23,7 +23,7 @@ import { VersementPage } from './versement/versement-page';
 // (CU-18 : sans session valide, retour à la connexion). Rendre une page publique est un choix
 // explicite, ici.
 // Lot 3 (D4) : les pages /test/... ne s'ouvrent que si l'interrupteur « Outils de test » est activé (dev et qualif).
-const outils = (route: Route): Route => (route.path?.startsWith('test/') ? { ...route, canActivate: [outilsDeTest] } : route);
+const outils = (route: Route): Route => (route.path === 'test' || route.path?.startsWith('test/') ? { ...route, canActivate: [outilsDeTest] } : route);
 
 export const PAGES_PUBLIQUES: Routes = ([
   { path: '', component: Landing, pathMatch: 'full' },
@@ -32,6 +32,14 @@ export const PAGES_PUBLIQUES: Routes = ([
   { path: 'mot-de-passe-oublie', component: MotDePasseOublie },
   { path: 'reinitialisation', component: ReinitialisationPage },
   // Pages de test : vides hors environnement de test (le backend répond 404).
+  // Outils de recette (PO, 30/11/2026) : ouverts sans connexion, sommaire /test.
+  { path: 'test', pathMatch: 'full', loadComponent: () => import('./outils-test/sommaire-test').then((m) => m.SommaireTest) },
+  { path: 'test/parametres', loadComponent: () => import('./outils-test/parametres-test').then((m) => m.ParametresTestPage) },
+  { path: 'test/frais-mandat', loadComponent: () => import('./outils-test/frais-mandat-test').then((m) => m.FraisMandatTestPage) },
+  { path: 'test/back-office', loadComponent: () => import('./outils-test/back-office-test').then((m) => m.BackOfficeTest) },
+  { path: 'test/adequation', loadComponent: () => import('./outils-test/adequation-test').then((m) => m.AdequationTest) },
+  { path: 'test/ppe', loadComponent: () => import('./outils-test/ppe-test').then((m) => m.PpeTest) },
+  { path: 'test/journal', loadComponent: () => import('./outils-test/journal-recette').then((m) => m.JournalRecettePage) },
   { path: 'test/emails', component: MessagesTest, data: { canal: 'emails' } },
   { path: 'test/sms', component: MessagesTest, data: { canal: 'sms' } },
   { path: 'test/journal-securite', component: JournalTest },

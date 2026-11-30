@@ -23,7 +23,7 @@ export class App {
   protected readonly pageDeTest = toSignal(
     this.router.events.pipe(
       filter((e) => e instanceof NavigationEnd),
-      map(() => this.router.url.startsWith('/test/')),
+      map(() => /^\/test(\/|$)/.test(this.router.url)),
     ),
     { initialValue: false },
   );

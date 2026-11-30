@@ -22,6 +22,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import com.example.compteunique.beneficiaire.DemandeRefusee;
 import com.example.compteunique.compte.ClienteNonConnecteeException;
 import com.example.compteunique.compte.CompteInaccessibleException;
+import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.dossier.Categories.TypePiece;
 import com.example.compteunique.dossier.Dossier.Coordonnees;
 import com.example.compteunique.livreta.IdentiteLivretAService.Identite;
@@ -37,6 +38,7 @@ import com.example.compteunique.livreta.PieceLivretAService.EtatPiece;
 import com.example.compteunique.livreta.PieceLivretAService.PieceAVerifier;
 import com.example.compteunique.livreta.ResultatsPiece.Document;
 import com.example.compteunique.livreta.ResultatsPiece.Selfie;
+import com.example.compteunique.recette.JournalRecette;
 
 // CU-31 : routes /livret-a et vue de la demande (messages affichés à la cliente).
 class LivretAControllerTest {
@@ -151,7 +153,8 @@ class LivretAControllerTest {
 		when(clotures.simulerRefus("ref", "illisible")).thenReturn(demande);
 		when(clotures.simulerRefus("ref", null)).thenReturn(demande);
 		when(service.suivi(demande)).thenReturn(new Suivi(demande, null));
-		LivretATestController test = new LivretATestController(service, identites, clotures);
+		LivretATestController test = new LivretATestController(service, identites, clotures,
+				mock(CompteService.class), mock(JournalRecette.class));
 		assertEquals(demande.getReference(), test.validerCertificat("ref").reference());
 		assertEquals(demande.getReference(),
 				test.refuserCertificat("ref", new LivretATestController.RefusCertificat("illisible")).reference());
@@ -174,7 +177,8 @@ class LivretAControllerTest {
 		demande.recevoirReponse("i", ReponseFiscale.SANS_REPONSE, MAINTENANT);
 		demande.alerterConseiller(MAINTENANT);
 		when(service.simulerExpirationDelai("ref")).thenReturn(demande);
-		LivretATestController test = new LivretATestController(service, identites, clotures);
+		LivretATestController test = new LivretATestController(service, identites, clotures,
+				mock(CompteService.class), mock(JournalRecette.class));
 		assertTrue(test.expirerDelai("ref").retard());
 		ResponseEntity<Refus> refus = test.refus(new DemandeRefusee(HttpStatus.CONFLICT, "z"));
 		assertEquals(HttpStatus.CONFLICT, refus.getStatusCode());
@@ -184,7 +188,7 @@ class LivretAControllerTest {
 	private static final Coordonnees COORDONNEES = new Coordonnees("1 rue", null, "75011", "Paris", "France",
 			"a@b.fr", "0612345678");
 	private static final IdentiteAControler A_CONTROLER = new IdentiteAControler("N", "P", LocalDate.of(1990, 1, 1),
-			"FRANCE");
+			"FRANCE", null);
 
 	private static ControleIdentiteLivretA controle() {
 		return new ControleIdentiteLivretA(7L, UUID.randomUUID(), false, MAINTENANT);
@@ -241,7 +245,8 @@ class LivretAControllerTest {
 		controle.recevoirResultat(ResultatSanctions.CORRESPONDANCE_PEP, 1, MAINTENANT);
 		controle.validerParResponsable(MAINTENANT);
 		when(identites.validerParResponsable("ref")).thenReturn(controle);
-		LivretATestController test = new LivretATestController(service, identites, clotures);
+		LivretATestController test = new LivretATestController(service, identites, clotures,
+				mock(CompteService.class), mock(JournalRecette.class));
 		ControleIdentiteVue vue = test.validerParResponsable("ref");
 		assertEquals(StatutControleIdentite.VALIDE, vue.statut());
 		assertTrue(vue.utilisable());

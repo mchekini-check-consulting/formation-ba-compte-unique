@@ -31,6 +31,7 @@ import com.example.compteunique.ordres.OrdresService.Enregistrement;
 import com.example.compteunique.ordres.OrdresService.MontantInsuffisant;
 import com.example.compteunique.ordres.OrdresService.OrdreIntrouvable;
 import com.example.compteunique.ordres.OrdresTestController.PositionDemandee;
+import com.example.compteunique.recette.JournalRecette;
 
 // CU-376 : page de test /test/ordres (routes du backend).
 class OrdresTestControllerTest {
@@ -41,7 +42,8 @@ class OrdresTestControllerTest {
 	private final PositionsContrat positions = mock(PositionsContrat.class);
 	private final Evenements evenements = mock(Evenements.class);
 	private final RetraitNonDebites retrait = mock(RetraitNonDebites.class);
-	private final OrdresTestController routes = new OrdresTestController(service, positions, evenements, retrait);
+	private final OrdresTestController routes = new OrdresTestController(service, positions, evenements, retrait,
+			mock(JournalRecette.class));
 
 	private static Ordre ordre(UUID evenementId) {
 		Ordre ordre = new Ordre(new DemandeOrdre(UUID.randomUUID(), "AV-TEST-0001", TypeOrdre.RACHAT, "QZ0000000017",

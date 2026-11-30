@@ -3,6 +3,7 @@ package com.example.compteunique.catalogue;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +18,8 @@ import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.catalogue.SupportsEligibles.SupportEligible;
 import com.example.compteunique.compte.ClienteNonConnecteeException;
 import com.example.compteunique.compte.CompteInaccessibleException;
+import com.example.compteunique.conformite.ControleConformite;
+import com.example.compteunique.conformite.ControleConformite.Verdict;
 import com.example.compteunique.connexion.ConnexionController;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilClientService.Statut;
@@ -38,9 +41,11 @@ public class SupportsController {
 	private final SimulationSupports simulation;
 	private final Adequation adequation;
 	private final CatalogueService catalogue;
+	private final ControleConformite conformite;
 
 	public SupportsController(SupportsEligibles eligibles, ProfilClientService profils, SimulationSupports simulation,
-			Adequation adequation, CatalogueService catalogue) {
+			Adequation adequation, CatalogueService catalogue, ControleConformite conformite) {
+		this.conformite = conformite;
 		this.catalogue = catalogue;
 		this.eligibles = eligibles;
 		this.adequation = adequation;
@@ -69,9 +74,15 @@ public class SupportsController {
 		if (etat.statut() != Statut.VALIDE) {
 			return new SupportsDisponibles(choisi, false, profil, frais, List.of(), PROFIL_A_VALIDER);
 		}
+		// CU-348 : une cliente PPE ne reçoit aucune proposition en ligne ; sa demande attend un responsable (CU-10).
+		UUID cliente = etat.profil().orElseThrow().getCustomerId();
+		Verdict verdict = conformite.controlerProposition(cliente, choisi);
+		if (!verdict.poursuivre()) {
+			return new SupportsDisponibles(choisi, true, profil, frais, List.of(), verdict.message());
+		}
 		List<SupportEligible> proposes = eligibles.lister(choisi, profil);
 		// CU-348 : rapport d'adéquation de chaque proposition (le profil est présent quand il est validé).
-		adequation.rapporter(etat.profil().orElseThrow().getCustomerId(), choisi, profil, proposes);
+		adequation.rapporter(cliente, choisi, profil, proposes);
 		return new SupportsDisponibles(choisi, true, profil, frais, proposes, null);
 	}
 

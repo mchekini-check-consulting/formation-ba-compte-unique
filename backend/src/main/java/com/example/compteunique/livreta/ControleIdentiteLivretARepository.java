@@ -1,5 +1,6 @@
 package com.example.compteunique.livreta;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -14,5 +15,7 @@ public interface ControleIdentiteLivretARepository extends JpaRepository<Control
 	Optional<ControleIdentiteLivretA> findByReferenceAndCustomerId(String reference, UUID customerId);
 
 	Optional<ControleIdentiteLivretA> findByReference(String reference);
+
+	List<ControleIdentiteLivretA> findTop100ByStatutOrderByIdDesc(StatutControleIdentite statut);
 
 }
