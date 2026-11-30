@@ -62,6 +62,7 @@ describe('Tunnel', () => {
   it('« Étape X sur N » toujours visible, étapes faites et courante, contenu de l’étape, « Contacter mon conseiller » en « Bientôt »', async () => {
     const page = await afficher();
     expect(page.querySelector('[data-test="etape"]')?.textContent).toBe('Étape 3 sur 6 : Mon versement');
+    expect(page.querySelector('[data-test="ma-souscription"] [data-test="etape-colonne"]')?.textContent).toBe('Étape 3 sur 6');
     expect(page.querySelectorAll('.tunnel-etapes li.faite')).toHaveLength(2);
     expect(page.querySelector('.tunnel-etapes [aria-current="step"]')?.textContent).toBe('Mon versement');
     expect(page.querySelector('.contenu')).not.toBeNull();

@@ -80,7 +80,8 @@ const ligneComplete = (l: Ligne) =>
             <!-- Lot 5, étape 5 : confirmation (PER-04, AV-01, TECH-08). -->
             <section class="carte" data-test="signee">
               <h2>Votre contrat est ouvert</h2>
-              <p>Contrat n° {{ donnees()!.numeroContrat }}, en gestion pilotée.</p>
+              <!-- PO 30/11 : sans le mode de gestion, qui peut avoir changé depuis la signature. -->
+              <p>Contrat n° {{ donnees()!.numeroContrat }}</p>
               @if (donnees()!.montant !== null) {
                 <p data-test="investi">Votre versement de {{ eurosAuCentime(donnees()!.montant!) }} sera investi à la prochaine valeur liquidative.</p>
               }

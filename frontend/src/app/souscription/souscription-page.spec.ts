@@ -270,6 +270,7 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
   it('contrat déjà souscrit : numéro du contrat affiché', async () => {
     const { page } = await ouvrirPage(etat({ etape: 'SIGNEE', numeroContrat: 'PER-TEST-1' }));
     expect(page.querySelector('[data-test="signee"]')?.textContent).toContain('PER-TEST-1');
+    expect(page.querySelector('[data-test="signee"]')?.textContent).not.toContain('gestion pilotée');
   });
 
   it('CU-503 / CU-515 : cliente PPE : aucun code envoyé, message « en cours de validation », plus de bouton', async () => {

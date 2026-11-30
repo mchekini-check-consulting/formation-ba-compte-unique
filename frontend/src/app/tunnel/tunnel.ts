@@ -34,8 +34,8 @@ export function pageSuivante(cle: CleEtape): string | null {
 
 const PROFIL: Record<EtatSouscription['profil'], string> = { VALIDE: 'Validé', A_COMPLETER: 'À compléter', A_REVALIDER: 'À revalider' };
 
-// Lot 5 : cadre commun des étapes du tunnel (PER et assurance vie) : indicateur « Étape X sur N » toujours visible,
-// colonne « Ma souscription » qui résume les choix déjà faits, lien « Contacter mon conseiller » (« Bientôt » tant
+// Lot 5 : cadre commun des étapes du tunnel (PER et assurance vie) : indicateur « Étape X sur N », repris dans la
+// colonne « Ma souscription » toujours visible, qui résume les choix déjà faits, lien « Contacter mon conseiller » (« Bientôt » tant
 // qu'il n'est pas livré). Le contenu de l'étape est projeté ; inactif (actif = false), seul le contenu s'affiche.
 @Component({
   selector: 'app-tunnel',
@@ -60,6 +60,7 @@ const PROFIL: Record<EtatSouscription['profil'], string> = { VALIDE: 'Validé', 
         </div>
         <aside class="ma-souscription" aria-labelledby="titre-ma-souscription" data-test="ma-souscription">
           <h2 id="titre-ma-souscription">Ma souscription</h2>
+          <p class="etape-courante" data-test="etape-colonne">Étape {{ numero() }} sur {{ etapes.length }}</p>
           <dl>
             <div><dt>Produit</dt><dd>{{ produit() === 'PER' ? 'Plan d’épargne retraite' : 'Assurance vie' }}</dd></div>
             @if (resume(); as r) {
