@@ -160,6 +160,26 @@ public class FraisDuMandat {
 				encours.setScale(2, Arrondi.MODE), taux, fraisCliente, coutReel, ecart);
 	}
 
+	/**
+	 * Vidage des contrats de test (décision PO du 30/11/2026) : supprime les calculs « annuel » et « test » d'un contrat de
+	 * test, sinon le calcul déjà fait empêcherait celui du 31/12. Jamais un contrat souscrit ; refusé en preprod et prod.
+	 */
+	@Transactional
+	public int supprimerTest(String numeroContrat) {
+		String numero = numeroContrat == null ? "" : numeroContrat.strip();
+		if (!positions.contratsDeTest(List.of(numero)).contains(numero)) {
+			throw new ModeDeGestion.DemandeInvalide("La suppression des frais est réservée aux contrats de test.");
+		}
+		List<FraisMandat> calculs = frais.findByNumeroContratOrderById(numero);
+		for (FraisMandat f : calculs) {
+			journal.enregistrer("/test/frais-mandat", numero + ", frais " + f.getAnnee() + " (" + f.getNature() + ")",
+					"encours " + f.getEncours() + " €, cliente " + f.getFraisCliente() + " €, établissement "
+							+ f.getEcartEtablissement() + " €", "supprimés");
+		}
+		frais.deleteAll(calculs);
+		return calculs.size();
+	}
+
 	/** Les 50 derniers calculs (route de test). */
 	@Transactional(readOnly = true)
 	public List<FraisMandat> derniers() {
