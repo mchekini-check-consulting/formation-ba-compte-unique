@@ -372,7 +372,7 @@ class OrdresServiceTest {
 		when(contratsSouscrits.estSouscrit("AV-20288744")).thenReturn(true);
 		when(contratsSouscrits.estSouscrit("PER-TEST-SOUSCRIT")).thenReturn(true);
 		for (String contrat : List.of("AV-TEST-0001", "PER-TEST-0002", "AV-RECETTE-0002", "AV-20288744",
-				"PER-TEST-SOUSCRIT", "AV-INCONNU")) {
+				"PER-TEST-SOUSCRIT", "AV-INCONNU", "AV-RECETTE-0001")) {
 			service.passer(new DemandeOrdre(UUID.randomUUID(), contrat, TypeOrdre.VERSEMENT, null, UC, BigDecimal.TEN));
 		}
 		positions.enregistrerPositionTest("AV-RECETTE-0002", UC, BigDecimal.TEN, null);
@@ -380,7 +380,7 @@ class OrdresServiceTest {
 
 		assertThat(service.apercuVidage()).extracting(OrdresService.Vidage::numeroContrat,
 				OrdresService.Vidage::supprime).containsExactly(tuple("AV-20288744", false), tuple("AV-INCONNU", false),
-						tuple("AV-RECETTE-0002", true), tuple("AV-TEST-0001", true), tuple("PER-TEST-0002", true),
+						tuple("AV-RECETTE-0001", true), tuple("AV-RECETTE-0002", true), tuple("AV-TEST-0001", true), tuple("PER-TEST-0002", true),
 						tuple("PER-TEST-SOUSCRIT", false));
 		assertThat(service.apercuVidage().getFirst().ordres()).containsExactly(Map.entry(StatutOrdre.DEMANDE, 1L));
 

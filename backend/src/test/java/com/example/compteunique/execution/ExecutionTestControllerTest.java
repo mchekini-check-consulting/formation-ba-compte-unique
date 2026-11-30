@@ -40,7 +40,7 @@ class ExecutionTestControllerTest {
 	private final ChargementCatalogue catalogue = mock(ChargementCatalogue.class);
 	private final BouchonSocieteDeGestion bouchon = new BouchonSocieteDeGestion(base.scenarios, dateMetier, true);
 	private final ExecutionTestController routes = new ExecutionTestController(base.jours, base.nets, base.executions,
-			base.nonExecutes, base.enAttente, bouchon, catalogue, dateMetier);
+			base.nonExecutes, base.enAttente, bouchon, catalogue, dateMetier, true);
 
 	@BeforeEach
 	void date() {
@@ -85,6 +85,14 @@ class ExecutionTestControllerTest {
 	@DisplayName("Lancer la chaîne : « catalogue mis à jour » est publié pour la date métier du jour")
 	void lancer() {
 		routes.lancer();
+		verify(catalogue).publierMisAJour();
+		assertThat(routes.etat().suspendue()).isFalse();
+		ExecutionTestController suspendue = new ExecutionTestController(base.jours, base.nets, base.executions,
+				base.nonExecutes, base.enAttente, bouchon, catalogue, dateMetier, false);
+		assertThat(suspendue.etat().suspendue()).isTrue();
+		assertThatThrownBy(suspendue::lancer).isInstanceOf(ExecutionTestController.ChaineSuspendue.class);
+		assertThat(suspendue.suspendue(new ExecutionTestController.ChaineSuspendue()).getStatusCode().value())
+				.isEqualTo(409);
 		verify(catalogue).publierMisAJour();
 	}
 

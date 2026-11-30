@@ -40,7 +40,8 @@ class OrdresTestControllerTest {
 	private final OrdresService service = mock(OrdresService.class);
 	private final PositionsContrat positions = mock(PositionsContrat.class);
 	private final Evenements evenements = mock(Evenements.class);
-	private final OrdresTestController routes = new OrdresTestController(service, positions, evenements);
+	private final RetraitNonDebites retrait = mock(RetraitNonDebites.class);
+	private final OrdresTestController routes = new OrdresTestController(service, positions, evenements, retrait);
 
 	private static Ordre ordre(UUID evenementId) {
 		Ordre ordre = new Ordre(new DemandeOrdre(UUID.randomUUID(), "AV-TEST-0001", TypeOrdre.RACHAT, "QZ0000000017",
@@ -159,6 +160,28 @@ class OrdresTestControllerTest {
 		var refus = routes.annulationImpossible(new AnnulationImpossible("L'heure limite est passée."));
 		assertThat(refus.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
 		assertThat(refus.getBody().message()).isEqualTo("L'heure limite est passée.");
+	}
+
+	@Test
+	@DisplayName("Versements non débités : aperçu, retrait, journal et refus (409)")
+	void nonDebites() {
+		RetraitNonDebites.Detail detail = new RetraitNonDebites.Detail("AV-1", BigDecimal.TEN, 1, BigDecimal.TEN, 2,
+				BigDecimal.ONE, 0, true);
+		when(retrait.apercu("AV-1")).thenReturn(detail);
+		when(retrait.retirer("AV-1")).thenReturn(detail);
+		when(retrait.journal()).thenReturn(List.of(new JournalRetrait(detail, LE)));
+		assertThat(routes.apercuNonDebites("AV-1")).isEqualTo(detail);
+		assertThat(routes.retirerNonDebites("AV-1")).isEqualTo(detail);
+		assertThat(routes.journalRetraits()).singleElement().satisfies(j -> {
+			assertThat(j.retires()).isEqualTo(2);
+			assertThat(j.montantRetire()).isEqualByComparingTo("1");
+			assertThat(j.gardes()).isEqualTo(1);
+			assertThat(j.montantGarde()).isEqualByComparingTo("10");
+			assertThat(j.numeroContrat()).isEqualTo("AV-1");
+			assertThat(j.retireLe()).isEqualTo("2026-12-01T10:00:00+01:00");
+		});
+		assertThat(routes.retraitRefuse(new RetraitNonDebites.RetraitRefuse("non")).getStatusCode())
+				.isEqualTo(HttpStatus.CONFLICT);
 	}
 
 	@Test

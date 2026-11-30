@@ -1,7 +1,6 @@
 package com.example.compteunique.gestion;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.OffsetDateTime;
@@ -287,8 +286,7 @@ public class ModeDeGestion {
 		}
 		for (int i = 0; i < repartition.size(); i++) {
 			Montant ligne = repartition.get(i);
-			UUID ordreId = UUID.nameUUIDFromBytes((id + ":" + i).getBytes(StandardCharsets.UTF_8));
-			ordres.passer(new DemandeOrdre(ordreId, contrat.getNumeroContrat(), TypeOrdre.VERSEMENT, null,
+			ordres.passer(new DemandeOrdre(OrdresService.idOrdre(id, i), contrat.getNumeroContrat(), TypeOrdre.VERSEMENT, null,
 					ligne.codeIsin(), ligne.montant()));
 		}
 		return new Versement(id, montant, repartition);

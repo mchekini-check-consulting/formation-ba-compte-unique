@@ -38,7 +38,8 @@ import com.example.compteunique.ordres.OrdresService;
 // POST /gestion/contrats       : {produit} -> contrat de test créé en gestion pilotée équilibrée (dev et qualif ; 404
 //                                ailleurs ; 409 sans profil validé)
 // POST /gestion/choix          : {produit, mode, profil} -> nouvel état (gratuit) ; 422 refus avec message
-// POST /gestion/versements     : {produit, id, montant} -> versement réparti selon l'allocation pilotée (201)
+// POST /gestion/versements     : {produit, id, montant} -> versement réparti (201) ; 409 tant que
+//                                « versement-libre » est désactivé (PER-05 CU-350, AV-03 CU-332)
 @RestController
 @RequestMapping("/gestion")
 public class GestionController {
@@ -46,9 +47,11 @@ public class GestionController {
 	private static final String COOKIE = ConnexionController.COOKIE_SESSION;
 
 	private final ModeDeGestion service;
+	private final VersementLibre versements;
 
-	public GestionController(ModeDeGestion service) {
+	public GestionController(ModeDeGestion service, VersementLibre versements) {
 		this.service = service;
+		this.versements = versements;
 	}
 
 	public record DemandeContrat(Produit produit) {
@@ -102,7 +105,7 @@ public class GestionController {
 			return ResponseEntity.badRequest().build();
 		}
 		return ResponseEntity.status(HttpStatus.CREATED)
-				.body(service.verser(jetonSession, demande.produit(), demande.id(), demande.montant()));
+				.body(versements.verser(jetonSession, demande.produit(), demande.id(), demande.montant()));
 	}
 
 	@ExceptionHandler({ ChoixRefuse.class, AllocationImpossible.class, SupportInadapte.class })
@@ -110,7 +113,7 @@ public class GestionController {
 		return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(new Refus(refus.getMessage()));
 	}
 
-	@ExceptionHandler({ ProfilRequis.class, VersementImpossible.class })
+	@ExceptionHandler({ ProfilRequis.class, VersementImpossible.class, VersementLibre.VersementIndisponible.class })
 	public ResponseEntity<Refus> conflit(RuntimeException refus) {
 		return ResponseEntity.status(HttpStatus.CONFLICT).body(new Refus(refus.getMessage()));
 	}

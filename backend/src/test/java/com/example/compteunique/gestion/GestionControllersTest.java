@@ -39,7 +39,8 @@ class GestionControllersTest {
 	private static final OffsetDateTime LE = OffsetDateTime.parse("2026-11-26T15:30:00+01:00");
 
 	private final ModeDeGestion service = mock(ModeDeGestion.class);
-	private final GestionController routes = new GestionController(service);
+	private final VersementLibre versements = mock(VersementLibre.class);
+	private final GestionController routes = new GestionController(service, versements);
 	private final ParametresGestion parametres = mock(ParametresGestion.class);
 	private final FraisDuMandat frais = mock(FraisDuMandat.class);
 	private final GestionTestController routesTest = new GestionTestController(parametres, frais, service);
@@ -55,7 +56,7 @@ class GestionControllersTest {
 		when(service.choisir("jeton", Produit.AV, ModeGestion.LIBRE, null)).thenReturn(ETAT);
 		UUID id = UUID.randomUUID();
 		Versement versement = new Versement(id, BigDecimal.TEN, List.of());
-		when(service.verser("jeton", Produit.AV, id, BigDecimal.TEN)).thenReturn(versement);
+		when(versements.verser("jeton", Produit.AV, id, BigDecimal.TEN)).thenReturn(versement);
 
 		assertThat(routes.etat("jeton", Produit.AV)).isEqualTo(ETAT);
 		assertThat(routes.creerContrat("jeton", new DemandeContrat(Produit.AV)).getStatusCode())

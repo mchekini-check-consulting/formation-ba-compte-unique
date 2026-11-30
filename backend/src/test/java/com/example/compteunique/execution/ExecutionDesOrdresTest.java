@@ -60,7 +60,7 @@ class ExecutionDesOrdresTest {
 			ordres.positions, societe, gestion, ordres.decimales, ordres.dateMetier, ordres.boite.evenements(), alertes,
 			base.jours, base.nets, base.executions, base.nonExecutes, base.enAttente);
 	private final DemarrageExecution demarrage = new DemarrageExecution(execution, ordres.boite.evenements(),
-			ordres.boite.configuration(), ordres.dateMetier, base.jours, alertes);
+			ordres.boite.configuration(), ordres.dateMetier, base.jours, alertes, true);
 
 	@BeforeEach
 	void mardiMatin() {
@@ -492,6 +492,21 @@ class ExecutionDesOrdresTest {
 		verify(alertes).signaler(eq(ExecutionDesOrdres.ORIGINE_ALERTE),
 				contains("date attendue 2026-12-04, date reçue 2026-12-03"));
 		assertThat(base.baseJours).containsOnlyKeys(MERCREDI);
+	}
+
+	@Test
+	@DisplayName("PO 30/11 : chaîne suspendue (EXECUTION_ACTIVE=false) : « catalogue mis à jour » n'exécute rien et n'alerte pas")
+	void chaineSuspendue() {
+		Ordre ordre = versement(CONTRAT, "1000");
+		ordres.vl(UC, MARDI, "25.00");
+		ordres.heure(MERCREDI, 2);
+		new DemarrageExecution(execution, ordres.boite.evenements(), ordres.boite.configuration(), ordres.dateMetier,
+				base.jours, alertes, false).recevoir(new ConsumerRecord<>("cu-epargne.catalogue", 0, 0L, "cle",
+						catalogueMisAJour(UUID.randomUUID(), MERCREDI)));
+
+		assertThat(base.baseJours).isEmpty();
+		assertThat(ordre.getStatut()).isEqualTo(StatutOrdre.DEMANDE);
+		verify(alertes, never()).signaler(any(), any());
 	}
 
 	@Test

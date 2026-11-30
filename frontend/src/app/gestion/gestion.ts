@@ -74,12 +74,6 @@ export interface EtatGestion {
   contrat: ContratGestion | null;
 }
 
-export interface Versement {
-  id: string;
-  montant: number;
-  repartition: { codeIsin: string; montant: number }[];
-}
-
 // CU-314 (PER-07) et CU-338 (AV-07) : choix du mode de gestion d'un contrat PER ou assurance vie. Les règles (profil
 // plafonné, minimum du mandat, parts minimales) sont contrôlées par le backend, qui renvoie le message à afficher.
 @Injectable({ providedIn: 'root' })
@@ -103,9 +97,5 @@ export class GestionService {
 
   choisir(produit: Produit, mode: ModeGestion, profil: ProfilGestion): Observable<EtatGestion> {
     return this.http.post<EtatGestion>(`${this.url}/choix`, { produit, mode, profil }, { withCredentials: true });
-  }
-
-  verser(produit: Produit, id: string, montant: number): Observable<Versement> {
-    return this.http.post<Versement>(`${this.url}/versements`, { produit, id, montant }, { withCredentials: true });
   }
 }

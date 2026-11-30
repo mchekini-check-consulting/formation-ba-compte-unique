@@ -9,6 +9,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -82,6 +83,9 @@ class OrdresIT {
 
 	@Autowired
 	private JdbcTemplate sql;
+
+	@Autowired
+	private RetraitNonDebites retrait;
 
 	@MockitoBean
 	private CatalogueService catalogue;
@@ -200,6 +204,34 @@ class OrdresIT {
 		service.viderOrdresEtPositionsDeTest();
 
 		assertThat(ordres.findAll()).extracting(Ordre::getNumeroContrat).contains(souscrit).doesNotContain(deTest);
+	}
+
+	@Test
+	@DisplayName("PO 30/11 en base réelle : les ordres de la signature sont gardés, les versements non débités retirés et "
+			+ "journalisés (migration V41)")
+	void retraitNonDebitesEnBase() {
+		String contrat = "AV-" + UUID.randomUUID().toString().substring(0, 8);
+		sql.update("insert into souscription.souscription (customer_id, produit, statut, montant, origine_fonds,"
+				+ " numero_contrat, cree_le, signee_le) values (?, 'AV', 'SIGNEE', 100, 'REVENUS', ?, now(), now())",
+				UUID.randomUUID(), contrat);
+		// Même calcul qu'à la signature, écrit en toutes lettres : les ordres déjà en dev doivent être reconnus.
+		UUID signature = UUID.nameUUIDFromBytes(("souscription:" + contrat).getBytes(StandardCharsets.UTF_8));
+		for (int i = 0; i < 2; i++) {
+			service.passer(new DemandeOrdre(
+					UUID.nameUUIDFromBytes((signature + ":" + i).getBytes(StandardCharsets.UTF_8)), contrat,
+					TypeOrdre.VERSEMENT, null, UC, new BigDecimal("50")));
+		}
+		service.passer(new DemandeOrdre(UUID.randomUUID(), contrat, TypeOrdre.VERSEMENT, null, UC, BigDecimal.TEN));
+
+		RetraitNonDebites.Detail detail = retrait.retirer(contrat);
+
+		assertThat(detail.gardes()).isEqualTo(2);
+		assertThat(detail.montantGarde()).isEqualByComparingTo("100");
+		assertThat(detail.retires()).isEqualTo(1);
+		assertThat(detail.montantRetire()).isEqualByComparingTo("10");
+		assertThat(ordres.findByNumeroContrat(contrat)).hasSize(2);
+		assertThat(retrait.journal().getFirst().getNumeroContrat()).isEqualTo(contrat);
+		assertThat(retrait.apercu(contrat).retires()).isZero();
 	}
 
 	private ConsumerRecord<String, String> lire(String topic, String cle) {

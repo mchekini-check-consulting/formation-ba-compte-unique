@@ -65,6 +65,8 @@ interface OrdreRepository extends JpaRepository<Ordre, UUID> {
 			+ "group by o.numeroContrat, o.statut order by o.numeroContrat, o.statut")
 	List<NombreParContrat> compterParContrat();
 
+	List<Ordre> findByNumeroContrat(String numeroContrat);
+
 	/** Remise à zéro de test : ordres des contrats donnés seulement. */
 	@Modifying
 	@Query("delete from Ordre o where o.numeroContrat in :contrats")
