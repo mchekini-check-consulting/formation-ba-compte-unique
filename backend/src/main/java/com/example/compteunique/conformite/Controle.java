@@ -38,7 +38,7 @@ public class Controle {
 		BLOQUE,
 		/** Service sans réponse après les relances : en attente, conseiller alerté. */
 		EN_ATTENTE,
-		/** Contrôle d'une demande remplacée par une nouvelle (ou clos depuis la page de test). */
+		/** Contrôle clos avant V43 ; depuis, le résultat et la décision sont gardés (closLe). */
 		CLOS
 	}
 
@@ -77,6 +77,9 @@ public class Controle {
 
 	private OffsetDateTime utiliseLe;
 
+	/** Demande remplacée par une nouvelle saisie, ou close depuis la page de test. */
+	private OffsetDateTime closLe;
+
 	protected Controle() {
 	}
 
@@ -108,8 +111,12 @@ public class Controle {
 		informeeLe = le;
 	}
 
-	void clore() {
-		statut = Statut.CLOS;
+	void clore(OffsetDateTime le) {
+		closLe = le;
+	}
+
+	boolean estClos() {
+		return closLe != null || statut == Statut.CLOS;
 	}
 
 	void utiliser(OffsetDateTime le) {

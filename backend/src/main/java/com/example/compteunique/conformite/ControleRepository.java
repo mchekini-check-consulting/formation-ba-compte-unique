@@ -24,7 +24,7 @@ interface ControleRepository extends JpaRepository<Controle, Long> {
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<Controle> findWithLockById(Long id);
 
-	List<Controle> findTop100ByStatutInOrderByIdDesc(Collection<Statut> statuts);
+	List<Controle> findTop100ByStatutInAndClosLeIsNullOrderByIdDesc(Collection<Statut> statuts);
 
 	List<Controle> findTop50ByDecideLeIsNotNullOrderByDecideLeDesc();
 
