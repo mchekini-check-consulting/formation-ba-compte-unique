@@ -1,7 +1,6 @@
 package com.example.compteunique.souscription;
 
 import java.math.BigDecimal;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -268,9 +267,7 @@ public class SouscriptionService {
 				(produit == Produit.PER ? "PER" : "Assurance vie") + " Hi-Tech Bank " + numero, maintenant));
 		gestion.initialiser(numero, cliente, produit, profil.getReponses().anneeDepartRetraite(),
 				profil.getProfilInvestisseur());
-		gestion.verser(jetonSession, produit,
-				UUID.nameUUIDFromBytes(("souscription:" + numero).getBytes(StandardCharsets.UTF_8)),
-				souscription.getMontant());
+		gestion.verser(jetonSession, produit, ContratsSouscrits.idPremierVersement(numero), souscription.getMontant());
 		souscription.signer(numero, maintenant);
 		return etat(jetonSession, produit);
 	}

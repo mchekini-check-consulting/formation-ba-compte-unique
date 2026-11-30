@@ -64,6 +64,19 @@ export interface VidageContrat {
   ordres: Partial<Record<OrdreTest['statut'], number>>;
 }
 
+/** Versements d'un contrat souscrit, débités (gardés) ou non (retirés), avec leurs montants. */
+export interface DetailRetrait {
+  numeroContrat: string;
+  montantSouscription: number;
+  gardes: number;
+  montantGarde: number;
+  retires: number;
+  montantRetire: number;
+  autres: number;
+  /** Vrai si les ordres gardés font exactement le montant débité à la signature ; sinon le retrait est refusé. */
+  coherent: boolean;
+}
+
 export interface Disponible {
   numeroContrat: string;
   codeIsin: string;
@@ -106,6 +119,14 @@ export class OrdresTestService {
   /** Ordres supprimés et conservés par la remise à zéro, par contrat (rien n'est effacé). */
   apercuVidage(): Observable<VidageContrat[]> {
     return this.http.get<VidageContrat[]>(`${this.url}/vidage`);
+  }
+
+  apercuNonDebites(contrat: string): Observable<DetailRetrait> {
+    return this.http.get<DetailRetrait>(`${this.url}/non-debites`, { params: { contrat } });
+  }
+
+  retirerNonDebites(contrat: string): Observable<DetailRetrait> {
+    return this.http.delete<DetailRetrait>(`${this.url}/non-debites`, { params: { contrat } });
   }
 
   vider(): Observable<void> {

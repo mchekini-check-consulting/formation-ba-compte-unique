@@ -33,7 +33,7 @@ import com.example.compteunique.souscription.ContratsSouscrits;
 @Loggable
 public class PositionsContrat {
 
-	private static final Pattern NUMERO_DE_TEST = Pattern.compile("^(AV|PER)-TEST-");
+	private static final Pattern NUMERO_DE_TEST = Pattern.compile("^(AV|PER)-(TEST|RECETTE)-");
 
 	private final PositionTestRepository positionsTest;
 	private final CatalogueService catalogue;
@@ -130,7 +130,7 @@ public class PositionsContrat {
 
 	/**
 	 * Dev et qualif seulement : parmi ces contrats, ceux de test (décision PO du 30/11/2026) : une position de test, ou un
-	 * numéro AV-TEST-… ou PER-TEST-…, et jamais un contrat souscrit.
+	 * numéro AV-TEST-…, PER-TEST-… ou …-RECETTE-…, et jamais un contrat souscrit.
 	 */
 	@Transactional(readOnly = true)
 	public Set<String> contratsDeTest(Collection<String> contrats) {
@@ -149,7 +149,8 @@ public class PositionsContrat {
 		positionsTest.deleteAllInBatch();
 	}
 
-	private void verifierAutorise() {
+	/** Refuse une fonction de test en preprod et en prod. */
+	void verifierAutorise() {
 		if (!positionsDeTestActives) {
 			throw new PositionsDeTestRefusees();
 		}

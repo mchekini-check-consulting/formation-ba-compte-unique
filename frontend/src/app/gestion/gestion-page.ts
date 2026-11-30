@@ -5,9 +5,10 @@ import { Tunnel } from '../tunnel/tunnel';
 import { EtiquetteFondsEuros } from '../pedagogie/etiquette-fonds-euros';
 import { InfoBulle, Terme } from '../pedagogie/info-bulle';
 import { Observable } from 'rxjs';
+import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { afficherDate } from '../date-metier-test/date-metier';
 import { euros, eurosAuCentime } from '../livret-a/parametres';
-import { EtatGestion, GestionService, ModeGestion, Produit, ProfilGestion, Versement, LIBELLE_MODE, PROFILS } from './gestion';
+import { EtatGestion, GestionService, ModeGestion, Produit, ProfilGestion, LIBELLE_MODE, PROFILS } from './gestion';
 
 type Etat = 'chargement' | 'affiche' | 'indisponible';
 
@@ -28,7 +29,7 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
 // mandat est sélectionné, avant validation ; les refus viennent du backend avec leur message.
 @Component({
   selector: 'app-gestion-page',
-  imports: [RouterLink, Tunnel, InfoBulle, EtiquetteFondsEuros],
+  imports: [RouterLink, Tunnel, InfoBulle, EtiquetteFondsEuros, BoutonFonctionnalite],
   template: `
     <div class="page gestion">
       <app-tunnel [produit]="produit" etape="gestion" [actif]="dansLeTunnel">
@@ -150,17 +151,8 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
                       }
                     </tbody>
                   </table>
-                  <form class="versement" data-test="versement" (submit)="verser($event)">
-                    <label>Verser (€) <input name="montant" inputmode="decimal" [value]="montant()" (change)="montant.set(valeur($event))" /></label>
-                    <button class="btn o" type="submit" [disabled]="envoi()">Verser selon ma répartition</button>
-                  </form>
-                  @if (versement(); as v) {
-                    <ul data-test="repartition">
-                      @for (r of v.repartition; track r.codeIsin) {
-                        <li>{{ r.codeIsin }} : {{ eurosAuCentime(r.montant) }}</li>
-                      }
-                    </ul>
-                  }
+                  <!-- PO (30/11/2026) : versement « Bientôt » (PER-05 CU-350, AV-03 CU-332). -->
+                  <p class="versement" data-test="versement"><app-bouton-fonctionnalite cle="versement-libre" classe="btn o">Verser</app-bouton-fonctionnalite></p>
                 }
               </section>
             }
@@ -200,8 +192,7 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
     .mandat { padding: 12px; border-radius: 10px; background: #f4f6fa; }
     .mandat p { margin: 0 0 4px; }
     .badge { margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: #fff4e5; color: #8a4b00; font-size: 12px; font-weight: 700; white-space: nowrap; }
-    .versement { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
-    .versement label { display: grid; gap: 4px; font-weight: 700; }
+    .versement { margin-top: 12px; }
   `,
 })
 export class GestionPage {
@@ -218,8 +209,6 @@ export class GestionPage {
   protected readonly donnees = signal<EtatGestion | null>(null);
   protected readonly mode = signal<ModeGestion>('PILOTEE');
   protected readonly profil = signal<ProfilGestion>('EQUILIBRE');
-  protected readonly montant = signal('');
-  protected readonly versement = signal<Versement | null>(null);
   protected readonly envoi = signal(false);
   protected readonly message = signal('');
   protected readonly erreur = signal('');
@@ -270,24 +259,6 @@ export class GestionPage {
       texte = 'Votre sortie du mandat est enregistrée, sans préavis ni frais.';
     }
     this.envoyer(this.service.choisir(this.produit, vers, this.profil()), texte);
-  }
-
-  protected verser(event: Event): void {
-    event.preventDefault();
-    const montant = Number(this.montant().replace(',', '.').replace(/\s/g, ''));
-    if (!Number.isFinite(montant) || montant <= 0) {
-      this.erreur.set('Indiquez un montant positif.');
-      return;
-    }
-    this.debut();
-    this.service.verser(this.produit, crypto.randomUUID(), montant).subscribe({
-      next: (versement) => {
-        this.versement.set(versement);
-        this.envoi.set(false);
-        this.message.set(`Versement de ${eurosAuCentime(versement.montant)} enregistré, réparti selon votre gestion pilotée.`);
-      },
-      error: (refus: HttpErrorResponse) => this.echec(refus, 'Le versement n’a pas pu être enregistré. Réessayez.'),
-    });
   }
 
   private envoyer(appel: Observable<EtatGestion>, texte: string): void {

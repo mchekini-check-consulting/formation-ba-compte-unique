@@ -1,6 +1,7 @@
 package com.example.compteunique.ordres;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.DayOfWeek;
@@ -95,6 +96,11 @@ public class OrdresService {
 			this(id, numeroContrat, type, supportDepart, supportArrivee, montant, null);
 		}
 
+	}
+
+	/** Identifiant de la ligne d'un versement réparti : le même versement donne toujours les mêmes ordres. */
+	public static UUID idOrdre(UUID versement, int rang) {
+		return UUID.nameUUIDFromBytes((versement + ":" + rang).getBytes(StandardCharsets.UTF_8));
 	}
 
 	/** Résultat : l'ordre, et s'il vient d'être créé (faux pour un doublon). */

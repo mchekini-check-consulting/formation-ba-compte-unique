@@ -109,6 +109,12 @@ describe('ExecutionTest (CU-377)', () => {
     expect(ecran.querySelector('[role="alert"]')!.textContent).toContain('n’a pas pu être enregistré');
   });
 
+  it('PO 30/11 : chaîne suspendue : annoncée, lancement désactivé', async () => {
+    const { ecran } = await page({ ...ETAT, suspendue: true });
+    expect(ecran.querySelector('[data-test="suspendue"]')!.textContent).toContain('suspendue');
+    expect(ecran.querySelector<HTMLButtonElement>('[data-test="lancer"]')!.disabled).toBe(true);
+  });
+
   it('en preprod et prod (404) : page indisponible', async () => {
     TestBed.configureTestingModule({
       imports: [ExecutionTest],

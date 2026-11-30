@@ -6,6 +6,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,15 +38,18 @@ public class DemarrageExecution {
 	private final DateMetier dateMetier;
 	private final ExecutionDuJourRepository jours;
 	private final AlertesEquipe alertes;
+	private final boolean active;
 
 	DemarrageExecution(ExecutionDesOrdres execution, Evenements evenements, ConfigurationKafka configuration,
-			DateMetier dateMetier, ExecutionDuJourRepository jours, AlertesEquipe alertes) {
+			DateMetier dateMetier, ExecutionDuJourRepository jours, AlertesEquipe alertes,
+			@Value("${app.execution.active:true}") boolean active) {
 		this.execution = execution;
 		this.evenements = evenements;
 		this.configuration = configuration;
 		this.dateMetier = dateMetier;
 		this.jours = jours;
 		this.alertes = alertes;
+		this.active = active;
 	}
 
 	@KafkaListener(id = "execution-ordres", topics = "#{@configurationKafka.nomDe('CATALOGUE')}",
@@ -55,6 +59,10 @@ public class DemarrageExecution {
 		MessageEvenement evenement = MessageEvenement.lire(message.value());
 		if (!CATALOGUE_MIS_A_JOUR.equals(evenement.type())
 				|| !evenements.premiereFois(configuration.groupe(MODULE), evenement.id())) {
+			return;
+		}
+		if (!active) {
+			// Décision PO du 30/11/2026 : chaîne suspendue (EXECUTION_ACTIVE=false) jusqu'au premier lancement autorisé.
 			return;
 		}
 		LocalDate attendue = dateMetier.aujourdhui();
