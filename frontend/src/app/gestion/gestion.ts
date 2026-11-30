@@ -24,7 +24,8 @@ export interface LigneAllocation {
   nom: string;
   /** Lot 6 : catégorie du catalogue, pour la répartition par catégorie. */
   categorie: string;
-  niveauRisque: number;
+  /** Vide pour le fonds en euros, qui n'a pas de niveau sur l'échelle de 1 à 7. */
+  niveauRisque: number | null;
   nonCote: boolean;
   partPct: number;
 }
