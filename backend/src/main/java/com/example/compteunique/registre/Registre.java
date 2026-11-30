@@ -102,7 +102,7 @@ public class Registre {
 	/** Primes nettes du contrat (AV-11) : versements moins la part de primes des rachats, au prorata. */
 	@Transactional(readOnly = true)
 	public BigDecimal primesNettes(String numeroContrat) {
-		return CalculPositions.primesNettes(mouvements(numeroContrat),
+		return CalculPositions.primesNettes(auPlusTard(mouvements(numeroContrat), dateMetier.aujourdhui()),
 				(support, jour) -> catalogue.derniereValeurLiquidative(support, jour).map(ValeurLiquidative::valeur)
 						.orElse(null));
 	}
@@ -292,7 +292,10 @@ public class Registre {
 		return auPlusTard(tous, jour).stream().filter(m -> m.getId() <= dernier && !m.getDateMetier().isAfter(jour)).toList();
 	}
 
-	/** Mouvements dont la date de valeur est atteinte à ce jour. */
+	/**
+	 * CU-378 (décision PO du 30/11/2026) : un mouvement ne produit d'effet qu'à partir de sa date de valeur. Tout calcul
+	 * dérivé du registre passe par ce filtre ; l'historique, lui, montre tous les mouvements.
+	 */
 	private static List<MouvementRegistre> auPlusTard(List<MouvementRegistre> tous, LocalDate jour) {
 		return tous.stream().filter(m -> !m.getDateValeur().isAfter(jour)).toList();
 	}
