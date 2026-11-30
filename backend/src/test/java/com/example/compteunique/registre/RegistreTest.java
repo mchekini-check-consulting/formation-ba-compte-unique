@@ -159,6 +159,57 @@ class RegistreTest {
 	}
 
 	@Test
+	@DisplayName("PO 30/11 : un mouvement daté après la date métier ne compte ni dans les positions, ni dans l'encours, ni "
+			+ "dans le disponible ; il compte dès que sa date de valeur est atteinte")
+	void dateDeValeurFuture() {
+		LocalDate jeudi = MERCREDI.plusDays(1);
+		achat(CONTRAT, UC, "40", "25.00", "1000.00");
+		recevoir(ordreExecute(UUID.randomUUID(), CONTRAT, "VERSEMENT", "ACHAT", UC, "1800", "25.00", "45000.00", jeudi));
+		recevoir(ordreExecute(UUID.randomUUID(), CONTRAT, "VERSEMENT", "ACHAT", FondsEuros.CODE, null, null, "500.00",
+				jeudi));
+
+		assertThat(registre.positions(CONTRAT)).singleElement()
+				.satisfies(p -> assertThat(p.nombreParts()).isEqualByComparingTo("40"));
+		assertThat(ordres.positions.encoursParSupport(CONTRAT)).containsOnlyKeys(UC);
+		assertThat(ordres.positions.encours(CONTRAT, UC)).isEqualByComparingTo("1000");
+		assertThat(ordres.positions.parts(CONTRAT, UC)).isEqualByComparingTo("40");
+		assertThat(ordres.service.montantDisponible(CONTRAT, UC)).isEqualByComparingTo("1000");
+		// L'instantané du jour suit la même règle ; le mouvement reste visible dans le registre.
+		recevoir(terminee(MERCREDI, 3));
+		assertThat(base.instantanes).hasSize(1);
+		assertThat(routes.contrat(CONTRAT).mouvements()).hasSize(3);
+
+		ordres.heure(jeudi, 0);
+
+		assertThat(ordres.positions.encours(CONTRAT, UC)).isEqualByComparingTo("46000");
+		assertThat(ordres.positions.encours(CONTRAT, FondsEuros.CODE)).isEqualByComparingTo("500");
+	}
+
+	@Test
+	@DisplayName("PO 30/11 : primes nettes et prix moyen ignorent un versement et un rachat datés après la date métier, "
+			+ "jusqu'à leur date de valeur")
+	void primesNettesDateDeValeurFuture() {
+		LocalDate jeudi = MERCREDI.plusDays(1);
+		achat(CONTRAT, UC, "40", "25.00", "1000.00");
+		recevoir(ordreExecute(UUID.randomUUID(), CONTRAT, "VERSEMENT", "ACHAT", UC, "40", "50.00", "2000.00", jeudi));
+
+		assertThat(registre.primesNettes(CONTRAT)).isEqualByComparingTo("1000");
+		assertThat(registre.positionsDetaillees(CONTRAT).getFirst().prixMoyen()).isEqualByComparingTo("25");
+
+		ordres.heure(jeudi, 3);
+		ordres.vl(UC, jeudi, "50.00");
+		assertThat(registre.primesNettes(CONTRAT)).isEqualByComparingTo("3000");
+		assertThat(registre.positionsDetaillees(CONTRAT).getFirst().prixMoyen()).isEqualByComparingTo("37.50");
+
+		// Rachat daté du lendemain : sans effet aujourd'hui, au prorata (1 000 € sur 4 000 €) demain.
+		recevoir(ordreExecute(UUID.randomUUID(), CONTRAT, "RACHAT", "VENTE", UC, "20", "50.00", "1000.00",
+				jeudi.plusDays(1)));
+		assertThat(registre.primesNettes(CONTRAT)).isEqualByComparingTo("3000");
+		ordres.heure(jeudi.plusDays(1), 3);
+		assertThat(registre.primesNettes(CONTRAT)).isEqualByComparingTo("2250");
+	}
+
+	@Test
 	@DisplayName("Critère 4 : une erreur est corrigée par une annulation et un nouveau mouvement ; l'original reste visible "
 			+ "et n'est plus compté")
 	void critere4Correction() {

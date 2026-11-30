@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -54,6 +55,13 @@ class GestionControllersTest {
 
 	private static final Etat ETAT = new Etat(Produit.AV, "EQUILIBRE", true,
 			new Mandat(new BigDecimal("1.50"), new BigDecimal("50000.00")), null);
+
+	@Test
+	@DisplayName("/test/gestion/frais : suppression des calculs d'un contrat de test")
+	void suppressionDesFrais() {
+		assertThat(routesTest.supprimerFrais("AV-TEST-0001").frais()).isEmpty();
+		verify(frais).supprimerTest("AV-TEST-0001");
+	}
 
 	@Test
 	@DisplayName("/gestion : état, création du contrat de test (201), choix (200), versement (201) ; 400 si incomplet")

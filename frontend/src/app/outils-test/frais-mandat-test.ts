@@ -34,6 +34,7 @@ import { FraisMandatTest, PRODUITS_TEST, RecetteService, STYLE_TEST, enEuros, en
           </ul>
         }
         <h2>Calculs enregistrés</h2>
+        <p class="aide">« Supprimer » efface tous les calculs d’un contrat de test (jamais d’un contrat souscrit), après confirmation. Définitif et journalisé.</p>
         @if (d.frais.length === 0) {
           <p class="aide">Aucun calcul.</p>
         } @else {
@@ -44,7 +45,7 @@ import { FraisMandatTest, PRODUITS_TEST, RecetteService, STYLE_TEST, enEuros, en
                   <th scope="col">Contrat</th><th scope="col">Année</th><th scope="col">Calcul</th>
                   <th scope="col" class="droite">Encours</th><th scope="col" class="droite">Frais réels des supports</th>
                   <th scope="col" class="droite">Frais de la cliente</th><th scope="col" class="droite">Part de l’établissement</th>
-                  <th scope="col">Calculé le (date métier)</th>
+                  <th scope="col">Calculé le (date métier)</th><th scope="col"><span class="masque">Action</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -55,6 +56,14 @@ import { FraisMandatTest, PRODUITS_TEST, RecetteService, STYLE_TEST, enEuros, en
                     <td class="droite">{{ euros(f.encours) }}</td><td class="droite">{{ euros(f.coutReelSupports) }}</td>
                     <td class="droite">{{ euros(f.fraisCliente) }} ({{ pourcent(f.tauxToutComprisPct) }})</td>
                     <td class="droite">{{ euros(f.ecartEtablissement) }}</td><td>{{ date(f.calculeLe) }}</td>
+                    <td>
+                      @if (aSupprimer() === f.numeroContrat) {
+                        <button type="button" data-test="confirmer-suppression" [disabled]="envoi()" (click)="supprimer(f.numeroContrat)">Confirmer</button>
+                        <button type="button" class="secondaire" data-test="annuler-suppression" (click)="aSupprimer.set('')">Annuler</button>
+                      } @else {
+                        <button type="button" class="secondaire" data-test="supprimer" [disabled]="envoi()" (click)="aSupprimer.set(f.numeroContrat)">Supprimer</button>
+                      }
+                    </td>
                   </tr>
                 }
               </tbody>
@@ -75,6 +84,8 @@ export class FraisMandatTestPage {
   protected readonly donnees = signal<FraisMandatTest | null>(null);
   protected readonly erreur = signal('');
   protected readonly envoi = signal(false);
+  /** Contrat dont la suppression des calculs attend une confirmation. */
+  protected readonly aSupprimer = signal('');
 
   constructor() {
     this.lire(this.service.fraisMandat());
@@ -82,6 +93,11 @@ export class FraisMandatTestPage {
 
   protected calculer(): void {
     this.lire(this.service.calculerFrais());
+  }
+
+  protected supprimer(contrat: string): void {
+    this.aSupprimer.set('');
+    this.lire(this.service.supprimerFrais(contrat));
   }
 
   private lire(appel: Observable<FraisMandatTest>): void {

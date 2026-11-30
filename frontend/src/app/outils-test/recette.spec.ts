@@ -151,6 +151,13 @@ describe('Outils de recette', () => {
     const cellules = [...avec.page.querySelectorAll('[data-test="frais"] tbody tr:first-child td')].map((c) => c.textContent);
     expect(cellules.slice(0, 7)).toEqual(['PER-TEST-F2427778', '2026', 'Test', '55 000,00 €', '1 450,00 €', '825,00 € (1,5 %)', '625,00 €']);
     expect(avec.page.querySelector('[data-test="frais"] tbody tr:last-child')!.textContent).toContain('Annuel');
+    await avec.cliquer('[data-test="supprimer"]');
+    await avec.cliquer('[data-test="annuler-suppression"]');
+    await avec.cliquer('[data-test="supprimer"]');
+    await avec.cliquer('[data-test="confirmer-suppression"]');
+    const suppression = await avec.repondre('/gestion/frais', { contratsSousMandat, frais: [] });
+    expect([suppression.method, suppression.params.get('contrat')]).toEqual(['DELETE', 'PER-TEST-F2427778']);
+    expect(avec.page.querySelector('[data-test="frais"]')).toBeNull();
     await avec.cliquer('[data-test="calculer"]');
     await avec.repondre('/gestion/frais/annee', {}, 500);
     expect(avec.alerte()).toContain('indisponible');

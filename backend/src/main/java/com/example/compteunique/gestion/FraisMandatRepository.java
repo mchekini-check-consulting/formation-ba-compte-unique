@@ -10,6 +10,8 @@ interface FraisMandatRepository extends JpaRepository<FraisMandat, Long> {
 
 	boolean existsByNumeroContratAndAnneeAndNature(String numeroContrat, short annee, FraisMandat.Nature nature);
 
+	List<FraisMandat> findByNumeroContratOrderById(String numeroContrat);
+
 	void deleteByNumeroContratAndAnneeAndNature(String numeroContrat, short annee, FraisMandat.Nature nature);
 
 }

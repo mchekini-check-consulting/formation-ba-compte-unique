@@ -1,6 +1,7 @@
 package com.example.compteunique.gestion;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyShort;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -98,6 +99,32 @@ class FraisMandatAnnuelTest {
 	private static SupportUc support(String isin, String frais) {
 		return new SupportUc(isin, isin, "OPCVM", "Actions", "PER", 5, true, new BigDecimal(frais), false,
 				BigDecimal.TEN, LocalDate.of(2026, 11, 25), "EUR", "quotidienne", "aucun", "Gestion");
+	}
+
+	@Test
+	@DisplayName("Vidage (PO 30/11) : calculs annuel et test d'un contrat de test supprimés et journalisés, le 31/12 recalcule ; "
+			+ "jamais un contrat souscrit")
+	void suppressionDesFraisDeTest() {
+		dateMetier(2026, 12, 31);
+		tache.verifier();
+		when(positions.contratsDeTest(List.of(NUMERO))).thenReturn(java.util.Set.of(NUMERO));
+		when(positions.contratsDeTest(List.of("PER-CCCFDF85"))).thenReturn(java.util.Set.of());
+		when(base.findByNumeroContratOrderById(NUMERO)).thenAnswer(appel -> List.copyOf(enregistres));
+		org.mockito.Mockito.doAnswer(appel -> enregistres.removeAll(appel.<List<FraisMandat>>getArgument(0))).when(base)
+				.deleteAll(any());
+
+		assertThat(service.supprimerTest(" " + NUMERO + " ")).isEqualTo(1);
+
+		assertThat(enregistres).isEmpty();
+		verify(journal).enregistrer("/test/frais-mandat", NUMERO + ", frais 2026 (ANNUEL)",
+				"encours 55000.00 €, cliente 825.00 €, établissement 625.00 €", "supprimés");
+		tache.verifier();
+		assertThat(enregistres).hasSize(1);
+		for (String autre : new String[] { "PER-CCCFDF85", null }) {
+			assertThatThrownBy(() -> service.supprimerTest(autre)).isInstanceOf(ModeDeGestion.DemandeInvalide.class)
+					.hasMessageContaining("réservée aux contrats de test");
+		}
+		assertThat(enregistres).hasSize(1);
 	}
 
 	@Test
