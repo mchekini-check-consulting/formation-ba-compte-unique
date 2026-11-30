@@ -242,7 +242,7 @@ const STATUTS: Record<OrdreTest['statut'], string> = {
     button.secondaire { background: #fff; color: #0b2545; }
     button.danger { background: #b42318; border-color: #b42318; }
     .ligne { display: flex; flex-wrap: wrap; gap: 8px; }
-    .tableau { overflow-x: auto; border: 1px solid #eef1f5; border-radius: 8px; }
+    .tableau { position: relative; overflow-x: auto; border: 1px solid #eef1f5; border-radius: 8px; }
     table { border-collapse: collapse; width: 100%; font-size: 14px; }
     th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid #eef1f5; }
     th { background: #f4f6fa; white-space: nowrap; }
