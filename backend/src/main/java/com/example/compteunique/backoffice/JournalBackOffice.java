@@ -1,5 +1,6 @@
 package com.example.compteunique.backoffice;
 
+import com.example.compteunique.evenements.RechercheEvenements;
 import java.util.List;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -57,6 +58,17 @@ public class JournalBackOffice {
 	@Transactional(readOnly = true)
 	public List<EvenementRecu> derniers() {
 		return recus.findTop50ByOrderByIdDesc();
+	}
+
+	/** Page de test : les 50 derniers sans filtre, sinon 200 au plus pour ce type et cette date métier. */
+	@Transactional(readOnly = true)
+	public List<EvenementRecu> chercher(RechercheEvenements r) {
+		return r.vide() ? derniers() : recus.chercher(r.type(), r.du(), r.au(), r.limite());
+	}
+
+	@Transactional(readOnly = true)
+	public List<String> types() {
+		return recus.types();
 	}
 
 }

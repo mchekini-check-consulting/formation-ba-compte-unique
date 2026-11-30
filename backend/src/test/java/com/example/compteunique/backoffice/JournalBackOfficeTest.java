@@ -109,17 +109,27 @@ class JournalBackOfficeTest {
 		@SuppressWarnings("unchecked")
 		KafkaOperations<String, String> kafka = mock(KafkaOperations.class);
 		JournalRecette recette = mock(JournalRecette.class);
-		when(evenements.derniersADistribuer()).thenReturn(List.of());
+		when(evenements.chercher(any())).thenReturn(List.of());
+		when(evenements.types()).thenReturn(List.of("OrdreExecute", "ExecutionDuJourTerminee"));
+		when(recus.types()).thenReturn(List.of("OrdreExecute", "StatutProfilModifie"));
+		when(recus.chercher(eq("StatutProfilModifie"), any(), any(), any())).thenReturn(List.of());
 		when(evenements.derniersEnErreur()).thenReturn(List.of());
 		EvenementsTestController routes = new EvenementsTestController(evenements, journal, kafka, configuration, recette);
 		journal.recevoir(message(UUID.randomUUID(), "cliente-2"));
 
-		EvenementsTestController.Etat etat = routes.lire();
+		EvenementsTestController.Etat etat = routes.lire(null, null);
 		routes.envoyerMessageInvalide();
 
 		assertThat(etat.recus()).singleElement().extracting(EvenementsTestController.RecuVue::cle)
 				.isEqualTo("cliente-2");
 		assertThat(etat.aDistribuer()).isEmpty();
+		assertThat(etat.types()).containsExactly("ExecutionDuJourTerminee", "OrdreExecute", "StatutProfilModifie");
+		// Filtre par type et date métier : lu par la base, pas parmi les 50 derniers.
+		LocalDate jour = LocalDate.of(2026, 11, 30);
+		assertThat(routes.lire(" StatutProfilModifie ", jour).recus()).isEmpty();
+		verify(recus).chercher(eq("StatutProfilModifie"), eq(jour), eq(jour), any());
+		routes.lire("OrdreExecute", null);
+		verify(recus).chercher(eq("OrdreExecute"), eq(LocalDate.of(1900, 1, 1)), eq(LocalDate.of(9999, 12, 31)), any());
 		assertThat(etat.enErreur()).isEmpty();
 		verify(kafka).send("cu-epargne.profil_client", "test-message-invalide",
 				EvenementsTestController.MESSAGE_INVALIDE);

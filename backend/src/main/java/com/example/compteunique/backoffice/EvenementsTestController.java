@@ -1,5 +1,9 @@
 package com.example.compteunique.backoffice;
 
+import com.example.compteunique.evenements.RechercheEvenements;
+import org.springframework.web.bind.annotation.RequestParam;
+import java.util.TreeSet;
+import java.util.Set;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -24,7 +28,7 @@ import com.example.compteunique.recette.JournalRecette;
 /**
  * CU-382 (TECH-14) : page de test /test/evenements (sans session, comme les autres pages /test/...).
  * <ul>
- * <li>GET /test/evenements : boîte d'envoi (publié ou en attente), événements reçus par le journal back-office,
+ * <li>GET /test/evenements?type=&amp;date= (facultatifs) : boîte d'envoi (publié ou en attente), événements reçus par le journal back-office,
  * messages en erreur ;</li>
  * <li>POST /test/evenements/message-invalide : envoie un message illisible dans le topic profil-client, pour vérifier
  * qu'il part dans le topic d'erreurs après 3 essais sans bloquer les suivants.</li>
@@ -82,14 +86,20 @@ public class EvenementsTestController {
 
 	}
 
-	public record Etat(List<ADistribuerVue> aDistribuer, List<RecuVue> recus, List<ErreurVue> enErreur) {
+	/** types : tous les types connus, pour le filtre. */
+	public record Etat(List<ADistribuerVue> aDistribuer, List<RecuVue> recus, List<ErreurVue> enErreur,
+			List<String> types) {
 	}
 
 	@GetMapping
-	public Etat lire() {
-		return new Etat(evenements.derniersADistribuer().stream().map(ADistribuerVue::de).toList(),
-				journal.derniers().stream().map(RecuVue::de).toList(),
-				evenements.derniersEnErreur().stream().map(ErreurVue::de).toList());
+	public Etat lire(@RequestParam(name = "type", required = false) String type,
+			@RequestParam(name = "date", required = false) LocalDate date) {
+		RechercheEvenements recherche = new RechercheEvenements(type, date);
+		Set<String> types = new TreeSet<>(evenements.types());
+		types.addAll(journal.types());
+		return new Etat(evenements.chercher(recherche).stream().map(ADistribuerVue::de).toList(),
+				journal.chercher(recherche).stream().map(RecuVue::de).toList(),
+				evenements.derniersEnErreur().stream().map(ErreurVue::de).toList(), List.copyOf(types));
 	}
 
 	@PostMapping("/message-invalide")

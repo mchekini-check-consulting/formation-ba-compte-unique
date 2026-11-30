@@ -103,6 +103,16 @@ class OutilsRecetteIT {
 	}
 
 	@Test
+	@DisplayName("/test/evenements : filtre par type et date métier contre un vrai PostgreSQL ; date illisible refusée (400)")
+	void filtreDesEvenements() throws Exception {
+		http.perform(get("/test/evenements").param("type", "ExecutionDuJourTerminee").param("date", "2026-11-30"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.aDistribuer").isEmpty())
+				.andExpect(jsonPath("$.types").isArray());
+		http.perform(get("/test/evenements").param("type", "Inconnu")).andExpect(status().isOk());
+		http.perform(get("/test/evenements").param("date", "hier")).andExpect(status().isBadRequest());
+	}
+
+	@Test
 	@DisplayName("CU-467 : grille modifiée puis « Revenir aux valeurs par défaut », journal avant / après")
 	void grilleEtValeursParDefaut() throws Exception {
 		http.perform(put("/test/gestion/quotas/DYNAMIQUE")

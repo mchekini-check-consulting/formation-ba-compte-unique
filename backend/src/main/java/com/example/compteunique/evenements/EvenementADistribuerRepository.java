@@ -1,5 +1,8 @@
 package com.example.compteunique.evenements;
 
+import org.springframework.data.repository.query.Param;
+import org.springframework.data.domain.Limit;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,6 +18,15 @@ interface EvenementADistribuerRepository extends JpaRepository<EvenementADistrib
 	List<EvenementADistribuer> enAttente();
 
 	List<EvenementADistribuer> findTop50ByOrderByIdDesc();
+
+	/** Recherche de la page de test : type vide, tous ; dates comprises dans l'intervalle. */
+	@Query("select e from EvenementADistribuer e where (:type = '' or e.type = :type) and e.dateMetier between :du and :au"
+			+ " order by e.id desc")
+	List<EvenementADistribuer> chercher(@Param("type") String type, @Param("du") LocalDate du, @Param("au") LocalDate au,
+			Limit limite);
+
+	@Query("select distinct e.type from EvenementADistribuer e order by e.type")
+	List<String> types();
 
 	Optional<EvenementADistribuer> findByEvenementId(UUID evenementId);
 
