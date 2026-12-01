@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -26,9 +27,11 @@ import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.gestion.FraisDuMandat.HorsMandat;
 import com.example.compteunique.gestion.ModeDeGestion.ContratIntrouvable;
 import com.example.compteunique.gestion.ModeDeGestion.DemandeInvalide;
-import com.example.compteunique.gestion.ModeDeGestion.Mandat;
 import com.example.compteunique.ordres.PositionsContrat;
 import com.example.compteunique.recette.JournalRecette;
+import com.example.compteunique.tarifs.ParametresTarifaires;
+import com.example.compteunique.tarifs.TauxDuContrat;
+import com.example.compteunique.tarifs.TypeFrais;
 
 // CU-314 / CU-338 : frais de la gestion sous mandat plafonnés au taux tout compris, et paramètres modifiables.
 class FraisEtParametresTest {
@@ -37,7 +40,8 @@ class FraisEtParametresTest {
 
 	private final ContratGestionRepository contrats = mock(ContratGestionRepository.class);
 	private final FraisMandatRepository fraisRepo = mock(FraisMandatRepository.class);
-	private final ModeDeGestion gestion = mock(ModeDeGestion.class);
+	private final TauxDuContrat taux = mock(TauxDuContrat.class);
+	private final ParametresTarifaires tarifs = mock(ParametresTarifaires.class);
 	private final PositionsContrat positions = mock(PositionsContrat.class);
 	private final CatalogueService catalogue = mock(CatalogueService.class);
 	private final DateMetier dateMetier = mock(DateMetier.class);
@@ -46,10 +50,10 @@ class FraisEtParametresTest {
 	private final ParametreMandatRepository mandats = mock(ParametreMandatRepository.class);
 	private final ChangementGestionRepository changements = mock(ChangementGestionRepository.class);
 	private final JournalRecette journal = mock(JournalRecette.class);
-	private final FraisDuMandat frais = new FraisDuMandat(contrats, fraisRepo, gestion, positions, catalogue,
+	private final FraisDuMandat frais = new FraisDuMandat(contrats, fraisRepo, taux, positions, catalogue,
 			dateMetier, changements, journal);
 	private final ParametresGestion parametres = new ParametresGestion(grille, quotas, mandats, contrats, dateMetier,
-			journal);
+			journal, tarifs);
 
 	private ContratGestion contrat;
 
@@ -60,7 +64,7 @@ class FraisEtParametresTest {
 		contrat = new ContratGestion("AV-TEST-0001", UUID.randomUUID(), Produit.AV, null, ProfilGestion.EQUILIBRE,
 				LE.toOffsetDateTime());
 		when(contrats.findByNumeroContrat("AV-TEST-0001")).thenReturn(Optional.of(contrat));
-		when(gestion.mandat(Produit.AV)).thenReturn(new Mandat(new BigDecimal("1.50"), new BigDecimal("50000.00")));
+		when(taux.taux("AV-TEST-0001", TypeFrais.MANDAT)).thenReturn(Optional.of(new BigDecimal("1.50")));
 		when(fraisRepo.save(any())).thenAnswer(appel -> appel.getArgument(0));
 		when(positions.encoursParSupport("AV-TEST-0001")).thenReturn(Map.of("CHER", new BigDecimal("60000.00"),
 				"BONMARCHE", new BigDecimal("40000.00")));
@@ -122,7 +126,7 @@ class FraisEtParametresTest {
 		when(grille.findById(1L)).thenReturn(Optional.of(ligne));
 		QuotaNonCoteAv quota = new QuotaNonCoteAv(ProfilGestion.DYNAMIQUE, new BigDecimal("8"), avant);
 		when(quotas.findById(ProfilGestion.DYNAMIQUE)).thenReturn(Optional.of(quota));
-		ParametreMandat mandat = new ParametreMandat(Produit.PER, new BigDecimal("1.5"), new BigDecimal("50000"),
+		ParametreMandat mandat = new ParametreMandat(Produit.PER, new BigDecimal("50000"),
 				avant);
 		when(mandats.findById(Produit.PER)).thenReturn(Optional.of(mandat));
 
@@ -134,6 +138,9 @@ class FraisEtParametresTest {
 				.isEqualByComparingTo("10");
 		assertThat(parametres.modifierMandat(Produit.PER, new BigDecimal("1.20"), new BigDecimal("30000.00"))
 				.getMontantMinimum()).isEqualByComparingTo("30000");
+		verify(tarifs).modifier(Produit.PER, TypeFrais.MANDAT, new BigDecimal("1.20"));
+		when(tarifs.taux(Produit.PER, TypeFrais.MANDAT)).thenReturn(new BigDecimal("1.20"));
+		assertThat(parametres.tauxMandat(Produit.PER)).isEqualByComparingTo("1.20");
 
 		// Décision PO du 30/11/2026 : part du fonds en euros dans la grille, refusée au-delà de 100 % ensemble.
 		assertThat(ligne.getPartFondsEurosPct()).isEqualByComparingTo("30");
@@ -166,8 +173,8 @@ class FraisEtParametresTest {
 		OffsetDateTime le = LE.toOffsetDateTime();
 		when(quotas.findAll()).thenReturn(List.of(new QuotaNonCoteAv(ProfilGestion.DYNAMIQUE, BigDecimal.ONE, le),
 				new QuotaNonCoteAv(ProfilGestion.PRUDENT, BigDecimal.ZERO, le)));
-		when(mandats.findAll()).thenReturn(List.of(new ParametreMandat(Produit.AV, BigDecimal.ONE, BigDecimal.ONE, le),
-				new ParametreMandat(Produit.PER, BigDecimal.ONE, BigDecimal.ONE, le)));
+		when(mandats.findAll()).thenReturn(List.of(new ParametreMandat(Produit.AV, BigDecimal.ONE, le),
+				new ParametreMandat(Produit.PER, BigDecimal.ONE, le)));
 		when(grille.findAllByOrderByProfilAscAnneesMinAsc()).thenReturn(List.of());
 		when(contrats.findTop50ByOrderByIdDesc()).thenReturn(List.of(contrat));
 

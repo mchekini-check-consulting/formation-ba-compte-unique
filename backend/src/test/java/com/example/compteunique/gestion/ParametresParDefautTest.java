@@ -20,6 +20,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.recette.JournalRecette;
+import com.example.compteunique.tarifs.ParametresTarifaires;
 
 // CU-467 : page /test/parametres, « Revenir aux valeurs par défaut » et journal avant / après.
 class ParametresParDefautTest {
@@ -45,7 +46,8 @@ class ParametresParDefautTest {
 		when(quotas.findAll()).thenReturn(List.of(quota, quotaInchange));
 		when(quotas.findById(ProfilGestion.DYNAMIQUE)).thenReturn(Optional.of(quota));
 		ParametresGestion parametres = new ParametresGestion(grille, quotas, mock(ParametreMandatRepository.class),
-				mock(ContratGestionRepository.class), dateMetier, journal);
+				mock(ContratGestionRepository.class), dateMetier, journal,
+				mock(ParametresTarifaires.class));
 
 		parametres.modifierGrille(12L, new BigDecimal("25.00"), new BigDecimal("12.00"), null);
 		parametres.modifierQuota(ProfilGestion.DYNAMIQUE, new BigDecimal("15.00"), null);

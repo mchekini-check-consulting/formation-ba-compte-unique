@@ -34,6 +34,39 @@ export interface ParametresTest {
   quotas: QuotaTest[];
 }
 
+export type TypeFrais = 'UNITES_DE_COMPTE' | 'FONDS_EUROS' | 'GESTION_PILOTEE' | 'MANDAT';
+
+export const TYPES_FRAIS: Record<TypeFrais, string> = {
+  UNITES_DE_COMPTE: 'Unités de compte',
+  FONDS_EUROS: 'Fonds en euros',
+  GESTION_PILOTEE: 'Surcoût de gestion pilotée',
+  MANDAT: 'Mandat, tout compris',
+};
+
+/** CU-529 : taux null = non renseigné (jamais 0). */
+export interface TauxProduit {
+  type: TypeFrais;
+  tauxPct: number | null;
+}
+
+export interface ConditionsTarifaires {
+  produit: ProduitTest;
+  version: string;
+  dateEffet: string;
+  taux: TauxProduit[];
+}
+
+export interface TauxDuContrat extends TauxProduit {
+  version: string;
+  dateEffet: string;
+  origine: 'SOUSCRIPTION' | 'REPRISE';
+}
+
+export interface RepriseTaux {
+  repris: string[];
+  dejaRenseignes: number;
+}
+
 export interface ContratTest {
   numeroContrat: string;
   produit: ProduitTest;
@@ -154,6 +187,26 @@ export class RecetteService {
     return this.http.post<ParametresTest>(`${this.base}/gestion/valeurs-par-defaut`, {});
   }
 
+  tarifs(): Observable<ConditionsTarifaires[]> {
+    return this.http.get<ConditionsTarifaires[]>(`${this.base}/tarifs`);
+  }
+
+  modifierTaux(produit: ProduitTest, type: TypeFrais, tauxPct: number): Observable<ConditionsTarifaires> {
+    return this.http.put<ConditionsTarifaires>(`${this.base}/tarifs/${produit}/${type}`, { tauxPct });
+  }
+
+  tauxInitiaux(): Observable<ConditionsTarifaires[]> {
+    return this.http.post<ConditionsTarifaires[]>(`${this.base}/tarifs/valeurs-initiales`, {});
+  }
+
+  tauxDuContrat(numero: string): Observable<TauxDuContrat[]> {
+    return this.http.get<TauxDuContrat[]>(`${this.base}/tarifs/contrat`, { params: { numero } });
+  }
+
+  reprendreTaux(): Observable<RepriseTaux> {
+    return this.http.post<RepriseTaux>(`${this.base}/gestion/reprise-taux`, {});
+  }
+
   fraisMandat(): Observable<FraisMandatTest> {
     return this.http.get<FraisMandatTest>(`${this.base}/gestion/frais`);
   }
@@ -239,6 +292,13 @@ export const enEuros = (montant: number): string =>
   `${montant.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/[\u202f\u00a0]/g, ' ')} €`;
 
 export const enPourcent = (valeur: number): string => `${valeur.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %`;
+
+/** Taux affiché à deux décimales ; null : « Non renseigné ». */
+export const enTaux = (taux: number | null): string =>
+  taux === null ? 'Non renseigné' : `${taux.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} %`;
+
+/** Date AAAA-MM-JJ affichée JJ/MM/AAAA. */
+export const enJour = (date: string): string => date.split('-').reverse().join('/');
 
 export const leDate = (date: string | null): string =>
   date ? new Date(date).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Paris' }) : '—';

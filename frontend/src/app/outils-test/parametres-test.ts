@@ -2,7 +2,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
-import { LigneGrille, PROFILS_TEST, ParametresTest, QuotaTest, RecetteService, STYLE_TEST, enPourcent, messageRefus, nombreSaisi } from './recette';
+import {
+  ConditionsTarifaires, LigneGrille, PRODUITS_TEST, PROFILS_TEST, ParametresTest, ProduitTest, QuotaTest, RecetteService, STYLE_TEST, TYPES_FRAIS, TauxProduit,
+  enJour, enPourcent, enTaux, messageRefus, nombreSaisi,
+} from './recette';
 
 const INVALIDE = 'Saisissez un pourcentage entre 0 et 100, par exemple 25 ou 12,5.';
 
@@ -68,6 +71,32 @@ const INVALIDE = 'Saisissez un pourcentage entre 0 et 100, par exemple 25 ou 12,
         </div>
         <p class="ligne"><button type="button" data-test="defaut" [disabled]="envoi()" (click)="parDefaut()">Revenir aux valeurs par défaut</button></p>
       }
+      @if (tarifs(); as conditions) {
+        <h2>Taux de frais des produits</h2>
+        <p class="aide">
+          Un nouveau taux vaut seulement pour les nouvelles souscriptions ; les contrats existants gardent le leur. Il s’affiche aussi
+          sur la page publique et dans les documents : remettez les taux initiaux après le test.
+        </p>
+        @for (c of conditions; track c.produit) {
+          <h3>{{ produits[c.produit] }} : conditions {{ c.version }}, en vigueur depuis le {{ enJour(c.dateEffet) }}</h3>
+          <div class="tableau">
+            <table [attr.data-test]="'tarifs-' + c.produit">
+              <thead><tr><th scope="col">Frais</th><th scope="col">Taux par an</th><th scope="col">Nouveau taux (%)</th><th scope="col"><span class="masque">Action</span></th></tr></thead>
+              <tbody>
+                @for (t of c.taux; track t.type) {
+                  <tr>
+                    <td>{{ types[t.type] }}</td>
+                    <td>{{ enTaux(t.tauxPct) }}</td>
+                    <td><input #nouveau class="court" inputmode="decimal" [attr.data-test]="'taux-' + c.produit + '-' + t.type" [attr.aria-label]="types[t.type] + ', ' + produits[c.produit]" /></td>
+                    <td><button type="button" class="secondaire" [disabled]="envoi()" (click)="taux(c.produit, t, nouveau.value); nouveau.value = ''">Enregistrer</button></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+        <p class="ligne"><button type="button" data-test="taux-initiaux" [disabled]="envoi()" (click)="tauxInitiaux()">Revenir aux taux initiaux</button></p>
+      }
     </main>
   `,
   styles: STYLE_TEST,
@@ -77,6 +106,11 @@ export class ParametresTestPage {
   protected readonly profils = PROFILS_TEST;
   protected readonly pourcent = enPourcent;
   protected readonly donnees = signal<ParametresTest | null>(null);
+  protected readonly tarifs = signal<ConditionsTarifaires[] | null>(null);
+  protected readonly produits = PRODUITS_TEST;
+  protected readonly types = TYPES_FRAIS;
+  protected readonly enTaux = enTaux;
+  protected readonly enJour = enJour;
   protected readonly message = signal('');
   protected readonly erreur = signal('');
   protected readonly envoi = signal(false);
@@ -110,6 +144,19 @@ export class ParametresTestPage {
     this.appeler(this.service.modifierQuota(q.profil, part), 'Quota modifié : les versements suivants l’appliquent.');
   }
 
+  protected taux(produit: ProduitTest, t: TauxProduit, saisie: string): void {
+    const nouveau = nombreSaisi(saisie);
+    if (nouveau === null) {
+      this.refuser('Saisissez un pourcentage entre 0 et 100, par exemple 0,70.');
+      return;
+    }
+    this.appeler(this.service.modifierTaux(produit, t.type, nouveau), `${TYPES_FRAIS[t.type]}, ${PRODUITS_TEST[produit]} : ${enTaux(nouveau)} pour les nouvelles souscriptions.`);
+  }
+
+  protected tauxInitiaux(): void {
+    this.appeler(this.service.tauxInitiaux(), 'Taux des produits remis à leurs valeurs initiales.');
+  }
+
   protected parDefaut(): void {
     this.appeler(this.service.valeursParDefaut(), 'Grille et quotas remis à leurs valeurs par défaut.');
   }
@@ -136,6 +183,10 @@ export class ParametresTestPage {
   }
 
   private charger(): void {
+    this.service.tarifs().subscribe({
+      next: (t) => this.tarifs.set(t),
+      error: (refus: HttpErrorResponse) => this.refuser(messageRefus(refus)),
+    });
     this.service.parametres().subscribe({
       next: (d) => this.donnees.set(d),
       error: (refus: HttpErrorResponse) => this.refuser(messageRefus(refus)),

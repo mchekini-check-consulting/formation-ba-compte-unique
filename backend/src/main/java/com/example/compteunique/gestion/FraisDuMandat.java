@@ -20,9 +20,11 @@ import com.example.compteunique.gestion.FraisMandat.Nature;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.ordres.PositionsContrat;
 import com.example.compteunique.recette.JournalRecette;
+import com.example.compteunique.tarifs.TauxDuContrat;
+import com.example.compteunique.tarifs.TypeFrais;
 
 /**
- * CU-314 / CU-338 : frais de la gestion sous mandat. La cliente paie le taux tout compris (1,5 % par an, paramètre)
+ * CU-314 / CU-338 : frais de la gestion sous mandat. La cliente paie le taux tout compris de son contrat (CU-529)
  * sur l'encours ; il couvre les frais de mandat et ceux des supports. Si les supports coûtent plus, l'écart est à la
  * charge de l'établissement. Les frais sont calculés et enregistrés, jamais prélevés ici (décision PO du 26/11/2026) : le
  * prélèvement sera fait par PER-24 (CU-352) et AV-16 (CU-459), après TECH-10. Calcul annuel au 31/12 selon la date métier
@@ -38,19 +40,19 @@ public class FraisDuMandat {
 
 	private final ContratGestionRepository contrats;
 	private final FraisMandatRepository frais;
-	private final ModeDeGestion gestion;
+	private final TauxDuContrat tauxContrats;
 	private final PositionsContrat positions;
 	private final CatalogueService catalogue;
 	private final DateMetier dateMetier;
 	private final ChangementGestionRepository changements;
 	private final JournalRecette journal;
 
-	public FraisDuMandat(ContratGestionRepository contrats, FraisMandatRepository frais, ModeDeGestion gestion,
+	public FraisDuMandat(ContratGestionRepository contrats, FraisMandatRepository frais, TauxDuContrat tauxContrats,
 			PositionsContrat positions, CatalogueService catalogue, DateMetier dateMetier,
 			ChangementGestionRepository changements, JournalRecette journal) {
 		this.contrats = contrats;
 		this.frais = frais;
-		this.gestion = gestion;
+		this.tauxContrats = tauxContrats;
 		this.positions = positions;
 		this.catalogue = catalogue;
 		this.dateMetier = dateMetier;
@@ -143,7 +145,9 @@ public class FraisDuMandat {
 	}
 
 	private FraisMandat calcul(ContratGestion contrat, int annee, Nature nature) {
-		BigDecimal taux = gestion.mandat(contrat.getProduit()).tauxToutComprisPct();
+		// CU-529 : le taux signé, enregistré avec le contrat, jamais celui du produit.
+		BigDecimal taux = tauxContrats.taux(contrat.getNumeroContrat(), TypeFrais.MANDAT)
+				.orElseThrow(TauxDuContrat.TauxNonEnregistres::new);
 		Map<String, BigDecimal> parSupport = positions.encoursParSupport(contrat.getNumeroContrat());
 		BigDecimal encours = BigDecimal.ZERO;
 		BigDecimal coutSupports = BigDecimal.ZERO;

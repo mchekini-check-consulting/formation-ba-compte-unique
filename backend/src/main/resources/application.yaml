@@ -147,25 +147,20 @@ app:
       prudent: ${CATALOGUE_RISQUE_MAX_PRUDENT:3}
       equilibre: ${CATALOGUE_RISQUE_MAX_EQUILIBRE:4}
       dynamique: ${CATALOGUE_RISQUE_MAX_DYNAMIQUE:6}
-    # CU-412 : frais de gestion annuels du contrat sur les unités de compte, en %.
-    frais-contrat:
-      per: ${CATALOGUE_FRAIS_CONTRAT_PER:0.50}
-      av: ${CATALOGUE_FRAIS_CONTRAT_AV:0.65}
+    # CU-529 : les frais de gestion (unités de compte, fonds en euros, gestion pilotée, mandat) sont en base, schéma tarifs.
     # CU-24 (US-00), D1 et D7 du PO : fonds en euros de l'assurance vie, affiché par la page publique et l'espace.
     # Vide = non renseigné, donc non affiché (jamais de valeur inventée). Date au format AAAA-MM-JJ.
     fonds-euros-av:
       taux-brut-vise: ${FONDS_EUROS_AV_TAUX_BRUT_VISE:2.90}
       # PO (27/11/2026) : taux mis à jour chaque 1er janvier, par modification de ce paramètre (aucun changement automatique).
       date-mise-a-jour: ${FONDS_EUROS_AV_DATE_MISE_A_JOUR:2026-01-01}
-      frais-gestion: ${FONDS_EUROS_AV_FRAIS_GESTION:}
       # D7 du PO : taux servi du fonds en euros, non fixé par une story (vide, non affiché).
       taux-servi: ${FONDS_EUROS_AV_TAUX_SERVI:}
     # D1 et décision PO du 28/11/2026 : fonds en euros du PER, taux brut visé et date (mis à jour chaque 1er janvier,
-    # par ce paramètre), frais de gestion de PER-09 ; taux servi non fixé (D7).
+    # par ce paramètre) ; taux servi non fixé (D7).
     fonds-euros-per:
       taux-brut-vise: ${FONDS_EUROS_PER_TAUX_BRUT_VISE:2.90}
       date-mise-a-jour: ${FONDS_EUROS_PER_DATE_MISE_A_JOUR:2026-01-01}
-      frais-gestion: ${FONDS_EUROS_PER_FRAIS_GESTION:0.65}
       taux-servi: ${FONDS_EUROS_PER_TAUX_SERVI:}
     # Lot 6, D7 du PO : regroupement des catégories du catalogue en familles (Monétaire, Obligations, Diversifiés,
     # Actions, Immobilier, Non coté, Produits structurés), non validé : vide. Format « Catégorie:Famille;... ».

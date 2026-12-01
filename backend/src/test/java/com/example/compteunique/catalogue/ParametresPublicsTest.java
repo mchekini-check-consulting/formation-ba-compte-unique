@@ -15,6 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 
 import com.example.compteunique.catalogue.CatalogueService.Produit;
+import com.example.compteunique.tarifs.ParametresTarifaires;
+import com.example.compteunique.tarifs.TypeFrais;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -23,6 +25,8 @@ import tools.jackson.databind.json.JsonMapper;
 class ParametresPublicsTest {
 
 	private final SupportsEligibles eligibles = mock(SupportsEligibles.class);
+
+	private final ParametresTarifaires tarifs = mock(ParametresTarifaires.class);
 
 	@BeforeEach
 	void frais() {
@@ -40,7 +44,7 @@ class ParametresPublicsTest {
 	@DisplayName("La réponse ne contient que les paramètres publics des produits (aucune donnée de cliente), avec un cache "
 			+ "court ; date et frais du fonds en euros non renseignés : null (non affichés)")
 	void seulsLesChampsPublics() {
-		var routes = new ParametresPublicsController(new ParametresPublics(eligibles, "2.90", "", " "));
+		var routes = new ParametresPublicsController(new ParametresPublics(eligibles, tarifs, "2.90", ""));
 
 		var reponse = routes.lire();
 		JsonNode json = JsonMapper.builder().build().valueToTree(reponse.getBody());
@@ -61,7 +65,8 @@ class ParametresPublicsTest {
 	@Test
 	@DisplayName("Paramètres renseignés : date de mise à jour du taux et frais du fonds en euros transmis")
 	void parametresRenseignes() {
-		var vue = new ParametresPublics(eligibles, "2.90", "2026-08-01", "0.60").lire();
+		when(tarifs.taux(Produit.AV, TypeFrais.FONDS_EUROS)).thenReturn(new BigDecimal("0.60"));
+		var vue = new ParametresPublics(eligibles, tarifs, "2.90", "2026-08-01").lire();
 
 		assertThat(vue.fondsEurosAv().dateMiseAJour()).isEqualTo(LocalDate.of(2026, 8, 1));
 		assertThat(vue.fondsEurosAv().fraisGestionPct()).isEqualByComparingTo("0.60");
@@ -71,7 +76,9 @@ class ParametresPublicsTest {
 	@Test
 	@DisplayName("Lot 6 : fonds en euros du PER (frais 0,65 %, D1), taux servi et familles vides par défaut")
 	void fondsEurosPerEtFamilles() {
-		var vue = new ParametresPublics(eligibles, "2.90", "2026-01-01", "", "", "", "", "0.65", "", "", new MockEnvironment()).lire();
+		when(tarifs.taux(Produit.PER, TypeFrais.FONDS_EUROS)).thenReturn(new BigDecimal("0.65"));
+		var vue = new ParametresPublics(eligibles, tarifs, "2.90", "2026-01-01", "", "", "", "", "", new MockEnvironment())
+				.lire();
 
 		assertThat(vue.fondsEurosPer().fraisGestionPct()).isEqualByComparingTo("0.65");
 		assertThat(vue.fondsEurosPer().tauxBrutVisePct()).isNull();
@@ -92,7 +99,7 @@ class ParametresPublicsTest {
 	void mentionsEtFraisEntree() {
 		var configuration = new MockEnvironment().withProperty("app.mentions.taux-non-garanti", "Taux non garanti.")
 				.withProperty("app.mentions.non-cote", "  ").withProperty("app.catalogue.frais-entree.av", "0");
-		var vue = new ParametresPublics(eligibles, "2.90", "", "", "", "", "", "", "", "", configuration).lire();
+		var vue = new ParametresPublics(eligibles, tarifs, "2.90", "", "", "", "", "", "", configuration).lire();
 
 		assertThat(vue.mentions()).containsOnly(java.util.Map.entry("taux-non-garanti", "Taux non garanti."));
 		assertThat(vue.fraisEntreePct().get(Produit.AV)).isEqualByComparingTo("0");
@@ -105,7 +112,7 @@ class ParametresPublicsTest {
 		var configuration = new MockEnvironment()
 				.withProperty("app.infobulles.fonds-euros", "Support sécurisé : {capital-garanti-fonds-euros}")
 				.withProperty("app.infobulles.non-cote", "");
-		var vue = new ParametresPublics(eligibles, "2.90", "", "", "", "", "", "", "", "", configuration).lire();
+		var vue = new ParametresPublics(eligibles, tarifs, "2.90", "", "", "", "", "", "", configuration).lire();
 
 		assertThat(vue.infoBulles()).containsOnly(
 				java.util.Map.entry("fonds-euros", "Support sécurisé : {capital-garanti-fonds-euros}"));

@@ -53,6 +53,9 @@ import com.example.compteunique.ordres.TypeOrdre;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilKyc;
 import com.example.compteunique.profil.Reponses;
+import com.example.compteunique.tarifs.ParametresTarifaires;
+import com.example.compteunique.tarifs.TauxDuContrat;
+import com.example.compteunique.tarifs.TypeFrais;
 
 // CU-314 (PER-07) et CU-338 (AV-07) : critères d'acceptation du choix du mode de gestion.
 class ModeDeGestionTest {
@@ -77,6 +80,9 @@ class ModeDeGestionTest {
 	private final SignalementNonCoteRepository signalements = mock(SignalementNonCoteRepository.class);
 	private final Adequation adequation = mock(Adequation.class);
 
+	private final ParametresTarifaires tarifs = mock(ParametresTarifaires.class);
+	private final TauxDuContrat taux = mock(TauxDuContrat.class);
+
 	private final List<ContratGestion> baseContrats = new ArrayList<>();
 	private final List<ChangementGestion> baseChangements = new ArrayList<>();
 	private final List<Reequilibrage> baseReequilibrages = new ArrayList<>();
@@ -85,7 +91,7 @@ class ModeDeGestionTest {
 
 	private ModeDeGestion service(boolean contratsDeTest) {
 		return new ModeDeGestion(comptes, profils, dateMetier, supports, catalogue, positions, ordres, contrats, changements,
-				mandats, grille, quotas, reequilibrages, signalements, adequation, contratsDeTest);
+				mandats, grille, quotas, reequilibrages, signalements, adequation, tarifs, taux, contratsDeTest);
 	}
 
 	private final ModeDeGestion service = service(true);
@@ -120,8 +126,10 @@ class ModeDeGestionTest {
 		OffsetDateTime maintenant = LE.toOffsetDateTime();
 		for (Produit produit : Produit.values()) {
 			when(mandats.findById(produit)).thenReturn(Optional.of(
-					new ParametreMandat(produit, new BigDecimal("1.50"), new BigDecimal("50000.00"), maintenant)));
+					new ParametreMandat(produit, new BigDecimal("50000.00"), maintenant)));
+			when(tarifs.taux(produit, TypeFrais.MANDAT)).thenReturn(new BigDecimal("1.50"));
 		}
+		when(taux.taux(anyString(), any())).thenReturn(Optional.of(new BigDecimal("1.50")));
 		when(quotas.findById(ProfilGestion.PRUDENT))
 				.thenReturn(Optional.of(new QuotaNonCoteAv(ProfilGestion.PRUDENT, BigDecimal.ZERO, maintenant)));
 		when(quotas.findById(ProfilGestion.EQUILIBRE))
@@ -158,6 +166,19 @@ class ModeDeGestionTest {
 
 	private Etat creer(Produit produit) {
 		return service.creerContratDeTest(JETON, produit);
+	}
+
+	@Test
+	@DisplayName("CU-529 : les taux du produit sont copiés à la création du contrat ; /gestion affiche ensuite le taux du "
+			+ "mandat du contrat (1,5 %), pas celui du produit (1,6 %), et celui du produit sans contrat")
+	void tauxDuContrat() {
+		when(tarifs.taux(Produit.AV, TypeFrais.MANDAT)).thenReturn(new BigDecimal("1.60"));
+		assertThat(service.etat(JETON, Produit.AV).mandat().tauxToutComprisPct()).isEqualByComparingTo("1.60");
+
+		Etat etat = service.creerContratDeTest(JETON, Produit.AV);
+
+		verify(taux).enregistrer(etat.contrat().numeroContrat(), Produit.AV, LE.toOffsetDateTime());
+		assertThat(etat.mandat().tauxToutComprisPct()).isEqualByComparingTo("1.50");
 	}
 
 	@Test

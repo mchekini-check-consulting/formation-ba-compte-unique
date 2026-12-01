@@ -50,8 +50,9 @@ class GestionControllersTest {
 	private final CompteService comptes = mock(CompteService.class);
 	private final CatalogueService catalogue = mock(CatalogueService.class);
 	private final JournalRecette journal = mock(JournalRecette.class);
+	private final RepriseTauxContrats reprise = mock(RepriseTauxContrats.class);
 	private final GestionTestController routesTest = new GestionTestController(parametres, frais, service, comptes,
-			catalogue, journal);
+			catalogue, journal, reprise);
 
 	private static final Etat ETAT = new Etat(Produit.AV, "EQUILIBRE", true,
 			new Mandat(new BigDecimal("1.50"), new BigDecimal("50000.00")), null);
@@ -61,6 +62,15 @@ class GestionControllersTest {
 	void suppressionDesFrais() {
 		assertThat(routesTest.supprimerFrais("AV-TEST-0001").frais()).isEmpty();
 		verify(frais).supprimerTest("AV-TEST-0001");
+	}
+
+	@Test
+	@DisplayName("CU-529 : /test/gestion/reprise-taux rejoue la reprise et la journalise")
+	void repriseDesTaux() {
+		when(reprise.executer()).thenReturn(new RepriseTauxContrats.Resultat(List.of("AV-20288744"), 11));
+		assertThat(routesTest.reprendreLesTaux().repris()).containsExactly("AV-20288744");
+		verify(journal).enregistrer("/test/contrats", "Reprise des taux de frais", null,
+				"contrats repris : 1, déjà renseignés : 11");
 	}
 
 	@Test
@@ -106,7 +116,7 @@ class GestionControllersTest {
 	void routesDeTest() {
 		GrilleHorizonPer ligne = new GrilleHorizonPer(ProfilGestion.DYNAMIQUE, 10, BigDecimal.TEN, BigDecimal.ONE, LE);
 		QuotaNonCoteAv quota = new QuotaNonCoteAv(ProfilGestion.DYNAMIQUE, new BigDecimal("8"), LE);
-		ParametreMandat mandat = new ParametreMandat(Produit.PER, new BigDecimal("1.5"), new BigDecimal("50000"), LE);
+		ParametreMandat mandat = new ParametreMandat(Produit.PER, new BigDecimal("50000"), LE);
 		ContratGestion contrat = new ContratGestion("PER-TEST-1", UUID.randomUUID(), Produit.PER, 2041,
 				ProfilGestion.EQUILIBRE, LE);
 		FraisMandat calcule = new FraisMandat("PER-TEST-1", 2026, FraisMandat.Nature.TEST, LE, BigDecimal.TEN, BigDecimal.ONE, BigDecimal.ONE,

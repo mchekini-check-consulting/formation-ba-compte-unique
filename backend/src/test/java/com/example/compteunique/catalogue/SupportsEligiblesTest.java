@@ -18,14 +18,16 @@ import org.junit.jupiter.api.Test;
 
 import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.catalogue.SupportsEligibles.SupportEligible;
+import com.example.compteunique.tarifs.ParametresTarifaires;
+import com.example.compteunique.tarifs.TypeFrais;
 
 // CU-412 (CAT-01B) : règles du service « lister les supports éligibles », sur le fichier de recette
 // catalogue_uc_2026-11-23.csv (joint à CU-337), chargé dans une base simulée.
 class SupportsEligiblesTest {
 
 	private final SupportRepository supports = mock(SupportRepository.class);
-	private final SupportsEligibles service = new SupportsEligibles(supports, 3, 4, 6, new BigDecimal("0.50"),
-			new BigDecimal("0.65"));
+	private final ParametresTarifaires tarifs = mock(ParametresTarifaires.class);
+	private final SupportsEligibles service = new SupportsEligibles(supports, 3, 4, 6, tarifs);
 
 	@BeforeEach
 	void catalogueDeRecette() {
@@ -68,7 +70,7 @@ class SupportsEligiblesTest {
 	@Test
 	@DisplayName("Le niveau 7 n'est jamais proposé en ligne, même si la matrice était réglée au-delà de 6")
 	void niveau7Jamais() {
-		SupportsEligibles matriceTropLarge = new SupportsEligibles(supports, 7, 7, 7, BigDecimal.ONE, BigDecimal.ONE);
+		SupportsEligibles matriceTropLarge = new SupportsEligibles(supports, 7, 7, 7, tarifs);
 
 		assertThat(matriceTropLarge.lister(Produit.AV, "DYNAMIQUE")).noneMatch(s -> s.niveauRisque() == 7);
 	}
@@ -110,6 +112,8 @@ class SupportsEligiblesTest {
 	@Test
 	@DisplayName("Critère 8 : frais de gestion du contrat (0,50 % PER, 0,65 % AV) distincts des frais du support")
 	void fraisSepares() {
+		when(tarifs.taux(Produit.PER, TypeFrais.UNITES_DE_COMPTE)).thenReturn(new BigDecimal("0.50"));
+		when(tarifs.taux(Produit.AV, TypeFrais.UNITES_DE_COMPTE)).thenReturn(new BigDecimal("0.65"));
 		assertThat(service.fraisContrat(Produit.PER)).isEqualByComparingTo("0.50");
 		assertThat(service.fraisContrat(Produit.AV)).isEqualByComparingTo("0.65");
 		// AV-07 : maximum de risque par profil, lu par le module Gestion.

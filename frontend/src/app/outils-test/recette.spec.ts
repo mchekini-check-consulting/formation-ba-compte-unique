@@ -105,6 +105,7 @@ describe('Outils de recette', () => {
       quotas: [{ profil: 'DYNAMIQUE', partMinNonCotePct: 8, defautNonCotePct: 8 }, { profil: 'PRUDENT', partMinNonCotePct: 0, defautNonCotePct: null }],
     };
     const { page, http, repondre, cliquer, alerte } = await ouvrir(ParametresTestPage);
+    await repondre('/tarifs', []);
     await repondre('/gestion', donnees);
     expect(page.querySelector('[data-test="grille"] tbody tr')!.textContent).toContain('10 % et 8 %');
     const champ = (n: number) => page.querySelectorAll<HTMLInputElement>('[data-test="grille"] input')[n];
@@ -115,6 +116,7 @@ describe('Outils de recette', () => {
     champ(1).value = '12,5';
     await cliquer('[data-test="grille"] button');
     expect((await repondre('/gestion/grille/12', {})).body).toEqual({ partMinFaibleRisquePct: 25, partMinNonCotePct: 12.5 });
+    await repondre('/tarifs', []);
     await repondre('/gestion', donnees);
     expect(page.querySelector('[role=status]')?.textContent).toContain('Grille modifiée');
     page.querySelector<HTMLInputElement>('[data-test="quotas"] input')!.value = 'x';
@@ -126,6 +128,7 @@ describe('Outils de recette', () => {
     expect(alerte()).toBe('Refus du serveur');
     await cliquer('[data-test="defaut"]');
     await repondre('/gestion/valeurs-par-defaut', donnees);
+    await repondre('/tarifs', []);
     await repondre('/gestion', donnees);
     expect(page.querySelector('[role=status]')?.textContent).toContain('valeurs par défaut');
     http.verify();
@@ -133,8 +136,38 @@ describe('Outils de recette', () => {
 
   it('CU-467 : page indisponible', async () => {
     const { repondre, alerte } = await ouvrir(ParametresTestPage);
+    await repondre('/tarifs', {}, 404);
     await repondre('/gestion', {}, 404);
     expect(alerte()).toContain('indisponible');
+  });
+
+  it('CU-529 : taux d’un produit modifié pour les nouvelles souscriptions, saisie refusée, retour aux taux initiaux', async () => {
+    const tarifs = [
+      { produit: 'AV', version: 'AV-2026-11-25', dateEffet: '2026-11-25', taux: [{ type: 'UNITES_DE_COMPTE', tauxPct: 0.65 }, { type: 'FONDS_EUROS', tauxPct: null }] },
+    ];
+    const { page, repondre, cliquer, alerte } = await ouvrir(ParametresTestPage);
+    const charger = async () => {
+      await repondre('/tarifs', tarifs);
+      await repondre('/gestion', { grille: [], quotas: [] });
+    };
+    await charger();
+    expect(page.querySelector('h3')?.textContent).toContain('AV-2026-11-25, en vigueur depuis le 25/11/2026');
+    const table = page.querySelector('[data-test="tarifs-AV"]')!;
+    expect([...table.querySelectorAll('tbody tr td:nth-child(2)')].map((c) => c.textContent?.replace(/\s/g, ' '))).toEqual(['0,65 %', 'Non renseigné']);
+    const champ = page.querySelector<HTMLInputElement>('[data-test="taux-AV-UNITES_DE_COMPTE"]')!;
+    champ.value = 'abc';
+    await cliquer('[data-test="tarifs-AV"] button');
+    expect(alerte()).toContain('par exemple 0,70');
+    champ.value = '0,70';
+    await cliquer('[data-test="tarifs-AV"] button');
+    const appel = await repondre('/tarifs/AV/UNITES_DE_COMPTE', {});
+    expect([appel.method, appel.body]).toEqual(['PUT', { tauxPct: 0.7 }]);
+    await charger();
+    expect(page.querySelector('[role=status]')?.textContent?.replace(/\s/g, ' ')).toContain('0,70 % pour les nouvelles souscriptions');
+    await cliquer('[data-test="taux-initiaux"]');
+    expect((await repondre('/tarifs/valeurs-initiales', [])).method).toBe('POST');
+    await charger();
+    expect(page.querySelector('[role=status]')?.textContent).toContain('valeurs initiales');
   });
 
   it('CU-470 / CU-480 : encours, frais réels, 1,5 % à la cliente, écart à l’établissement ; calcul « test »', async () => {

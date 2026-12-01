@@ -37,6 +37,9 @@ import com.example.compteunique.ordres.PositionsContrat;
 import com.example.compteunique.ordres.TypeOrdre;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilKyc;
+import com.example.compteunique.tarifs.ParametresTarifaires;
+import com.example.compteunique.tarifs.TauxDuContrat;
+import com.example.compteunique.tarifs.TypeFrais;
 
 /**
  * CU-314 (PER-07) et CU-338 (AV-07) : fonctions publiques du module Gestion (ADR-001, règle 1).
@@ -64,7 +67,7 @@ public class ModeDeGestion {
 
 	private static final int MONTANT_ECHELLE_MAX = 2;
 
-	/** Paramètres du mandat affichés avant validation. */
+	/** Paramètres du mandat affichés avant validation ; taux : celui du contrat, ou du produit sans contrat (CU-529). */
 	public record Mandat(BigDecimal tauxToutComprisPct, BigDecimal montantMinimum) {
 	}
 
@@ -114,6 +117,8 @@ public class ModeDeGestion {
 	private final ReequilibrageRepository reequilibrages;
 	private final SignalementNonCoteRepository signalements;
 	private final Adequation adequation;
+	private final ParametresTarifaires tarifs;
+	private final TauxDuContrat tauxContrats;
 	private final boolean contratsDeTest;
 
 	@Autowired
@@ -123,6 +128,7 @@ public class ModeDeGestion {
 			ContratGestionRepository contrats, ChangementGestionRepository changements,
 			ParametreMandatRepository mandats, GrilleHorizonPerRepository grille, QuotaNonCoteAvRepository quotas,
 			ReequilibrageRepository reequilibrages, SignalementNonCoteRepository signalements, Adequation adequation,
+			ParametresTarifaires tarifs, TauxDuContrat tauxContrats,
 			@Value("${app.test.ordres-simules:false}") boolean contratsDeTest) {
 		this.comptes = comptes;
 		this.profils = profils;
@@ -139,6 +145,8 @@ public class ModeDeGestion {
 		this.reequilibrages = reequilibrages;
 		this.signalements = signalements;
 		this.adequation = adequation;
+		this.tarifs = tarifs;
+		this.tauxContrats = tauxContrats;
 		this.contratsDeTest = contratsDeTest;
 	}
 
@@ -226,6 +234,8 @@ public class ModeDeGestion {
 				maintenant));
 		changements.save(new ChangementGestion(numeroContrat, contrat.getMode(), contrat.getProfil(),
 				horizon(contrat), maintenant));
+		// CU-529 : les taux de frais du produit en vigueur sont copiés dans le contrat.
+		tauxContrats.enregistrer(numeroContrat, produit, maintenant);
 		return contrat;
 	}
 
@@ -332,15 +342,25 @@ public class ModeDeGestion {
 				.orElse(new Contraintes(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, horizon, false));
 	}
 
-	/** Mandat : paramètres du produit (taux tout compris, montant minimum). */
+	/** Mandat : paramètres du produit pour une nouvelle souscription (taux tout compris, montant minimum). */
 	@Transactional(readOnly = true)
 	public Mandat mandat(Produit produit) {
-		return mandats.findById(produit).map(m -> new Mandat(m.getTauxToutComprisPct(), m.getMontantMinimum()))
+		return new Mandat(tarifs.taux(produit, TypeFrais.MANDAT), minimumDuMandat(produit));
+	}
+
+	/** CU-529 : taux du mandat enregistré avec le contrat, jamais celui du produit. */
+	private Mandat mandat(ContratGestion contrat) {
+		return new Mandat(tauxContrats.taux(contrat.getNumeroContrat(), TypeFrais.MANDAT).orElse(null),
+				minimumDuMandat(contrat.getProduit()));
+	}
+
+	private BigDecimal minimumDuMandat(Produit produit) {
+		return mandats.findById(produit).map(ParametreMandat::getMontantMinimum)
 				.orElseThrow(() -> new IllegalStateException("Paramètres du mandat absents pour " + produit));
 	}
 
 	private void verifierMinimumDuMandat(ContratGestion contrat) {
-		BigDecimal minimum = mandat(contrat.getProduit()).montantMinimum();
+		BigDecimal minimum = minimumDuMandat(contrat.getProduit());
 		BigDecimal encours = encours(contrat.getNumeroContrat());
 		if (encours.compareTo(minimum) < 0) {
 			throw new ChoixRefuse("La gestion sous mandat demande un encours d'au moins " + euros(minimum)
@@ -497,7 +517,8 @@ public class ModeDeGestion {
 
 	private Etat etat(UUID cliente, Produit produit, Optional<ContratGestion> contrat) {
 		String investisseur = profils.profilValide(cliente).map(ProfilKyc::getProfilInvestisseur).orElse(null);
-		return new Etat(produit, investisseur, contratsDeTest, mandat(produit), contrat.map(this::vue).orElse(null));
+		return new Etat(produit, investisseur, contratsDeTest,
+				contrat.map(this::mandat).orElseGet(() -> mandat(produit)), contrat.map(this::vue).orElse(null));
 	}
 
 	private ContratVue vue(ContratGestion contrat) {
