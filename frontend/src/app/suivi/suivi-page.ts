@@ -1,0 +1,215 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, inject, signal } from '@angular/core';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { LIBELLE_MODE, PROFILS } from '../gestion/gestion';
+import { Mention } from '../pedagogie/mention';
+import { TauxFondsEuros } from '../supports/taux-fonds-euros';
+import { DetailContrat, LIBELLES_FRAIS, LigneSupport, SuiviService, gainSigne, jourMois, montant, pourcentageSigne, sens } from './suivi';
+
+type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
+
+// AV-09 (CU-334) et PER-10 (CU-317) : « Suivre mon contrat » (?contrat=<numéro>). Épargne par support (parts, PMP,
+// somme investie, valeur actuelle, gain, variation, part du contrat), fonds en euros (taux et crédit des intérêts en
+// paramètres), taux de frais du contrat (CU-529), historique des versements et versements en cours. Aucun calcul ici :
+// tout vient de GET /suivi/contrats/{numero} (décisions PO du 02/12/2026, S1 à S10).
+@Component({
+  selector: 'app-suivi-page',
+  imports: [Mention, RouterLink, TauxFondsEuros],
+  template: `
+    <div class="page suivi">
+      @switch (etat()) {
+        @case ('chargement') {
+          <p>Chargement…</p>
+        }
+        @case ('refuse') {
+          <p class="erreur" role="alert" data-test="refus">Ce contrat n'est pas accessible.</p>
+          <p><a routerLink="/espace" fragment="contrats">Revenir à mes contrats</a></p>
+        }
+        @case ('indisponible') {
+          <p class="erreur" role="alert">Le suivi de votre contrat est momentanément indisponible. Réessayez plus tard.</p>
+        }
+        @case ('affiche') {
+          @let d = detail()!;
+          <h1>{{ d.produit === 'PER' ? 'Mon PER' : 'Mon assurance vie' }} <span class="numero">{{ d.numeroContrat }}</span></h1>
+          <p class="lead">Gestion {{ gestion(d) }}</p>
+
+          <div class="synthese" data-test="synthese">
+            <div><span>Valeur de mon épargne au {{ jourMois(d.dateValorisation) }}</span><b data-test="total">{{ montant(d.total) }}</b></div>
+            <div><span>Somme investie</span><b data-test="somme-investie">{{ montant(d.sommeInvestie) }}</b></div>
+          </div>
+
+          <h2>Mon épargne par support</h2>
+          @if (d.supports.length === 0) {
+            <p class="detail" data-test="sans-epargne">Aucun versement n'a encore été exécuté sur ce contrat.</p>
+          } @else {
+            <div class="defilement">
+              <table class="supports" data-test="supports">
+                <thead>
+                  <tr>
+                    <th scope="col">Support</th>
+                    <th scope="col">Parts</th>
+                    <th scope="col">Prix moyen d'achat</th>
+                    <th scope="col">Somme investie</th>
+                    <th scope="col">Valeur liquidative</th>
+                    <th scope="col">Valeur actuelle</th>
+                    <th scope="col">Gain</th>
+                    <th scope="col">Variation</th>
+                    <th scope="col">Part du contrat</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (l of d.supports; track l.codeSupport) {
+                    <tr [attr.data-support]="l.codeSupport">
+                      <th scope="row">
+                        {{ l.nom }}
+                        @if (l.retire) {
+                          <span class="retire" data-test="retire">retiré du catalogue</span>
+                        }
+                      </th>
+                      <td>{{ l.nombreParts == null ? '—' : parts(l.nombreParts) }}</td>
+                      <td>@if (l.prixMoyen == null) {—} @else {<span class="montant">{{ montant(l.prixMoyen) }}</span>}</td>
+                      <td><span class="montant">{{ montant(l.sommeInvestie) }}</span></td>
+                      <td data-test="vl">@if (l.valeurLiquidative == null) {—} @else {<span class="montant">{{ montant(l.valeurLiquidative) }}</span> au {{ jourMois(l.dateVl!) }}}</td>
+                      <td><span class="montant">{{ montant(l.valeurActuelle) }}</span></td>
+                      <td [class]="sens(l.gain)" data-test="gain">@if (l.gain == null) {—} @else {<span class="montant">{{ gainSigne(l.gain) }}</span>{{ l.gainPct == null ? '' : ' (' + pourcentageSigne(l.gainPct) + ')' }}}</td>
+                      <td [class]="sens(l.variationPct)" data-test="variation">{{ variation(l) }}@if (variation(l) !== '—' && l.gainDuJour != null) { · <span class="montant">{{ gainSigne(l.gainDuJour) }}</span>}</td>
+                      <td data-test="part">{{ partDuContrat(l.partPct) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+
+          <h2>Fonds en euros</h2>
+          <app-taux-fonds-euros [produit]="d.produit" />
+          <app-mention cle="interets-fonds-euros" />
+
+          <h2>Unités de compte</h2>
+          <app-mention cle="perte-capital-uc" />
+          <app-mention cle="performances-passees" />
+          @if (d.produit === 'PER') {
+            <app-mention cle="gains-per" />
+          }
+
+          @if (d.frais.length) {
+            <h2>Frais de mon contrat</h2>
+            <ul class="frais" data-test="frais">
+              @for (f of d.frais; track f.type) {
+                <li>{{ libellesFrais[f.type] }} : <b>{{ taux(f.tauxPct) }} par an</b></li>
+              }
+            </ul>
+          }
+
+          <h2>Mes versements</h2>
+          @if (d.versementsEnCours.length) {
+            <h3>En cours</h3>
+            <table class="versements" data-test="versements-en-cours">
+              <thead><tr><th scope="col">Support</th><th scope="col">Montant</th><th scope="col">Demandé le</th><th scope="col">Exécution prévue le</th></tr></thead>
+              <tbody>
+                @for (v of d.versementsEnCours; track v.id) {
+                  <tr><td>{{ v.support }}</td><td><span class="montant">{{ montant(v.montant) }}</span></td><td>{{ jourParis(v.demandeLe) }}</td><td>{{ jourMois(v.dateExecutionPrevue) }}</td></tr>
+                }
+              </tbody>
+            </table>
+            <p class="detail">Les versements en cours ne sont comptés ni dans la valeur de l'épargne ni dans la somme investie.</p>
+          }
+          @if (d.versements.length) {
+            <table class="versements" data-test="versements">
+              <thead><tr><th scope="col">Date</th><th scope="col">Support</th><th scope="col">Montant</th></tr></thead>
+              <tbody>
+                @for (v of d.versements; track $index) {
+                  <tr><td>{{ jourMois(v.date) }}</td><td>{{ v.support }}</td><td><span class="montant">{{ montant(v.montant) }}</span></td></tr>
+                }
+              </tbody>
+            </table>
+          } @else if (d.versementsEnCours.length) {
+            <!-- PO 02/12/2026 : versement en cours, aucun exécuté. -->
+            <p class="detail" data-test="versements-a-venir">Vos versements apparaîtront ici une fois investis.</p>
+          } @else {
+            <!-- PO 02/12/2026 : ni versement exécuté ni versement en cours. -->
+            <p class="detail" data-test="aucun-versement">Aucun versement pour le moment.</p>
+          }
+        }
+      }
+    </div>
+  `,
+  styles: `
+    .numero { font-size: 0.6em; color: #5b6880; font-weight: 400; }
+    .synthese { display: flex; gap: 24px; flex-wrap: wrap; margin: 12px 0 20px; }
+    .synthese div { display: flex; flex-direction: column; }
+    .synthese b { font-size: 22px; }
+    .defilement { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; margin: 8px 0 16px; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e3e8f0; vertical-align: top; }
+    .retire { display: block; font-size: 12px; font-weight: 400; color: #8a4b00; }
+    .hausse { color: #137333; }
+    .baisse { color: #b3261e; }
+    .frais { padding-left: 18px; }
+    /* PO 02/12/2026 : un montant ne passe jamais à la ligne, dans aucune colonne. */
+    .montant, .synthese b { white-space: nowrap; }
+  `,
+})
+export class SuiviPage {
+  private readonly suivi = inject(SuiviService);
+  protected readonly etat = signal<Etat>('chargement');
+  protected readonly detail = signal<DetailContrat | null>(null);
+  protected readonly libellesFrais = LIBELLES_FRAIS;
+  protected readonly montant = montant;
+  protected readonly gainSigne = gainSigne;
+  protected readonly pourcentageSigne = pourcentageSigne;
+  protected readonly jourMois = jourMois;
+  protected readonly sens = sens;
+
+  constructor() {
+    const numero = inject(ActivatedRoute).snapshot.queryParamMap.get('contrat') ?? '';
+    if (!numero) {
+      this.etat.set('refuse');
+      return;
+    }
+    this.suivi.detail(numero).subscribe({
+      next: (d) => {
+        this.detail.set(d);
+        this.etat.set('affiche');
+      },
+      error: (erreur: HttpErrorResponse) => {
+        // 401 : retour à la connexion par l'intercepteur sessionFermee (CU-169).
+        if (erreur.status === 403) {
+          this.etat.set('refuse');
+        } else if (erreur.status !== 401) {
+          this.etat.set('indisponible');
+        }
+      },
+    });
+  }
+
+  protected gestion(d: DetailContrat): string {
+    return d.mode === 'LIBRE' ? 'libre' : `${LIBELLE_MODE[d.mode].toLowerCase()} · profil ${PROFILS[d.profil]}`;
+  }
+
+  /** S2 : « +0,78 % (Variation du 01/12 au 02/12) · +25,20 € » ; « — » si une seule VL est connue. */
+  protected variation(l: LigneSupport): string {
+    if (l.variationPct == null || l.variationDepuis == null || l.dateVl == null) {
+      return '—';
+    }
+    // Le gain du jour est ajouté par le gabarit, dans un montant insécable.
+    return `${pourcentageSigne(l.variationPct)} (Variation du ${jourMois(l.variationDepuis, false)} au ${jourMois(l.dateVl, false)})`;
+  }
+
+  protected parts(valeur: number): string {
+    return valeur.toLocaleString('fr-FR', { maximumFractionDigits: 6 });
+  }
+
+  protected partDuContrat(valeur: number): string {
+    return `${valeur.toFixed(2).replace('.', ',')} %`;
+  }
+
+  protected taux(valeur: number): string {
+    return `${valeur.toFixed(2).replace('.', ',')} %`;
+  }
+
+  /** Date d'une demande, à Paris : « 02/12/2026 ». */
+  protected jourParis(iso: string): string {
+    return new Date(iso).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' });
+  }
+}

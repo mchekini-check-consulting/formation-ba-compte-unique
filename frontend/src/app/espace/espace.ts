@@ -12,6 +12,7 @@ import { GestionService, LIBELLE_MODE, LigneContrat, PROFILS } from '../gestion/
 import { pourcentage } from '../livret-a/parametres';
 import { DemandeLivretA, LIBELLES_DEMANDE, LivretAService } from '../livret-a/livret-a';
 import { CREDITS, EPARGNE, Produit } from './produits';
+import { SuiviService, Valorisation, jourMois, montant } from '../suivi/suivi';
 
 type EtatComptes = { lu: false } | { lu: true; erreur: boolean; comptes: Compte[] };
 
@@ -33,6 +34,9 @@ export class Espace {
   private readonly gestions = inject(GestionService);
   private readonly livrets = inject(LivretAService);
   private readonly suivi = inject(SuiviSession);
+  private readonly suiviEpargne = inject(SuiviService);
+  /** AV-09 / PER-10 : valeur de chaque contrat (null tant qu'elle n'est pas lue, [] si indisponible). */
+  private readonly valorisations = signal<Valorisation[] | null>(null);
   private readonly etat = signal<EtatComptes>({ lu: false });
 
   /** CU-24 et PO 28/11 : taux du fonds en euros du PER et de l'assurance vie (paramètres publics), absents tant qu'ils ne sont pas lus. */
@@ -107,6 +111,7 @@ export class Espace {
           error: () => undefined,
         });
         this.gestions.contrats().subscribe({ next: (c) => this.contrats.set(c), error: () => this.erreurContrats.set(true) });
+        this.suiviEpargne.contrats().subscribe({ next: (v) => this.valorisations.set(v), error: () => this.valorisations.set([]) });
         this.livrets.etat().subscribe({ next: (e) => this.demandeLivretA.set(e.demande), error: () => undefined });
       },
       error: () => undefined,
@@ -129,6 +134,27 @@ export class Espace {
     const cle = produit.nom === 'PER' ? 'PER' : produit.nom === 'Assurance-vie' ? 'AV' : null;
     const frais = cle ? this.fraisUcPct()[cle] : undefined;
     return frais == null ? null : pourcentage(frais);
+  }
+
+  /** AV-09 / PER-10 : « 1 234,56 € au 02/12/2026 », calculé par le backend ; indisponible sinon. */
+  protected valorisation(numeroContrat: string): string {
+    const liste = this.valorisations();
+    if (liste == null) {
+      return '…';
+    }
+    const v = liste.find((x) => x.numeroContrat === numeroContrat);
+    return v ? `${montant(v.total)} au ${jourMois(v.dateValorisation)}` : 'Valorisation indisponible';
+  }
+
+  /** Synthèse « Placements » : valeur de l'ensemble des contrats, si elle est connue. */
+  protected placements(): string {
+    const liste = this.valorisations();
+    if (!liste?.length) {
+      return '';
+    }
+    // Date de la valeur la plus récente parmi les contrats (dates ISO : l'ordre alphabétique est l'ordre des jours).
+    const date = liste.map((v) => v.dateValorisation).reduce((a, b) => (b > a ? b : a));
+    return ` · ${montant(liste.reduce((s, v) => s + v.total, 0))} au ${jourMois(date)}`;
   }
 
   protected libelleProduit(produit: string): string {

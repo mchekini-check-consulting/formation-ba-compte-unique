@@ -3,7 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { catchError, of } from 'rxjs';
 import { ParametresPublics, SupportsService } from '../supports/supports';
 
-export type CleMention = 'taux-non-garanti' | 'perte-capital-uc' | 'performances-passees' | 'non-cote';
+export type CleMention = 'taux-non-garanti' | 'perte-capital-uc' | 'performances-passees' | 'non-cote' | 'interets-fonds-euros' | 'gains-per';
 
 // Lot 7 (PO, 28/11/2026) : mention réglementaire affichée là où elle s'applique. Le texte est un paramètre
 // (MENTION_* de helm.yaml, lu par GET /catalogue/parametres-publics) : vide ou illisible, rien ne s'affiche.

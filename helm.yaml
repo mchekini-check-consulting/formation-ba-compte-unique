@@ -71,6 +71,11 @@ applications:
         value: "Les performances passées ne préjugent pas des performances futures."
       - key: MENTION_NON_COTE
         value: "Ce support non coté peut être difficile à revendre : le délai de sortie peut être long et sa valeur peut baisser. Le capital investi n'est pas garanti."
+      # AV-09 / PER-10 (PO, 02/12/2026, S5 et S9) : crédit des intérêts du fonds en euros et gains du PER.
+      - key: MENTION_INTERETS_FONDS_EUROS
+        value: "Les intérêts du fonds en euros sont calculés au 31 décembre et crédités entre mi-janvier et mi-février. Une fois crédités, ils sont définitivement acquis."
+      - key: MENTION_GAINS_PER
+        value: "Vos gains restent dans votre PER jusqu'à la retraite, sauf cas de déblocage anticipé prévus par la loi."
       # Lot 7 (PO, 29/11/2026) : info-bulles d'une phrase, à relire par le PO puis valider par la conformité.
       # {cle} reprend la mention de même clé (une seule source) ; une valeur vide retire l'info-bulle.
       - key: INFOBULLE_UNITE_DE_COMPTE
@@ -210,9 +215,9 @@ applications:
       # Mes opérations d’un contrat (PER-14).
       - key: FONCTIONNALITE_OPERATIONS_CONTRAT
         value: "false"
-      # Suivre mon contrat : valeur, gains et frais (PER-09, AV-09).
+      # Suivre mon contrat : valeur, gains et frais (PER-10 CU-317, AV-09 CU-334) ; PO 02/12/2026 : dev et qualif.
       - key: FONCTIONNALITE_SUIVI_CONTRAT
-        value: "false"
+        value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
       # Programmer des versements sur un PER ou une assurance vie (PER-13, AV-04).
       - key: FONCTIONNALITE_VERSEMENTS_PROGRAMMES
         value: "false"

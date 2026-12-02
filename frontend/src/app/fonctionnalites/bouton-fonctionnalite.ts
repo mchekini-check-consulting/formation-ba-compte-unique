@@ -16,7 +16,7 @@ let suivant = 0;
   template: `
     <ng-template #contenu><ng-content /></ng-template>
     @if (lien(); as page) {
-      <a [class]="classe()" [routerLink]="page" [attr.data-fonctionnalite]="cle()" data-etat="disponible"><ng-container *ngTemplateOutlet="contenu" /></a>
+      <a [class]="classe()" [routerLink]="page" [queryParams]="parametres()" [attr.data-fonctionnalite]="cle()" data-etat="disponible"><ng-container *ngTemplateOutlet="contenu" /></a>
     } @else {
       <button type="button" [class]="classe() + ' bientot'" aria-disabled="true" [attr.aria-describedby]="idPhrase"
               [title]="fonctionnalite().phrase" [attr.data-fonctionnalite]="cle()" data-etat="bientot">
@@ -37,6 +37,8 @@ export class BoutonFonctionnalite {
   readonly classe = input('');
   /** Phrase « Bientôt » visible sous le bouton ; sinon infobulle et lecteur d'écran seulement (en-tête). */
   readonly phraseVisible = input(true);
+  /** Paramètres de la page ouverte (ex. { contrat: 'AV-…' } pour « Suivre mon contrat »). */
+  readonly parametres = input<Record<string, string> | null>(null);
 
   private readonly etats = toSignal(inject(FonctionnalitesService).etats(), { initialValue: {} as EtatsFonctionnalites });
   protected readonly idPhrase = `bientot-${++suivant}`;

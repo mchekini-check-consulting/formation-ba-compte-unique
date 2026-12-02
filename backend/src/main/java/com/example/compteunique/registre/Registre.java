@@ -39,8 +39,15 @@ import com.example.compteunique.registre.MouvementRegistre.Type;
 @Loggable
 public class Registre {
 
-	/** Position d'un contrat sur un support : parts (vides pour le fonds en euros) et montant investi ou solde. */
-	public record PositionContrat(String codeSupport, BigDecimal nombreParts, BigDecimal montant) {
+	/**
+	 * Position d'un contrat sur un support : parts (vides pour le fonds en euros), montant investi ou solde, et prix moyen
+	 * d'achat en pleine précision (vide pour le fonds en euros ; AV-09 CU-334 : il ne change pas à la vente).
+	 */
+	public record PositionContrat(String codeSupport, BigDecimal nombreParts, BigDecimal montant, BigDecimal prixMoyen) {
+	}
+
+	/** AV-09 (CU-334) / PER-10 (CU-317) : un versement exécuté, une ligne par support. */
+	public record VersementExecute(LocalDate dateValeur, String codeSupport, BigDecimal montant) {
 	}
 
 	/** Comparaison d'un recalcul complet avec l'instantané du jour ; vrai s'ils sont identiques. */
@@ -95,8 +102,25 @@ public class Registre {
 	/** Positions du contrat par support (non vides). */
 	@Transactional(readOnly = true)
 	public List<PositionContrat> positions(String numeroContrat) {
-		return positionsDetaillees(numeroContrat).stream()
-				.map(p -> new PositionContrat(p.codeSupport(), p.nombreParts(), p.montant())).toList();
+		return positionsAu(numeroContrat, dateMetier.aujourdhui());
+	}
+
+	/** AV-09 / PER-10 : positions du contrat à une date (mouvements dont la date de valeur est au plus tard ce jour). */
+	@Transactional(readOnly = true)
+	public List<PositionContrat> positionsAu(String numeroContrat, LocalDate jour) {
+		return CalculPositions.positions(auPlusTard(mouvements(numeroContrat), jour)).stream()
+				.map(p -> new PositionContrat(p.codeSupport(), p.nombreParts(), p.montant(), p.prixMoyen())).toList();
+	}
+
+	/**
+	 * AV-09 / PER-10 : versements exécutés du contrat (versement initial de la souscription compris), sans les mouvements
+	 * annulés ni les reprises de test, du plus ancien au plus récent ; une ligne par support.
+	 */
+	@Transactional(readOnly = true)
+	public List<VersementExecute> versements(String numeroContrat) {
+		return CalculPositions.effectifs(auPlusTard(mouvements(numeroContrat), dateMetier.aujourdhui())).stream()
+				.filter(m -> m.getType() == Type.VERSEMENT)
+				.map(m -> new VersementExecute(m.getDateValeur(), m.getCodeSupport(), m.getMontant())).toList();
 	}
 
 	/** Primes nettes du contrat (AV-11) : versements moins la part de primes des rachats, au prorata. */

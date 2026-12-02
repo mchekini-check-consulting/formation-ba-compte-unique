@@ -41,7 +41,7 @@
             </div>
           </div>
 
-          <h2>Mes contrats</h2>
+          <h2 id="contrats">Mes contrats</h2>
           @if (contrats(); as liste) {
             @if (liste.length === 0) {
               <p class="detail" data-test="sans-contrat">Aucun contrat PER ou assurance vie pour le moment.</p>
@@ -66,13 +66,13 @@
                       <td>{{ jour(c.ouvertLe) }}</td>
                       <td>Ouvert</td>
                       <td>{{ gestion(c) }}</td>
-                      <td>Valorisation : bientôt disponible</td>
+                      <td data-test="valorisation">{{ valorisation(c.numeroContrat) }}</td>
                       <td class="actions-contrat">
                         <a routerLink="/gestion" [queryParams]="{ produit: c.produit }">Mon mode de gestion</a>
                         <a routerLink="/supports" [queryParams]="{ produit: c.produit }">Supports disponibles</a>
                         <app-bouton-fonctionnalite cle="versement-libre" classe="lien" [phraseVisible]="false">Verser</app-bouton-fonctionnalite>
                         <app-bouton-fonctionnalite cle="operations-contrat" classe="lien" [phraseVisible]="false">Mes opérations</app-bouton-fonctionnalite>
-                        <app-bouton-fonctionnalite cle="suivi-contrat" classe="lien" [phraseVisible]="false">Suivre mon contrat</app-bouton-fonctionnalite>
+                        <app-bouton-fonctionnalite cle="suivi-contrat" classe="lien" [phraseVisible]="false" [parametres]="{ contrat: c.numeroContrat }">Suivre mon contrat</app-bouton-fonctionnalite>
                         <app-bouton-fonctionnalite cle="arbitrage" classe="lien" [phraseVisible]="false">Arbitrer</app-bouton-fonctionnalite>
                       </td>
                     </tr>
@@ -288,7 +288,7 @@
           <div class="donut-box">
             <div class="legend">
               <div><span><i class="navy"></i>Épargne</span><b>Aucun produit</b></div>
-              <div><span><i class="mint"></i>Placements</span><b>{{ contrats()?.length ? contrats()!.length + ' contrat(s) · valorisation bientôt disponible' : 'Aucun produit' }}</b></div>
+              <div><span><i class="mint"></i>Placements</span><b>{{ contrats()?.length ? contrats()!.length + ' contrat(s)' + placements() : 'Aucun produit' }}</b></div>
               <div><span><i class="amber"></i>Compte courant</span><b>{{ sansCompte() ? 'Aucun compte' : (solde() ?? '—') }}</b></div>
               <div class="total"><span>Crédit restant dû</span><b>Aucun crédit</b></div>
             </div>

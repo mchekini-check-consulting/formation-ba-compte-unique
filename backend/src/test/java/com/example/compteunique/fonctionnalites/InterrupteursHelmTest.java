@@ -20,7 +20,9 @@ import org.junit.jupiter.api.Test;
 class InterrupteursHelmTest {
 
 	/** Fonctionnalités livrées : leur interrupteur peut être activé. */
-	private static final Set<String> LIVREES = Set.of("FONCTIONNALITE_OUTILS_TEST");
+	private static final Set<String> LIVREES = Set.of("FONCTIONNALITE_OUTILS_TEST",
+			// AV-09 (CU-334) / PER-10 (CU-317) : page /suivi (PO, 02/12/2026).
+			"FONCTIONNALITE_SUIVI_CONTRAT");
 
 	private static final Pattern INTERRUPTEUR = Pattern
 			.compile("- key: (FONCTIONNALITE_[A-Z_]+)\\s*\\n\\s*value: ([^\\n]+)");

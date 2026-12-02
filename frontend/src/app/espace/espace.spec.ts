@@ -38,7 +38,7 @@ describe('Espace', () => {
     reponse: unknown,
     options?: { status: number; statusText: string },
     parametres: unknown = PARAMETRES_PUBLICS,
-    lot4: { profil?: string; contrats?: unknown; demande?: unknown } = {},
+    lot4: { profil?: string; contrats?: unknown; demande?: unknown; valorisations?: unknown; fonctionnalites?: unknown } = {},
   ) {
     const fixture = TestBed.createComponent(Espace);
     // CU-17 : ouvrir l'espace est une action de la cliente (le délai de 10 minutes repart).
@@ -52,26 +52,31 @@ describe('Espace', () => {
     http.expectOne(PARAMETRES).flush(parametres as never);
     await fixture.whenStable();
     // Lot 3 : interrupteurs des boutons de fonctionnalité, tous désactivés (« Bientôt »).
-    http.match('/api/backend/fonctionnalites').forEach((r) => r.flush({}));
+    http.match('/api/backend/fonctionnalites').forEach((r) => r.flush((lot4.fonctionnalites ?? {}) as never));
     // Lot 4 : contrats et demande de Livret A de la cliente.
     http.match('/api/backend/gestion/contrats').forEach((r) => r.flush((lot4.contrats ?? []) as never));
     http.match('/api/backend/livret-a/demande').forEach((r) => r.flush({ demande: lot4.demande ?? null }));
+    // AV-09 / PER-10 : valeur de chaque contrat, calculée par le backend.
+    http.match('/api/backend/suivi/contrats').forEach((r) =>
+      lot4.valorisations === 'erreur' ? r.flush(null, { status: 503, statusText: 'Indisponible' }) : r.flush((lot4.valorisations ?? []) as never),
+    );
     fixture.detectChanges();
     await fixture.whenStable();
     return { fixture, page: fixture.nativeElement as HTMLElement };
   }
 
   // Lot 4 (PO, 27/11/2026) : synthèse en haut de l'espace.
-  it('synthèse : compte courant, livrets, contrats sans valorisation et leurs actions ; actions rapides', async () => {
+  it('synthèse : compte courant, livrets, contrats avec leur valorisation (AV-09 / PER-10) et leurs actions ; actions rapides', async () => {
     const contrats = [{ produit: 'AV', numeroContrat: 'AV-1A2B3C4D', ouvertLe: '2026-11-27T22:30:00Z', mode: 'PILOTEE', profil: 'EQUILIBRE' }];
-    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { profil: 'VALIDE', contrats, demande: { statut: 'OUVERTURE_VALIDEE' } });
+    const valorisations = [{ numeroContrat: 'AV-1A2B3C4D', produit: 'AV', total: 3252, dateValorisation: '2026-12-02' }];
+    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { profil: 'VALIDE', contrats, demande: { statut: 'OUVERTURE_VALIDEE' }, valorisations });
     const synthese = page.querySelector('#synthese')!;
     expect(synthese.querySelector('h1')?.textContent).toBe('Ma synthèse');
     expect(synthese.querySelector('[data-test="synthese-compte"] .montant')?.textContent).toBe(formaterSolde(124050));
     expect(synthese.querySelector('[data-test="synthese-livrets"]')?.textContent).toContain('Livret A : Ouverture validée');
     expect(synthese.querySelector('[data-test="a-faire"]')).toBeNull();
     const ligne = [...synthese.querySelectorAll('[data-test="contrats"] tbody td')].map((td) => td.textContent?.trim());
-    expect(ligne.slice(0, 6)).toEqual(['Assurance vie', 'AV-1A2B3C4D', '27/11/2026', 'Ouvert', 'Pilotée · profil Équilibré', 'Valorisation : bientôt disponible']);
+    expect(ligne.slice(0, 6)).toEqual(['Assurance vie', 'AV-1A2B3C4D', '27/11/2026', 'Ouvert', 'Pilotée · profil Équilibré', '3\u00A0252,00\u00A0€ au 02/12/2026']);
     const actions = synthese.querySelector('.actions-contrat')!;
     expect(actions.querySelector('a[href="/gestion?produit=AV"]')?.textContent).toBe('Mon mode de gestion');
     expect(actions.querySelector('a[href="/supports?produit=AV"]')?.textContent).toBe('Supports disponibles');
@@ -82,7 +87,33 @@ describe('Espace', () => {
     expect(rapides.querySelector('a[href="/versement"]')?.textContent).toBe('Faire un virement');
     expect(rapides.querySelector('[data-fonctionnalite="versement-libre"]')?.getAttribute('aria-disabled')).toBe('true');
     expect(rapides.querySelector('a[href="#epargne"]')?.textContent).toBe('Souscrire');
-    expect(page.querySelector('#patrimoine')?.textContent).toContain('1 contrat(s) · valorisation bientôt disponible');
+    expect(page.querySelector('#patrimoine')?.textContent).toContain('1 contrat(s) · 3\u00A0252,00\u00A0€ au 02/12/2026');
+  });
+
+  it('PO 02/12/2026 : synthèse Placements datée de la valeur la plus récente des contrats', async () => {
+    const contrats = [
+      { produit: 'AV', numeroContrat: 'AV-1A2B3C4D', ouvertLe: '2026-11-27T22:30:00Z', mode: 'LIBRE', profil: 'EQUILIBRE' },
+      { produit: 'PER', numeroContrat: 'PER-1E093D88', ouvertLe: '2026-11-27T22:30:00Z', mode: 'LIBRE', profil: 'EQUILIBRE' },
+    ];
+    const valorisations = [
+      { numeroContrat: 'AV-1A2B3C4D', produit: 'AV', total: 1000, dateValorisation: '2026-11-28' },
+      { numeroContrat: 'PER-1E093D88', produit: 'PER', total: 500, dateValorisation: '2026-12-03' },
+    ];
+    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { profil: 'VALIDE', contrats, valorisations });
+    expect(page.querySelector('#patrimoine')?.textContent).toContain('2 contrat(s) · 1\u00A0500,00\u00A0€ au 03/12/2026');
+    const valeurs = [...page.querySelectorAll('[data-test="valorisation"]')].map((td) => td.textContent?.trim());
+    expect(valeurs).toEqual(['1\u00A0000,00\u00A0€ au 28/11/2026', '500,00\u00A0€ au 03/12/2026']);
+  });
+
+  it('AV-09 / PER-10 : « Suivre mon contrat » ouvre /suivi du contrat quand l’interrupteur est actif ; valorisation indisponible → message', async () => {
+    const contrats = [{ produit: 'PER', numeroContrat: 'PER-1E093D88', ouvertLe: '2026-11-27T22:30:00Z', mode: 'LIBRE', profil: 'EQUILIBRE' }];
+    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { profil: 'VALIDE', contrats, valorisations: 'erreur', fonctionnalites: { 'suivi-contrat': true } });
+    const lien = page.querySelector('.actions-contrat [data-fonctionnalite="suivi-contrat"]')!;
+    expect(lien.getAttribute('data-etat')).toBe('disponible');
+    expect(lien.getAttribute('href')).toBe('/suivi?contrat=PER-1E093D88');
+    expect(page.querySelector('[data-test="valorisation"]')?.textContent).toBe('Valorisation indisponible');
+    expect(page.querySelector('#patrimoine')?.textContent).toContain('1 contrat(s)');
+    expect(page.textContent).not.toContain('bientôt disponible');
   });
 
   it('profil à compléter : bloc « À faire » vers le profil, cartes PER et assurance vie prévenues avant le parcours (CU-10)', async () => {
@@ -112,6 +143,7 @@ describe('Espace', () => {
     http.expectOne(PROFIL).flush({ statut: 'VALIDE', profil: null });
     http.expectOne(PARAMETRES).flush(PARAMETRES_PUBLICS);
     http.expectOne('/api/backend/gestion/contrats').flush(null, { status: 500, statusText: 'Erreur' });
+    http.expectOne('/api/backend/suivi/contrats').flush([]);
     http.expectOne('/api/backend/livret-a/demande').flush({ demande: null });
     await fixture.whenStable();
     http.match('/api/backend/fonctionnalites').forEach((r) => r.flush({}));
