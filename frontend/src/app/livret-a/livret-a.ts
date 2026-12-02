@@ -13,7 +13,29 @@ export type StatutDemande =
   | 'EN_ATTENTE_CERTIFICAT'
   | 'CERTIFICAT_A_VERIFIER'
   | 'ANNULEE'
-  | 'RENONCEE';
+  | 'RENONCEE'
+  // CU-34 : convention signée, Livret A ouvert.
+  | 'SIGNEE';
+
+/** CU-34 : code de signature envoyé (null sinon), fin du blocage après 3 codes erronés, date de signature. */
+export interface SignatureLivretA {
+  codeEnvoyeLe: string | null;
+  bloqueeJusquAu: string | null;
+  signeeLe: string | null;
+}
+
+/** CU-34 : Livret A ouvert à la signature (solde en centimes). */
+export interface LivretOuvert {
+  numero: string;
+  soldeCentimes: number;
+  ouvertLe: string;
+}
+
+/** CU-34 : convention du Livret A présentée à la signature. */
+export interface ConventionLivretA {
+  version: string;
+  texte: string;
+}
 
 /** CU-296 : « Je clôture moi-même mon ancien livret » ou « Je renonce à l'ouverture ». */
 export type SuiteLivretAExistant = 'CLOTURE_PAR_CLIENTE' | 'RENONCIATION';
@@ -57,6 +79,7 @@ export const LIBELLES_DEMANDE: Record<DemandeLivretA['statut'], string> = {
   CERTIFICAT_A_VERIFIER: 'Certificat à vérifier',
   ANNULEE: 'Demande annulée',
   RENONCEE: 'Demande annulée (renonciation)',
+  SIGNEE: 'Livret A ouvert',
 };
 
 export interface DemandeLivretA {
@@ -80,6 +103,9 @@ export interface DemandeLivretA {
   // CU-33 : versement initial choisi (en centimes) et date de saisie ; null tant qu'il n'est pas choisi.
   versementInitialCentimes?: number | null;
   versementSaisiLe?: string | null;
+  // CU-34 : état de la signature et Livret A ouvert (null avant la signature).
+  signature?: SignatureLivretA | null;
+  livret?: LivretOuvert | null;
 }
 
 /** CU-28 : coordonnées modifiables par la cliente (complément d'adresse facultatif). */
@@ -266,6 +292,29 @@ export class LivretAService {
     return this.http.post<DemandeLivretA>(
       `${this.base}/livret-a/demandes/${encodeURIComponent(reference)}/versement-initial`,
       { montant },
+      { withCredentials: true },
+    );
+  }
+
+  /** CU-34 : convention du Livret A présentée à la signature (GET /livret-a/convention). */
+  convention(): Observable<ConventionLivretA> {
+    return this.http.get<ConventionLivretA>(`${this.base}/livret-a/convention`, { withCredentials: true });
+  }
+
+  /** CU-34 : code de signature envoyé par SMS (POST /livret-a/demandes/{reference}/code). */
+  envoyerCodeSignature(reference: string): Observable<DemandeLivretA> {
+    return this.http.post<DemandeLivretA>(
+      `${this.base}/livret-a/demandes/${encodeURIComponent(reference)}/code`,
+      {},
+      { withCredentials: true },
+    );
+  }
+
+  /** CU-34 : signature avec le code reçu : versement débité, Livret A ouvert (POST .../signature). */
+  signer(reference: string, code: string): Observable<DemandeLivretA> {
+    return this.http.post<DemandeLivretA>(
+      `${this.base}/livret-a/demandes/${encodeURIComponent(reference)}/signature`,
+      { code },
       { withCredentials: true },
     );
   }

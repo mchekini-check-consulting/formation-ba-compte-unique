@@ -13,16 +13,39 @@ import com.example.compteunique.livreta.LivretAService.Transmission;
  * CU-296 : detail du livret existant (null = « établissement non communiqué »), suite choisie, date limite de dépôt
  * du certificat de clôture, dernier certificat déposé et délai de vérification annoncé.
  * CU-33 : versement initial choisi (en centimes) et date de saisie, null tant qu'il n'est pas choisi.
+ * CU-34 : état de la signature (code envoyé, blocage, date de signature) et Livret A ouvert (null avant la signature).
  */
 public record DemandeLivretAVue(String reference, StatutDemandeLivretA statut, String message,
 		OffsetDateTime attestationLe, boolean partageDetailAutorise, OffsetDateTime choixPartageLe,
 		OffsetDateTime interrogationLe, ReponseFiscale reponseFiscale, boolean retard, String delai,
 		Transmission transmission, DetailLivretA detail, SuiteLivretAExistant suiteChoisie,
 		LocalDate dateLimiteCertificat, CertificatVue certificat, String delaiVerification,
-		Long versementInitialCentimes, OffsetDateTime versementSaisiLe) {
+		Long versementInitialCentimes, OffsetDateTime versementSaisiLe, SignatureVue signature,
+		LivretOuvertVue livret) {
 
 	/** CU-33 : montant enregistré, débité seulement à la signature (CU-34). */
 	static final String VERSEMENT_ENREGISTRE = "Votre versement initial de %s est enregistré. Il sera débité de votre compte courant à la signature de votre convention. Prochaine étape : la signature de votre convention.";
+
+	/** CU-34 : convention signée, versement débité et Livret A ouvert. */
+	static final String SIGNEE = "Votre Livret A n° %s est ouvert. Votre versement initial de %s a été débité de votre compte courant.";
+	static final String SIGNEE_SANS_DETAIL = "Votre Livret A est ouvert.";
+
+	/** CU-34 : code de signature envoyé (null sinon), fin du blocage après 3 codes erronés, date de signature. */
+	public record SignatureVue(OffsetDateTime codeEnvoyeLe, OffsetDateTime bloqueeJusquAu, OffsetDateTime signeeLe) {
+
+		static SignatureVue de(DemandeLivretA demande) {
+			return new SignatureVue(demande.getCodeEnvoyeLe(), demande.getBloqueeJusquAu(), demande.getSigneeLe());
+		}
+	}
+
+	/** CU-34 : Livret A ouvert à la signature (numéro, solde en centimes, date d'ouverture). */
+	public record LivretOuvertVue(String numero, long soldeCentimes, OffsetDateTime ouvertLe) {
+
+		static LivretOuvertVue de(LivretA livret) {
+			return livret == null ? null
+					: new LivretOuvertVue(livret.getNumero(), livret.getSoldeCentimes(), livret.getOuvertLe());
+		}
+	}
 
 	/** « 1 240,50 € » pour 124050 centimes. */
 	static String euros(long centimes) {
@@ -59,14 +82,16 @@ public record DemandeLivretAVue(String reference, StatutDemandeLivretA statut, S
 		DemandeLivretA demande = suivi.demande();
 		boolean retard = demande.getConseillerAlerteLe() != null && demande.estEnCours();
 		return new DemandeLivretAVue(demande.getReference(), demande.getStatut(),
-				message(demande, retard, suivi.certificat()), demande.getAttestationLe(),
+				message(demande, retard, suivi.certificat(), suivi.livret()), demande.getAttestationLe(),
 				demande.isPartageDetailAutorise(), demande.getChoixPartageLe(), demande.getInterrogationLe(),
 				demande.getReponseFiscale(), retard, DELAI_REPONSE, suivi.transmission(), demande.getDetail(),
 				demande.getSuiteChoisie(), demande.getDateLimiteCertificat(), CertificatVue.de(suivi.certificat()),
-				DELAI_VERIFICATION, demande.getVersementInitialCentimes(), demande.getVersementSaisiLe());
+				DELAI_VERIFICATION, demande.getVersementInitialCentimes(), demande.getVersementSaisiLe(),
+				SignatureVue.de(demande), LivretOuvertVue.de(suivi.livret()));
 	}
 
-	private static String message(DemandeLivretA demande, boolean retard, CertificatClotureLivretA certificat) {
+	private static String message(DemandeLivretA demande, boolean retard, CertificatClotureLivretA certificat,
+			LivretA livret) {
 		String dateLimite = ClotureLivretAService.jour(demande.getDateLimiteCertificat());
 		if (demande.getStatut() == StatutDemandeLivretA.OUVERTURE_VALIDEE && demande.getVersementInitialCentimes() != null) {
 			return VERSEMENT_ENREGISTRE.formatted(euros(demande.getVersementInitialCentimes()));
@@ -82,6 +107,8 @@ public record DemandeLivretAVue(String reference, StatutDemandeLivretA statut, S
 			case CERTIFICAT_A_VERIFIER -> CERTIFICAT_A_VERIFIER;
 			case ANNULEE -> ANNULEE.formatted(dateLimite);
 			case RENONCEE -> RENONCEE;
+			case SIGNEE -> livret == null || demande.getVersementInitialCentimes() == null ? SIGNEE_SANS_DETAIL
+					: SIGNEE.formatted(livret.getNumero(), euros(demande.getVersementInitialCentimes()));
 			case EN_COURS_DE_VERIFICATION -> {
 				if (retard) {
 					yield MESSAGE_RETARD;

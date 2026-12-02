@@ -50,10 +50,15 @@ public class LivretAService {
 	 * Demande, l'identité à transmettre tant qu'elle est en cours de vérification et, CU-296, le dernier certificat
 	 * de clôture déposé.
 	 */
-	public record Suivi(DemandeLivretA demande, Transmission transmission, CertificatClotureLivretA certificat) {
+	public record Suivi(DemandeLivretA demande, Transmission transmission, CertificatClotureLivretA certificat,
+			LivretA livret) {
+
+		public Suivi(DemandeLivretA demande, Transmission transmission, CertificatClotureLivretA certificat) {
+			this(demande, transmission, certificat, null);
+		}
 
 		public Suivi(DemandeLivretA demande, Transmission transmission) {
-			this(demande, transmission, null);
+			this(demande, transmission, null, null);
 		}
 	}
 
@@ -63,23 +68,26 @@ public class LivretAService {
 	private final IdentiteLivretAService identites;
 	private final ClotureLivretAService clotures;
 	private final QuestionsLivretAService questions;
+	private final LivretARepository livrets;
 	private final Clock horloge;
 
 	@Autowired
 	public LivretAService(CompteService comptes, DossierRepository dossiers, DemandeLivretARepository demandes,
-			IdentiteLivretAService identites, ClotureLivretAService clotures, QuestionsLivretAService questions) {
-		this(comptes, dossiers, demandes, identites, clotures, questions, Clock.systemDefaultZone());
+			IdentiteLivretAService identites, ClotureLivretAService clotures, QuestionsLivretAService questions,
+			LivretARepository livrets) {
+		this(comptes, dossiers, demandes, identites, clotures, questions, livrets, Clock.systemDefaultZone());
 	}
 
 	LivretAService(CompteService comptes, DossierRepository dossiers, DemandeLivretARepository demandes,
 			IdentiteLivretAService identites, ClotureLivretAService clotures, QuestionsLivretAService questions,
-			Clock horloge) {
+			LivretARepository livrets, Clock horloge) {
 		this.comptes = comptes;
 		this.dossiers = dossiers;
 		this.demandes = demandes;
 		this.identites = identites;
 		this.clotures = clotures;
 		this.questions = questions;
+		this.livrets = livrets;
 		this.horloge = horloge;
 	}
 
@@ -197,7 +205,9 @@ public class LivretAService {
 					return !demande.getStatut().estTerminee();
 				})
 				.toList();
-		if (existantes.stream().anyMatch(d -> d.getStatut() == StatutDemandeLivretA.OUVERTURE_VALIDEE)) {
+		// CU-34 : une demande signée a ouvert un Livret A.
+		if (existantes.stream().anyMatch(d -> d.getStatut() == StatutDemandeLivretA.OUVERTURE_VALIDEE
+				|| d.getStatut() == StatutDemandeLivretA.SIGNEE)) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, LIVRET_A_DETENU, true);
 		}
 		if (!existantes.isEmpty()) {
@@ -205,10 +215,16 @@ public class LivretAService {
 		}
 	}
 
-	/** Vue complète d'une demande (identité à transmettre tant qu'elle est en cours, dernier certificat). */
+	/**
+	 * Vue complète d'une demande (identité à transmettre tant qu'elle est en cours, dernier certificat, et CU-34 le
+	 * Livret A ouvert une fois la convention signée).
+	 */
 	public Suivi suivi(DemandeLivretA demande) {
 		return new Suivi(demande, demande.estEnCours() ? transmission(dossier(demande.getDossierId())) : null,
-				clotures.dernierCertificat(demande).orElse(null));
+				clotures.dernierCertificat(demande).orElse(null),
+				demande.getStatut() == StatutDemandeLivretA.SIGNEE
+						? livrets.findByDemandeId(demande.getId()).orElse(null)
+						: null);
 	}
 
 	private Dossier dossier(Long dossierId) {

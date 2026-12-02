@@ -1,5 +1,6 @@
 package com.example.compteunique.livreta;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -111,7 +112,86 @@ public class DemandeLivretA {
 	@Column(name = "versement_saisi_le")
 	private OffsetDateTime versementSaisiLe;
 
+	// CU-34 (V46) : signature de la convention par code SMS (empreinte seulement, jamais le code).
+	@Column(name = "code_hache", length = 100)
+	private String codeHache;
+
+	@Column(name = "code_envoye_le")
+	private OffsetDateTime codeEnvoyeLe;
+
+	@Column(name = "codes_faux", nullable = false)
+	private int codesFaux;
+
+	@Column(name = "bloquee_jusqu_au")
+	private OffsetDateTime bloqueeJusquAu;
+
+	@Column(name = "signee_le")
+	private OffsetDateTime signeeLe;
+
 	protected DemandeLivretA() {
+	}
+
+	/** CU-34 : ouverture validée et versement initial choisi, la convention peut être signée. */
+	boolean attendSignature() {
+		return statut == StatutDemandeLivretA.OUVERTURE_VALIDEE && versementInitialCentimes != null;
+	}
+
+	/** CU-34 : vrai pendant le blocage de 30 minutes qui suit le 3e code erroné. */
+	boolean estBloquee(OffsetDateTime maintenant) {
+		return bloqueeJusquAu != null && maintenant.isBefore(bloqueeJusquAu);
+	}
+
+	/** CU-34 : nouveau code envoyé ; un blocage terminé remet le compteur de codes erronés à zéro. */
+	void codeEnvoye(String empreinte, OffsetDateTime le) {
+		if (bloqueeJusquAu != null) {
+			bloqueeJusquAu = null;
+			codesFaux = 0;
+		}
+		codeHache = empreinte;
+		codeEnvoyeLe = le;
+	}
+
+	void codeExpire() {
+		codeHache = null;
+		codeEnvoyeLe = null;
+	}
+
+	void codeFaux() {
+		codesFaux++;
+	}
+
+	/** CU-34 : 3e code erroné, le code est annulé et la signature bloquée pour la durée donnée. */
+	void bloquer(OffsetDateTime maintenant, Duration duree) {
+		codesFaux++;
+		codeExpire();
+		bloqueeJusquAu = maintenant.plus(duree);
+	}
+
+	/** CU-34 : convention signée, le Livret A est ouvert. */
+	void signer(OffsetDateTime le) {
+		statut = StatutDemandeLivretA.SIGNEE;
+		signeeLe = le;
+		codeExpire();
+	}
+
+	public String getCodeHache() {
+		return codeHache;
+	}
+
+	public OffsetDateTime getCodeEnvoyeLe() {
+		return codeEnvoyeLe;
+	}
+
+	public int getCodesFaux() {
+		return codesFaux;
+	}
+
+	public OffsetDateTime getBloqueeJusquAu() {
+		return bloqueeJusquAu;
+	}
+
+	public OffsetDateTime getSigneeLe() {
+		return signeeLe;
 	}
 
 	/** CU-33 : ouverture validée, le versement initial peut être choisi (ou remplacé avant la signature). */

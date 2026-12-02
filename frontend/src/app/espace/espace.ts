@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { CarteCompte } from '../comptes/carte-compte';
-import { Compte, ComptesService, formaterDate, libelleStatut, soldeAffichable } from '../comptes/comptes';
+import { Compte, ComptesService, formaterDate, formaterSolde, libelleStatut, soldeAffichable } from '../comptes/comptes';
 import { SuiviSession } from '../session/suivi-session';
 import { LIBELLES_STATUT, ProfilService } from '../profil/profil';
 import { SupportsService, TauxAffiche, tauxFondsEurosAv, tauxFondsEurosPer } from '../supports/supports';
@@ -137,6 +137,11 @@ export class Espace {
 
   protected libelleDemande(demande: DemandeLivretA): string {
     return LIBELLES_DEMANDE[demande.statut];
+  }
+
+  /** CU-34 : solde du Livret A ouvert, « 150,50 € ». */
+  protected soldeLivret(centimes: number): string {
+    return formaterSolde(centimes);
   }
 
   protected gestion(c: LigneContrat): string {
