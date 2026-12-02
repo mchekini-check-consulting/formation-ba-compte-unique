@@ -13,6 +13,8 @@ import { EtapeIdentiteLivretA } from './etape-identite-livret-a';
 import { EtapePieceLivretA, pieceAFournir } from './etape-piece-livret-a';
 import { EtapeQuestionsLivretA } from './etape-questions-livret-a';
 import { VersementInitialLivretA } from './versement-initial-livret-a';
+import { SignatureLivretA } from './signature-livret-a';
+import { formaterSolde } from '../comptes/comptes';
 import {
   ControleIdentite,
   DemandeLivretA,
@@ -50,7 +52,14 @@ export const CERTIFICAT_OBLIGATOIRE = 'Sélectionnez votre certificat de clôtur
 // réponse au backend, qui applique les règles. Suivi de la demande ensuite (en cours, validée, existant).
 @Component({
   selector: 'app-livret-a-page',
-  imports: [RouterLink, EtapeIdentiteLivretA, EtapePieceLivretA, EtapeQuestionsLivretA, VersementInitialLivretA],
+  imports: [
+    RouterLink,
+    EtapeIdentiteLivretA,
+    EtapePieceLivretA,
+    EtapeQuestionsLivretA,
+    VersementInitialLivretA,
+    SignatureLivretA,
+  ],
   template: `
     <div class="page">
       <section class="block">
@@ -75,7 +84,7 @@ export const CERTIFICAT_OBLIGATOIRE = 'Sélectionnez votre certificat de clôtur
                   <h2>Ma demande</h2>
                   <p
                     class="statut"
-                    [class.ok]="d.statut === 'OUVERTURE_VALIDEE'"
+                    [class.ok]="d.statut === 'OUVERTURE_VALIDEE' || d.statut === 'SIGNEE'"
                     [class.attente]="enAttente(d)"
                     [class.ko]="terminee(d)"
                   >
@@ -85,6 +94,18 @@ export const CERTIFICAT_OBLIGATOIRE = 'Sélectionnez votre certificat de clôtur
                   @if (d.statut === 'OUVERTURE_VALIDEE') {
                     <!-- CU-33 : versement initial depuis le compte courant, débité à la signature (CU-34). -->
                     <app-versement-initial-livret-a [demande]="d" (demandeChange)="demande.set($event)" />
+                    @if (d.versementInitialCentimes) {
+                      <!-- CU-34 : signature de la convention par code SMS, puis débit et ouverture du Livret A. -->
+                      <app-signature-livret-a [demande]="d" (demandeChange)="demande.set($event)" />
+                    }
+                  }
+                  @if (d.statut === 'SIGNEE' && d.livret; as livret) {
+                    <!-- CU-34 : Livret A ouvert. -->
+                    <dl class="livret-ouvert">
+                      <div><dt>Numéro de Livret A</dt><dd>{{ livret.numero }}</dd></div>
+                      <div><dt>Solde</dt><dd>{{ solde(livret.soldeCentimes) }}</dd></div>
+                      <div><dt>Ouvert le</dt><dd>{{ dateHeure(livret.ouvertLe) }}</dd></div>
+                    </dl>
                   }
                   @if (d.statut === 'EN_COURS_DE_VERIFICATION') {
                     <p class="muted">Délai de réponse de l’administration fiscale : {{ d.delai }}.</p>
@@ -239,6 +260,10 @@ export const CERTIFICAT_OBLIGATOIRE = 'Sélectionnez votre certificat de clôtur
     button[disabled] { opacity: .6; cursor: default; }
     .statut { font-weight: 700; color: #0b2545; }
     .statut.ok { color: #0a7d63; }
+    .livret-ouvert { display: grid; gap: 6px; margin: 0; padding: 12px 14px; border: 1px solid #b7e1d4; border-radius: 12px; background: #f1faf7; max-width: 560px; }
+    .livret-ouvert div { display: flex; gap: 8px; flex-wrap: wrap; }
+    .livret-ouvert dt { color: #5d6887; min-width: 180px; }
+    .livret-ouvert dd { margin: 0; color: #0f1b33; font-weight: 600; }
     .statut.attente { color: #8a4b00; }
     .texte { color: #0f1b33; }
     .muted { font-size: 14px; }
@@ -300,6 +325,11 @@ export class LivretAPage {
 
   protected statut(demande: DemandeLivretA): string {
     return LIBELLES_DEMANDE[demande.statut];
+  }
+
+  /** CU-34 : solde du Livret A ouvert, « 150,50 € ». */
+  protected solde(centimes: number): string {
+    return formaterSolde(centimes);
   }
 
   protected terminee(demande: DemandeLivretA): boolean {
