@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -384,8 +385,8 @@ class ExecutionDesOrdresTest {
 	}
 
 	@Test
-	@DisplayName("D6 : chaque versement rejeté crée une alerte à l'équipe (contrat, montant, support, motif) ; un rachat "
-			+ "rejeté n'en crée pas")
+	@DisplayName("V9 (remplace D6) : un versement rejeté publie « OrdreRejete » (remboursé par le module Versement), sans "
+			+ "alerte « à rembourser à la main »")
 	void alerteVersementRejete() {
 		position(UC, "120");
 		ordres.passerEnParts(CONTRAT, TypeOrdre.RACHAT, UC, null, "1");
@@ -395,8 +396,10 @@ class ExecutionDesOrdresTest {
 
 		nuit(MERCREDI);
 
-		verify(alertes).signaler(ExecutionDesOrdres.ORIGINE_ALERTE, "Versement rejeté, à rembourser à la main : contrat "
-				+ "AV-TEST-0002, 200.00 €, support " + UC + ", motif : " + BouchonSocieteDeGestion.SUSPENDU);
+		verify(alertes, never()).signaler(eq(ExecutionDesOrdres.ORIGINE_ALERTE), startsWith("Versement rejeté"));
+		assertThat(evenements("OrdreRejete")).anySatisfy(e -> assertThat(BoiteDEnvoiEnMemoire.contenu(e))
+				.containsEntry("type", "VERSEMENT").containsEntry("montant", "200.00")
+				.containsEntry("motif", BouchonSocieteDeGestion.SUSPENDU));
 		assertThat(BoiteDEnvoiEnMemoire.contenu(evenements("OrdreRejete").getFirst())).containsEntry("nombreParts",
 				"1.000000");
 	}
@@ -450,8 +453,8 @@ class ExecutionDesOrdresTest {
 	}
 
 	@Test
-	@DisplayName("PO 30/11 : support retiré après la demande : seul l'ordre de ce support est rejeté, avec alerte pour un "
-			+ "versement, même sans VL ; après la vente d'un arbitrage, montant en attente de décision")
+	@DisplayName("PO 30/11 : support retiré après la demande : seul l'ordre de ce support est rejeté (« OrdreRejete », "
+			+ "remboursé par le module Versement, V9), même sans VL ; après la vente d'un arbitrage, montant en attente de décision")
 	void supportRetireApresLaDemande() {
 		position(UC, "80");
 		Ordre retire = ordres.passer("AV-TEST-0002", TypeOrdre.VERSEMENT, null, UC2, "60");
@@ -464,8 +467,8 @@ class ExecutionDesOrdresTest {
 		assertThat(retire.getStatut()).isEqualTo(StatutOrdre.REJETE);
 		assertThat(retire.getMotifRejet()).isEqualTo("Support retiré du catalogue");
 		assertThat(autreLigne.getStatut()).isEqualTo(StatutOrdre.EXECUTE);
-		verify(alertes).signaler(eq(ExecutionDesOrdres.ORIGINE_ALERTE),
-				contains("motif : Support retiré du catalogue"));
+		assertThat(evenements("OrdreRejete")).anySatisfy(e -> assertThat(BoiteDEnvoiEnMemoire.contenu(e))
+				.containsEntry("ordreId", retire.getId().toString()).containsEntry("motif", "Support retiré du catalogue"));
 		assertThat(arbitrage.getMontantVente()).isEqualByComparingTo("1000");
 
 		ordres.retirer("QZ0000000033");

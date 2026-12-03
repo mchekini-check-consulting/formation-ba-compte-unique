@@ -114,6 +114,19 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
             </table>
             <p class="detail">Les versements en cours ne sont comptés ni dans la valeur de l'épargne ni dans la somme investie.</p>
           }
+          @if (d.versementsRejetes.length) {
+            <!-- PO 02/12/2026 (V9) : versement rejeté à l'exécution, remboursé sur le compte courant. -->
+            <h3>Rejetés</h3>
+            <table class="versements" data-test="versements-rejetes">
+              <thead><tr><th scope="col">Support</th><th scope="col">Montant</th><th scope="col">Exécution prévue le</th><th scope="col">Statut</th></tr></thead>
+              <tbody>
+                @for (v of d.versementsRejetes; track v.id) {
+                  <tr><td>{{ v.support }}</td><td><span class="montant">{{ montant(v.montant) }}</span></td><td>{{ jourMois(v.dateExecutionPrevue) }}</td>
+                    <td>{{ v.rembourse ? 'Rejeté – remboursé' : 'Rejeté' }}@if (v.motif) {{{ ' ' }}<span class="motif">{{ v.motif }}</span>}</td></tr>
+                }
+              </tbody>
+            </table>
+          }
           @if (d.versements.length) {
             <table class="versements" data-test="versements">
               <thead><tr><th scope="col">Date</th><th scope="col">Support</th><th scope="col">Montant</th></tr></thead>
@@ -123,8 +136,8 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
                 }
               </tbody>
             </table>
-          } @else if (d.versementsEnCours.length) {
-            <!-- PO 02/12/2026 : versement en cours, aucun exécuté. -->
+          } @else if (d.versementsEnCours.length || d.versementsRejetes.length) {
+            <!-- PO 02/12/2026 : versement en cours (ou rejeté), aucun exécuté. -->
             <p class="detail" data-test="versements-a-venir">Vos versements apparaîtront ici une fois investis.</p>
           } @else {
             <!-- PO 02/12/2026 : ni versement exécuté ni versement en cours. -->
@@ -143,6 +156,7 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
     table { border-collapse: collapse; width: 100%; margin: 8px 0 16px; }
     th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e3e8f0; vertical-align: top; }
     .retire { display: block; font-size: 12px; font-weight: 400; color: #8a4b00; }
+    .motif { display: block; font-size: 12px; color: #5b6880; }
     .hausse { color: #137333; }
     .baisse { color: #b3261e; }
     .frais { padding-left: 18px; }

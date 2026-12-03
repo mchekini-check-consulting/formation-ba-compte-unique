@@ -6,6 +6,7 @@ import { PROFILS } from '../gestion/gestion';
 import { BrouillonSouscription } from '../tunnel/brouillon';
 import { CleEtape, Tunnel, lienEtape, pageSuivante } from '../tunnel/tunnel';
 import { ErreurChamp } from '../pedagogie/erreur-champ';
+import { SignatureSms } from '../signature/signature-sms';
 import { Observable } from 'rxjs';
 import { eurosAuCentime } from '../livret-a/parametres';
 import { Beneficiaire, DOCUMENTS_NON_LUS, EtatSouscription, ORIGINES, OrigineFonds, Produit, SouscriptionService } from './souscription';
@@ -55,7 +56,7 @@ const ligneComplete = (l: Ligne) =>
 // puis signature par code SMS (valable 5 minutes ; 3 codes erronés : 30 minutes de blocage). Refus : message du backend.
 @Component({
   selector: 'app-souscription-page',
-  imports: [BoutonFonctionnalite, RouterLink, Tunnel, ErreurChamp],
+  imports: [BoutonFonctionnalite, RouterLink, Tunnel, ErreurChamp, SignatureSms],
   template: `
     <div class="page souscription">
       <app-tunnel [produit]="produit" [etape]="etapeTunnel()" [etat]="donnees()" [autonome]="false">
@@ -176,23 +177,9 @@ const ligneComplete = (l: Ligne) =>
                 <p data-test="recap-clause">{{ resumeClause() }}
                   <button class="lien" type="button" data-test="modifier-clause" (click)="modifier()">Modifier</button></p>
               }
-              <p>Un code à 6 chiffres vous est envoyé par SMS ; il est valable 5 minutes.</p>
-              <button class="btn o" type="button" data-test="code" [disabled]="envoi()" (click)="envoyerCode()">
-                {{ envoi() ? 'Vérification en cours…' : donnees()!.codeEnvoyeLe ? 'Recevoir un nouveau code' : 'Recevoir mon code par SMS' }}
-              </button>
-              @if (donnees()!.codeEnvoyeLe) {
-                <form class="code" data-test="formulaire-code" (submit)="signer($event)">
-                  <label>Code reçu par SMS
-                    <input id="code-sms" inputmode="numeric" maxlength="6" autocomplete="one-time-code" [value]="code()" [attr.aria-invalid]="!!erreur() && zoneErreur() === 'code'"
-                      [attr.aria-describedby]="erreur() && zoneErreur() === 'code' ? 'code-sms-erreur' : null"
-                      (input)="code.set(valeur($event))" />
-                  </label>
-                  <button class="btn p" type="submit" [disabled]="code().length !== 6 || envoi()">Signer</button>
-                </form>
-              }
-              @if (erreur() && zoneErreur() === 'code') {
-                <app-erreur-champ pour="code-sms" data-test="erreur-code" [message]="erreur()" />
-              }
+              <!-- AV-03 / PER-05 (PO 02/12/2026, V1) : composant de signature partagé avec le versement libre. -->
+              <app-signature-sms [codeEnvoye]="!!donnees()!.codeEnvoyeLe" [envoi]="envoi()"
+                [erreur]="zoneErreur() === 'code' ? erreur() : ''" (codeDemande)="envoyerCode()" (signe)="signer($event)" />
             </section>
           }
         }
@@ -207,7 +194,6 @@ const ligneComplete = (l: Ligne) =>
     .choix { display: flex; gap: 8px; align-items: center; font-weight: 400; }
     .beneficiaire { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; align-items: end;
       padding: 8px; border: 1px solid #eef1f5; border-radius: 8px; }
-    .code { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
   `,
 })
 export class SouscriptionPage {
@@ -236,7 +222,6 @@ export class SouscriptionPage {
   protected readonly origineFonds = signal<OrigineFonds | null>(null);
   protected readonly precision = signal('');
   protected readonly lignes = signal<Ligne[]>([]);
-  protected readonly code = signal('');
   protected readonly envoi = signal(false);
   protected readonly message = signal('');
   protected readonly erreur = signal('');
@@ -342,13 +327,11 @@ export class SouscriptionPage {
   }
 
   protected envoyerCode(): void {
-    this.code.set('');
     this.appeler(this.service.envoyerCode(this.produit), (d) => (d.messageControle ? '' : 'Un code vous a été envoyé par SMS.'), 'code');
   }
 
-  protected signer(event: Event): void {
-    event.preventDefault();
-    this.appeler(this.service.signer(this.produit, this.code()),
+  protected signer(code: string): void {
+    this.appeler(this.service.signer(this.produit, code),
       'Votre contrat est souscrit et votre premier versement est enregistré.', 'code');
   }
 

@@ -37,7 +37,8 @@ export const FONCTIONNALITES = {
   'changer-mot-de-passe': { phrase: 'Changez votre mot de passe depuis votre espace : disponible prochainement.' },
   // Lot 4 : actions d'un contrat PER ou assurance vie et action rapide « Verser » ; bouton « Verser » de /gestion (PO,
   // 30/11/2026). Rapprochement : PER-05 (CU-350) et AV-03 (CU-332).
-  'versement-libre': { phrase: 'Versez sur votre PER ou votre assurance vie : disponible prochainement.' },
+  // Page /versement-libre?contrat=<numéro> (PO, 02/12/2026, V14).
+  'versement-libre': { lien: '/versement-libre', phrase: 'Versez sur votre PER ou votre assurance vie : disponible prochainement.' },
   'operations-contrat': { phrase: 'Suivez les opérations de votre contrat : disponible prochainement.' },
   // AV-09 (CU-334) / PER-10 (CU-317) : page /suivi?contrat=<numéro> (PO, 02/12/2026).
   'suivi-contrat': { lien: '/suivi', phrase: 'Suivez la valeur, les gains et les frais de votre contrat : disponible prochainement.' },

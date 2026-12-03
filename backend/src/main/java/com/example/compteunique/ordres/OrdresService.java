@@ -187,6 +187,30 @@ public class OrdresService {
 			LocalDate dateExecutionPrevue) {
 	}
 
+	/**
+	 * AV-03 (CU-332) / PER-05 (CU-350) : date d'investissement prévue d'un ordre passé maintenant (heure limite selon la
+	 * date métier), affichée au récapitulatif du versement.
+	 */
+	public LocalDate dateExecutionPrevue() {
+		return dateExecutionPrevue(dateMetier.maintenant(), heureLimite);
+	}
+
+	/** AV-03 / PER-05 (V9) : versement rejeté à l'exécution, avec son motif. */
+	public record VersementRejete(UUID id, String codeSupport, BigDecimal montant, LocalDate dateExecutionPrevue,
+			String motif) {
+	}
+
+	/** AV-03 / PER-05 (V9) : versements rejetés du contrat, du plus ancien au plus récent (lecture seule). */
+	@Transactional(readOnly = true)
+	public List<VersementRejete> versementsRejetes(String numeroContrat) {
+		return ordres.findByNumeroContrat(numeroContrat).stream()
+				.filter(o -> o.getType() == TypeOrdre.VERSEMENT && o.getStatut() == StatutOrdre.REJETE)
+				.sorted(Comparator.comparing(Ordre::getDemandeLe))
+				.map(o -> new VersementRejete(o.getId(), o.getSupportArrivee(), o.getMontant(),
+						o.getDateExecutionPrevue(), o.getMotifRejet()))
+				.toList();
+	}
+
 	/** AV-09 / PER-10 : versements du contrat pas encore exécutés, du plus ancien au plus récent (lecture seule). */
 	@Transactional(readOnly = true)
 	public List<VersementEnCours> versementsEnCours(String numeroContrat) {

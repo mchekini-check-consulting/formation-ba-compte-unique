@@ -46,6 +46,7 @@ import com.example.compteunique.ordres.OrdresService.DemandeOrdre;
 import com.example.compteunique.ordres.PositionsContrat;
 import com.example.compteunique.ordres.StatutOrdre;
 import com.example.compteunique.ordres.TypeOrdre;
+import com.example.compteunique.versement.RemboursementRepository;
 
 // CU-377 (TECH-09) : la chaîne contre un vrai PostgreSQL et un vrai Kafka jetables (Testcontainers) : migration V40,
 // « catalogue mis à jour » publié par l'outbox, lu par le groupe execution, ordres exécutés, événements publiés.
@@ -86,6 +87,9 @@ class ExecutionIT {
 	private JournalBackOffice journal;
 	@Autowired
 	private AlertesEquipe alertes;
+
+	@Autowired
+	private RemboursementRepository remboursements;
 	@Autowired
 	private Evenements evenements;
 	@Autowired
@@ -149,7 +153,7 @@ class ExecutionIT {
 
 	@Test
 	@DisplayName("Chaîne réelle : catalogue mis à jour → ordres exécutés et nets compensés → événements publiés ; relancée "
-			+ "le même jour, sans effet ; puis un rejet le lendemain avec alerte")
+			+ "le même jour, sans effet ; puis un rejet le lendemain publié (V9)")
 	void chaineReelle() {
 		heure(1, 10);
 		Ordre achat = passer("AV-TEST-IT1", TypeOrdre.VERSEMENT, null, UC, "1000");
@@ -176,13 +180,17 @@ class ExecutionIT {
 		await().during(Duration.ofSeconds(3)).atMost(DELAI)
 				.until(() -> relire(autre).getStatut() == StatutOrdre.DEMANDE);
 
-		// Lendemain : support suspendu, versement rejeté et alerte à l'équipe.
+		// Lendemain : support suspendu, versement rejeté et « OrdreRejete » publié. V9 (PO 02/12/2026) : plus d'alerte
+		// « à rembourser à la main » ; un contrat de test n'a rien débité, donc rien à rembourser.
 		bouchon.choisir(new Scenario(ReponseSimulee.SUPPORT_SUSPENDU, UC));
 		heure(3, 3);
 		vl("2026-12-02", "25.00");
 		lancerEtAttendre(LocalDate.of(2026, 12, 3));
 		assertThat(relire(autre).getStatut()).isEqualTo(StatutOrdre.REJETE);
-		assertThat(alertes.dernieres()).anySatisfy(a -> assertThat(a.getMessage()).contains("AV-TEST-IT1"));
+		await().atMost(DELAI).until(() -> journal.derniers().stream()
+				.anyMatch(r -> r.getType().equals("OrdreRejete") && "AV-TEST-IT1".equals(r.getCle())));
+		assertThat(alertes.dernieres()).noneSatisfy(a -> assertThat(a.getMessage()).contains("AV-TEST-IT1"));
+		assertThat(remboursements.findByNumeroContrat("AV-TEST-IT1")).isEmpty();
 		bouchon.choisir(new Scenario(ReponseSimulee.ACCEPTATION, null));
 		// CU-378 : le registre a ajouté le mouvement de l'ordre exécuté ; le versement rejeté n'en ajoute pas.
 		await().atMost(DELAI)

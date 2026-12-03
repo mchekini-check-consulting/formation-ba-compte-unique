@@ -116,6 +116,15 @@ describe('Espace', () => {
     expect(page.textContent).not.toContain('bientôt disponible');
   });
 
+  it('AV-03 / PER-05 : « Verser » ouvre le versement libre du contrat ; l’action rapide ouvre le choix du contrat', async () => {
+    const contrats = [{ produit: 'AV', numeroContrat: 'AV-1A2B3C4D', ouvertLe: '2026-11-27T22:30:00Z', mode: 'PILOTEE', profil: 'DYNAMIQUE' }];
+    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { profil: 'VALIDE', contrats, valorisations: [], fonctionnalites: { 'versement-libre': true } });
+    const verser = page.querySelector('.actions-contrat [data-fonctionnalite="versement-libre"]')!;
+    expect(verser.getAttribute('data-etat')).toBe('disponible');
+    expect(verser.getAttribute('href')).toBe('/versement-libre?contrat=AV-1A2B3C4D');
+    expect(page.querySelector('.actions-rapides [data-fonctionnalite="versement-libre"]')?.getAttribute('href')).toBe('/versement-libre');
+  });
+
   it('profil à compléter : bloc « À faire » vers le profil, cartes PER et assurance vie prévenues avant le parcours (CU-10)', async () => {
     const { page } = await ouvrir([COMPTE]);
     const aFaire = page.querySelector('[data-test="a-faire"]')!;

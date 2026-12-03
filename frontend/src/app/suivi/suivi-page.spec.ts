@@ -49,6 +49,7 @@ function detail(modif: Partial<DetailContrat> = {}): DetailContrat {
     ],
     versementsEnCours: [],
     frais: [{ type: 'UNITES_DE_COMPTE', tauxPct: 0.65 }],
+    versementsRejetes: [],
     ...modif,
   };
 }
@@ -180,6 +181,21 @@ describe('SuiviPage', () => {
     expect(page.querySelector('[data-test="aucun-versement"]')?.textContent).toBe('Aucun versement pour le moment.');
     expect(page.querySelector('[data-test="versements-a-venir"]')).toBeNull();
     expect(page.querySelector('[data-test="versements-en-cours"]')).toBeNull();
+  });
+
+  it('V9 (PO 02/12/2026) : versement rejeté → ligne « Rejeté – remboursé » avec le motif ; pas « Aucun versement pour le moment »', async () => {
+    const rejetes = [
+      { id: 'r1', codeSupport: 'QZ0000000306', support: 'Patrimoine Dynamique', montant: 300, dateExecutionPrevue: '2026-12-03', motif: 'Support suspendu', rembourse: true },
+      { id: 'r2', codeSupport: 'QZ0000000306', support: 'Patrimoine Dynamique', montant: 100, dateExecutionPrevue: '2026-12-03', motif: null, rembourse: false },
+    ];
+    const page = await ouvrir('AV-1A2B3C4D', detail({ versements: [], versementsRejetes: rejetes }));
+    const lignes = [...page.querySelectorAll('[data-test="versements-rejetes"] tbody tr')].map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent!.trim()));
+    expect(lignes).toEqual([
+      ['Patrimoine Dynamique', '300,00\u00A0€', '03/12/2026', 'Rejeté – remboursé Support suspendu'],
+      ['Patrimoine Dynamique', '100,00\u00A0€', '03/12/2026', 'Rejeté'],
+    ]);
+    expect(page.querySelector('[data-test="aucun-versement"]')).toBeNull();
+    expect(page.querySelector('[data-test="versements-a-venir"]')).not.toBeNull();
   });
 
   it('PO 02/12/2026 : versement exécuté → tableau des versements, aucun des deux messages', async () => {

@@ -1,8 +1,6 @@
 package com.example.compteunique.gestion;
 
-import java.math.BigDecimal;
 import java.util.List;
-import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -27,7 +25,6 @@ import com.example.compteunique.gestion.ModeDeGestion.ContratsDeTestIndisponible
 import com.example.compteunique.gestion.ModeDeGestion.DemandeInvalide;
 import com.example.compteunique.gestion.ModeDeGestion.Etat;
 import com.example.compteunique.gestion.ModeDeGestion.ProfilRequis;
-import com.example.compteunique.gestion.ModeDeGestion.Versement;
 import com.example.compteunique.gestion.ModeDeGestion.VersementImpossible;
 import com.example.compteunique.ordres.OrdresService;
 
@@ -38,8 +35,8 @@ import com.example.compteunique.ordres.OrdresService;
 // POST /gestion/contrats       : {produit} -> contrat de test créé en gestion pilotée équilibrée (dev et qualif ; 404
 //                                ailleurs ; 409 sans profil validé)
 // POST /gestion/choix          : {produit, mode, profil} -> nouvel état (gratuit) ; 422 refus avec message
-// POST /gestion/versements     : {produit, id, montant} -> versement réparti (201) ; 409 tant que
-//                                « versement-libre » est désactivé (PER-05 CU-350, AV-03 CU-332)
+// Les versements libres (PER-05 CU-350, AV-03 CU-332) passent par /versements-libres (module Versement), qui débite le
+// compte courant à la signature : l'ancienne route POST /gestion/versements, sans débit, est retirée (PO, 02/12/2026).
 @RestController
 @RequestMapping("/gestion")
 public class GestionController {
@@ -47,20 +44,15 @@ public class GestionController {
 	private static final String COOKIE = ConnexionController.COOKIE_SESSION;
 
 	private final ModeDeGestion service;
-	private final VersementLibre versements;
 
-	public GestionController(ModeDeGestion service, VersementLibre versements) {
+	public GestionController(ModeDeGestion service) {
 		this.service = service;
-		this.versements = versements;
 	}
 
 	public record DemandeContrat(Produit produit) {
 	}
 
 	public record Choix(Produit produit, ModeGestion mode, ProfilGestion profil) {
-	}
-
-	public record DemandeVersement(Produit produit, UUID id, BigDecimal montant) {
 	}
 
 	public record Refus(String message) {
@@ -98,22 +90,12 @@ public class GestionController {
 		return ResponseEntity.ok(service.choisir(jetonSession, choix.produit(), choix.mode(), choix.profil()));
 	}
 
-	@PostMapping("/versements")
-	public ResponseEntity<Versement> verser(@CookieValue(name = COOKIE, required = false) String jetonSession,
-			@RequestBody(required = false) DemandeVersement demande) {
-		if (demande == null || demande.produit() == null) {
-			return ResponseEntity.badRequest().build();
-		}
-		return ResponseEntity.status(HttpStatus.CREATED)
-				.body(versements.verser(jetonSession, demande.produit(), demande.id(), demande.montant()));
-	}
-
 	@ExceptionHandler({ ChoixRefuse.class, AllocationImpossible.class, SupportInadapte.class })
 	public ResponseEntity<Refus> refuse(RuntimeException refus) {
 		return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(new Refus(refus.getMessage()));
 	}
 
-	@ExceptionHandler({ ProfilRequis.class, VersementImpossible.class, VersementLibre.VersementIndisponible.class })
+	@ExceptionHandler({ ProfilRequis.class, VersementImpossible.class })
 	public ResponseEntity<Refus> conflit(RuntimeException refus) {
 		return ResponseEntity.status(HttpStatus.CONFLICT).body(new Refus(refus.getMessage()));
 	}

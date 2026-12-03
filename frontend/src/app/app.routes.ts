@@ -142,6 +142,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     loadComponent: () => import('./gestion/gestion-page').then((m) => m.GestionPage),
     data: ariane({ rubrique: 'Épargne et placements', page: 'Mon mode de gestion', retour: EPARGNE }),
   },
+  // AV-03 (CU-332) / PER-05 (CU-350) : verser sur son contrat (?contrat=<numéro> ; sans contrat : choix du contrat).
+  {
+    path: 'versement-libre',
+    loadComponent: () => import('./versement-libre/versement-libre-page').then((m) => m.VersementLibrePage),
+    data: ariane({ rubrique: 'Épargne et placements', page: 'Verser sur mon contrat', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }),
+  },
   // AV-09 (CU-334) / PER-10 (CU-317) : suivre son contrat (?contrat=<numéro>), bouton « Suivre mon contrat » de l'espace.
   {
     path: 'suivi',

@@ -4,11 +4,13 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.compteunique.logging.Loggable;
+import com.example.compteunique.ordres.OrdresService;
 
 /**
  * CU-377 / CU-378 (décisions PO D10 et D11) : fonction publique du module Souscription (ADR-001, règle 1), séparée pour
@@ -18,6 +20,9 @@ import com.example.compteunique.logging.Loggable;
 @Service
 @Loggable
 public class ContratsSouscrits {
+
+	/** Nombre maximal de lignes d'un versement (une par support du catalogue ; une centaine de supports). */
+	private static final int LIGNES_MAX = 1000;
 
 	private final SouscriptionRepository souscriptions;
 
@@ -39,6 +44,17 @@ public class ContratsSouscrits {
 	public Optional<PremierVersement> premierVersement(String numeroContrat) {
 		return souscriptions.findByNumeroContrat(numeroContrat)
 				.map(s -> new PremierVersement(idPremierVersement(numeroContrat), s.getMontant()));
+	}
+
+	/**
+	 * Décision PO V9 du 02/12/2026 : vrai si cet ordre fait partie du premier versement du contrat, débité du compte
+	 * courant à la signature (les identifiants des ordres sont calculés à partir de celui du versement).
+	 */
+	@Transactional(readOnly = true)
+	public boolean estDuPremierVersement(String numeroContrat, UUID ordreId) {
+		return premierVersement(numeroContrat).map(PremierVersement::id)
+				.map(id -> IntStream.range(0, LIGNES_MAX).anyMatch(i -> OrdresService.idOrdre(id, i).equals(ordreId)))
+				.orElse(false);
 	}
 
 	/** Vrai si ce contrat vient d'une souscription signée par une cliente. */

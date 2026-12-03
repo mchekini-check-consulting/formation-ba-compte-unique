@@ -28,12 +28,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.example.compteunique.catalogue.Adequation;
 import com.example.compteunique.catalogue.Adequation.SupportInadapte;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.catalogue.CatalogueService.SupportUc;
+import com.example.compteunique.catalogue.FondsEuros;
 import com.example.compteunique.catalogue.SupportsEligibles;
 import com.example.compteunique.compte.Compte;
 import com.example.compteunique.compte.CompteService;
@@ -43,6 +45,7 @@ import com.example.compteunique.gestion.ModeDeGestion.ContratIntrouvable;
 import com.example.compteunique.gestion.ModeDeGestion.ContratsDeTestIndisponibles;
 import com.example.compteunique.gestion.ModeDeGestion.DemandeInvalide;
 import com.example.compteunique.gestion.ModeDeGestion.Etat;
+import com.example.compteunique.gestion.ModeDeGestion.LigneVersementLibre;
 import com.example.compteunique.gestion.ModeDeGestion.ProfilRequis;
 import com.example.compteunique.gestion.ModeDeGestion.Versement;
 import com.example.compteunique.gestion.ModeDeGestion.VersementImpossible;
@@ -611,6 +614,123 @@ class ModeDeGestionTest {
 		assertThat(service.creerContratDeTest(CLIENTE, Produit.PER).contrat().numeroContrat()).startsWith("PER-TEST-");
 		assertThatThrownBy(() -> service(false).creerContratDeTest(CLIENTE, Produit.PER))
 				.isInstanceOf(ModeDeGestion.ContratsDeTestIndisponibles.class);
+	}
+
+
+	/** AV-03 / PER-05 : contrat de test de la cliente dans ce mode, retrouvé par son numéro. */
+	private String contratVersement(Produit produit, ModeGestion mode, String profil) {
+		profil(profil, 2041);
+		creer(produit);
+		ContratGestion contrat = contrat(produit).orElseThrow();
+		ReflectionTestUtils.setField(contrat, "mode", mode);
+		ReflectionTestUtils.setField(contrat, "profil", ProfilGestion.valueOf(profil));
+		when(contrats.findByNumeroContrat(contrat.getNumeroContrat())).thenReturn(Optional.of(contrat));
+		return contrat.getNumeroContrat();
+	}
+
+	private static BigDecimal nonCote(List<LigneVersementLibre> lignes) {
+		return lignes.stream().filter(LigneVersementLibre::nonCote).map(LigneVersementLibre::montant)
+				.reduce(BigDecimal.ZERO, BigDecimal::add);
+	}
+
+	private static BigDecimal total(List<LigneVersementLibre> lignes) {
+		return lignes.stream().map(LigneVersementLibre::montant).reduce(BigDecimal.ZERO, BigDecimal::add);
+	}
+
+	@Test
+	@DisplayName("V4 : gestion pilotée assurance vie dynamique : allocation du profil, part non cotée de 8 % (80 € sur "
+			+ "1 000 €), lignes non cotées signalées ; adéquation contrôlée")
+	void versementLibrePiloteeAv() {
+		String numero = contratVersement(Produit.AV, ModeGestion.PILOTEE, "DYNAMIQUE");
+
+		List<LigneVersementLibre> lignes = service.repartirVersementLibre(numero, new BigDecimal("1000.00"));
+
+		assertThat(total(lignes)).isEqualByComparingTo("1000");
+		assertThat(nonCote(lignes)).isGreaterThanOrEqualTo(new BigDecimal("80.00"));
+		assertThat(lignes).filteredOn(LigneVersementLibre::nonCote).extracting(LigneVersementLibre::codeIsin)
+				.containsOnly("NONCOTE");
+		verify(adequation).controler(eq(CLIENTE), eq(Produit.AV), eq("DYNAMIQUE"), eq("NONCOTE"), eq("VERSEMENT"));
+	}
+
+	@Test
+	@DisplayName("V4 : gestion pilotée PER : grille du profil, aucune part non cotée imposée")
+	void versementLibrePiloteePer() {
+		String numero = contratVersement(Produit.PER, ModeGestion.PILOTEE, "DYNAMIQUE");
+
+		List<LigneVersementLibre> lignes = service.repartirVersementLibre(numero, new BigDecimal("1000.00"));
+
+		assertThat(total(lignes)).isEqualByComparingTo("1000");
+		assertThat(nonCote(lignes)).isLessThan(new BigDecimal("80.00"));
+	}
+
+	@Test
+	@DisplayName("V6 : mandat : allocation du profil du mandat, sans part non cotée imposée (pas 100 % fonds en euros)")
+	void versementLibreMandat() {
+		String numero = contratVersement(Produit.AV, ModeGestion.MANDAT, "DYNAMIQUE");
+
+		List<LigneVersementLibre> lignes = service.repartirVersementLibre(numero, new BigDecimal("1000.00"));
+
+		assertThat(total(lignes)).isEqualByComparingTo("1000");
+		assertThat(nonCote(lignes)).isLessThan(new BigDecimal("80.00"));
+		assertThat(lignes).hasSizeGreaterThan(1);
+	}
+
+	@Test
+	@DisplayName("V5 / V7 : gestion libre : 100 % fonds en euros, même avec un profil non validé")
+	void versementLibreGestionLibre() {
+		String numero = contratVersement(Produit.PER, ModeGestion.LIBRE, "EQUILIBRE");
+		when(profils.profilValide(CLIENTE)).thenReturn(Optional.empty());
+
+		assertThat(service.repartirVersementLibre(numero, new BigDecimal("75.50")))
+				.containsExactly(new LigneVersementLibre(FondsEuros.CODE, new BigDecimal("75.50"), false));
+	}
+
+	@Test
+	@DisplayName("V7 : profil non validé en gestion pilotée ou sous mandat : « Ce versement n'est pas possible tant que "
+			+ "votre profil n'est pas validé. »")
+	void versementLibreProfilNonValide() {
+		String pilotee = contratVersement(Produit.AV, ModeGestion.PILOTEE, "DYNAMIQUE");
+		when(profils.profilValide(CLIENTE)).thenReturn(Optional.empty());
+		assertThatThrownBy(() -> service.repartirVersementLibre(pilotee, BigDecimal.TEN))
+				.isInstanceOf(ModeDeGestion.ProfilNonValide.class)
+				.hasMessage("Ce versement n'est pas possible tant que votre profil n'est pas validé.");
+
+		ReflectionTestUtils.setField(contrat(Produit.AV).orElseThrow(), "mode", ModeGestion.MANDAT);
+		assertThatThrownBy(() -> service.repartirVersementLibre(pilotee, BigDecimal.TEN))
+				.isInstanceOf(ModeDeGestion.ProfilNonValide.class);
+		assertThatThrownBy(() -> service.repartirVersementLibre("INCONNU", BigDecimal.TEN))
+				.isInstanceOf(ContratIntrouvable.class);
+	}
+
+	@Test
+	@DisplayName("AV-03 / PER-05 : un ordre de versement par ligne, identifiants calculés à partir du versement")
+	void passerVersementLibre() {
+		UUID id = UUID.randomUUID();
+		List<LigneVersementLibre> lignes = List.of(new LigneVersementLibre(FondsEuros.CODE, new BigDecimal("60"), false),
+				new LigneVersementLibre("ACTIONS", new BigDecimal("40"), false));
+
+		assertThat(service.passerVersementLibre("AV-1", id, lignes))
+				.containsExactly(OrdresService.idOrdre(id, 0), OrdresService.idOrdre(id, 1));
+		verify(ordres).passer(new DemandeOrdre(OrdresService.idOrdre(id, 0), "AV-1", TypeOrdre.VERSEMENT, null,
+				FondsEuros.CODE, new BigDecimal("60")));
+		verify(ordres).passer(new DemandeOrdre(OrdresService.idOrdre(id, 1), "AV-1", TypeOrdre.VERSEMENT, null,
+				"ACTIONS", new BigDecimal("40")));
+	}
+
+	@Test
+	@DisplayName("AV-03 / PER-05 : contrat de la cliente seulement (sinon introuvable) ; titulaire d'un contrat (V9)")
+	void contratDeLaCliente() {
+		String numero = contratVersement(Produit.AV, ModeGestion.PILOTEE, "DYNAMIQUE");
+
+		ModeDeGestion.ContratVersement contrat = service.contratDe(CLIENTE, " " + numero + " ");
+
+		assertThat(contrat.produit()).isEqualTo(Produit.AV);
+		assertThat(contrat.mode()).isEqualTo(ModeGestion.PILOTEE);
+		assertThat(contrat.profil()).isEqualTo(ProfilGestion.DYNAMIQUE);
+		assertThatThrownBy(() -> service.contratDe(UUID.randomUUID(), numero)).isInstanceOf(ContratIntrouvable.class);
+		assertThatThrownBy(() -> service.contratDe(CLIENTE, null)).isInstanceOf(ContratIntrouvable.class);
+		assertThat(service.titulaire(numero)).contains(CLIENTE);
+		assertThat(service.titulaire("INCONNU")).isEmpty();
 	}
 
 }
