@@ -406,4 +406,41 @@ class SuiviEpargneTest {
 		assertThat(detail().frais()).extracting(f -> f.type() + " " + f.tauxPct()).containsExactly("MANDAT 1.50");
 	}
 
+
+	@Test
+	@DisplayName("CU-538 : 120 parts à 25,00 € puis 40 parts à 27,50 € → prix moyen 25,63 € à l'écran (25,625 exact), "
+			+ "somme investie 4 100,00 € et non 160 × 25,63 = 4 100,80 € ; gain exact au cours de 27,50 €")
+	void cu538PrixMoyenExactDansLaSommeInvestie() {
+		versement(UC, "120", "25.00", "3000.00", VEILLE);
+		versement(UC, "40", "27.50", "1100.00", JOUR);
+		ordres.vl(UC, VEILLE, "25.00");
+		ordres.vl(UC, JOUR, "27.50");
+
+		LigneSupport uc = ligne(UC);
+		assertThat(uc.nombreParts()).isEqualByComparingTo("160");
+		assertThat(uc.prixMoyen()).isEqualTo(new BigDecimal("25.63"));
+		assertThat(uc.sommeInvestie()).isEqualTo(new BigDecimal("4100.00"));
+		assertThat(uc.valeurActuelle()).isEqualByComparingTo("4400.00");
+		assertThat(uc.gain()).isEqualByComparingTo("300.00");
+		assertThat(detail().sommeInvestie()).isEqualTo(new BigDecimal("4100.00"));
+	}
+
+	@Test
+	@DisplayName("CU-538 : contrat sans vente, versements à des VL qui ne tombent pas juste → somme investie égale aux "
+			+ "montants versés, au centime près, support par support et au total")
+	void cu538SansVenteSommeInvestieEgaleAuxVersements() {
+		versement(UC, "10.112928", "296.65", "3000.00", VEILLE);
+		versement(UC, "3.370976", "296.65", "1000.00", VEILLE);
+		versement(UC, "1.124318", "296.47", "333.33", JOUR);
+		versement(UC2, "8.365401", "119.54", "1000.00", VEILLE);
+		versement(UC2, "0.104549", "255.00", "26.66", JOUR);
+		versement(FE, null, null, "500.00", VEILLE);
+		ordres.vl(UC, JOUR, "295.85");
+		ordres.vl(UC2, JOUR, "119.73");
+
+		assertThat(ligne(UC).sommeInvestie()).isEqualTo(new BigDecimal("4333.33"));
+		assertThat(ligne(UC2).sommeInvestie()).isEqualTo(new BigDecimal("1026.66"));
+		assertThat(ligne(FE).sommeInvestie()).isEqualTo(new BigDecimal("500.00"));
+		assertThat(detail().sommeInvestie()).isEqualTo(new BigDecimal("5859.99"));
+	}
 }
