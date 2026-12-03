@@ -116,6 +116,15 @@ describe('Espace', () => {
     expect(page.textContent).not.toContain('bientôt disponible');
   });
 
+  // CU-34 : Livret A ouvert à la signature, affiché avec son solde.
+  it('synthèse : Livret A ouvert avec son solde', async () => {
+    const demande = { statut: 'SIGNEE', livret: { numero: 'LA-ABCDEF12', soldeCentimes: 15050, ouvertLe: '2026-12-02T10:00:00Z' } };
+    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { demande });
+    const livrets = page.querySelector('[data-test="synthese-livrets"]')!;
+    expect(livrets.textContent).toContain(`Livret A ouvert · solde ${formaterSolde(15050)}`);
+    expect(livrets.querySelector('a')?.getAttribute('href')).toBe('/livret-a');
+  });
+
   it('profil à compléter : bloc « À faire » vers le profil, cartes PER et assurance vie prévenues avant le parcours (CU-10)', async () => {
     const { page } = await ouvrir([COMPTE]);
     const aFaire = page.querySelector('[data-test="a-faire"]')!;

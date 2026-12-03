@@ -15,7 +15,9 @@ public enum StatutDemandeLivretA {
 	/** CU-296 : aucun certificat validé à la date limite. Ne bloque plus une nouvelle demande. */
 	ANNULEE,
 	/** CU-296 : la cliente a renoncé à l'ouverture. Ne bloque plus une nouvelle demande. */
-	RENONCEE;
+	RENONCEE,
+	/** CU-34 : convention signée, versement initial débité, Livret A ouvert. */
+	SIGNEE;
 
 	/** CU-296 : une demande annulée ou renoncée ne bloque plus une nouvelle demande. */
 	boolean estTerminee() {
