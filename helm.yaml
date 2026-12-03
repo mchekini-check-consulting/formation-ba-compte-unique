@@ -13,7 +13,7 @@ applications:
     # remplace tout jusqu'à la fin de la ligne.
     tag:
       dev: 6b90177
-      qualif: 6704bf9
+      qualif: 6b90177
       preprod: ""
       prod: ""
     containerPort: 8080
@@ -254,7 +254,7 @@ applications:
     # remplace tout jusqu'à la fin de la ligne.
     tag:
       dev: 6b90177
-      qualif: 6704bf9
+      qualif: 6b90177
       preprod: ""
       prod: ""
     containerPort: 8080
