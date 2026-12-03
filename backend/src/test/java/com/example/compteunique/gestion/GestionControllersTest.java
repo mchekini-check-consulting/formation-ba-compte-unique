@@ -23,7 +23,6 @@ import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.gestion.Allocation.AllocationImpossible;
 import com.example.compteunique.gestion.GestionController.Choix;
 import com.example.compteunique.gestion.GestionController.DemandeContrat;
-import com.example.compteunique.gestion.GestionController.DemandeVersement;
 import com.example.compteunique.gestion.GestionTestController.DemandeFrais;
 import com.example.compteunique.gestion.GestionTestController.ModificationGrille;
 import com.example.compteunique.gestion.GestionTestController.ModificationMandat;
@@ -43,8 +42,7 @@ class GestionControllersTest {
 	private static final OffsetDateTime LE = OffsetDateTime.parse("2026-11-26T15:30:00+01:00");
 
 	private final ModeDeGestion service = mock(ModeDeGestion.class);
-	private final VersementLibre versements = mock(VersementLibre.class);
-	private final GestionController routes = new GestionController(service, versements);
+	private final GestionController routes = new GestionController(service);
 	private final ParametresGestion parametres = mock(ParametresGestion.class);
 	private final FraisDuMandat frais = mock(FraisDuMandat.class);
 	private final CompteService comptes = mock(CompteService.class);
@@ -74,28 +72,20 @@ class GestionControllersTest {
 	}
 
 	@Test
-	@DisplayName("/gestion : état, création du contrat de test (201), choix (200), versement (201) ; 400 si incomplet")
+	@DisplayName("/gestion : état, création du contrat de test (201), choix (200) ; 400 si incomplet")
 	void routesDeLaCliente() {
 		when(service.etat("jeton", Produit.AV)).thenReturn(ETAT);
 		when(service.creerContratDeTest("jeton", Produit.AV)).thenReturn(ETAT);
 		when(service.choisir("jeton", Produit.AV, ModeGestion.LIBRE, null)).thenReturn(ETAT);
-		UUID id = UUID.randomUUID();
-		Versement versement = new Versement(id, BigDecimal.TEN, List.of());
-		when(versements.verser("jeton", Produit.AV, id, BigDecimal.TEN)).thenReturn(versement);
-
 		assertThat(routes.etat("jeton", Produit.AV)).isEqualTo(ETAT);
 		assertThat(routes.creerContrat("jeton", new DemandeContrat(Produit.AV)).getStatusCode())
 				.isEqualTo(HttpStatus.CREATED);
 		assertThat(routes.choisir("jeton", new Choix(Produit.AV, ModeGestion.LIBRE, null)).getBody()).isEqualTo(ETAT);
-		assertThat(routes.verser("jeton", new DemandeVersement(Produit.AV, id, BigDecimal.TEN)).getBody())
-				.isEqualTo(versement);
 
 		assertThat(routes.creerContrat("jeton", null).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 		assertThat(routes.choisir("jeton", new Choix(Produit.AV, null, null)).getStatusCode())
 				.isEqualTo(HttpStatus.BAD_REQUEST);
 		assertThat(routes.choisir("jeton", null).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-		assertThat(routes.verser("jeton", new DemandeVersement(null, id, BigDecimal.TEN)).getStatusCode())
-				.isEqualTo(HttpStatus.BAD_REQUEST);
 	}
 
 	@Test

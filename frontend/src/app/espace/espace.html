@@ -75,7 +75,7 @@
                       <td class="actions-contrat">
                         <a routerLink="/gestion" [queryParams]="{ produit: c.produit }">Mon mode de gestion</a>
                         <a routerLink="/supports" [queryParams]="{ produit: c.produit }">Supports disponibles</a>
-                        <app-bouton-fonctionnalite cle="versement-libre" classe="lien" [phraseVisible]="false">Verser</app-bouton-fonctionnalite>
+                        <app-bouton-fonctionnalite cle="versement-libre" classe="lien" [phraseVisible]="false" [parametres]="{ contrat: c.numeroContrat }">Verser</app-bouton-fonctionnalite>
                         <app-bouton-fonctionnalite cle="operations-contrat" classe="lien" [phraseVisible]="false">Mes opérations</app-bouton-fonctionnalite>
                         <app-bouton-fonctionnalite cle="suivi-contrat" classe="lien" [phraseVisible]="false" [parametres]="{ contrat: c.numeroContrat }">Suivre mon contrat</app-bouton-fonctionnalite>
                         <app-bouton-fonctionnalite cle="arbitrage" classe="lien" [phraseVisible]="false">Arbitrer</app-bouton-fonctionnalite>

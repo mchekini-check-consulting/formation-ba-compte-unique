@@ -24,6 +24,7 @@ public class Mouvement {
 	public static final String VIREMENT_SORTANT = "VIREMENT_SORTANT";
 	public static final String RECREDIT_VIREMENT = "RECREDIT_VIREMENT";
 	public static final String VERSEMENT_EPARGNE = "VERSEMENT_EPARGNE";
+	public static final String REMBOURSEMENT_EPARGNE = "REMBOURS_EPARGNE";
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -117,6 +118,22 @@ public class Mouvement {
 		mouvement.montantCentimes = montantCentimes;
 		mouvement.libelle = libelle;
 		mouvement.beneficiaire = contrat;
+		mouvement.effectueLe = effectueLe;
+		return mouvement;
+	}
+
+	/**
+	 * AV-03 (CU-332) / PER-05 (CU-350), décision PO V9 du 02/12/2026 : remboursement d'un versement rejeté à
+	 * l'exécution, au crédit du compte courant, au nom du contrat.
+	 */
+	public static Mouvement remboursementEpargne(Long compteId, long montantCentimes, String libelle, String contrat,
+			OffsetDateTime effectueLe) {
+		Mouvement mouvement = new Mouvement();
+		mouvement.compteId = compteId;
+		mouvement.type = REMBOURSEMENT_EPARGNE;
+		mouvement.montantCentimes = montantCentimes;
+		mouvement.libelle = libelle;
+		mouvement.emetteur = contrat;
 		mouvement.effectueLe = effectueLe;
 		return mouvement;
 	}

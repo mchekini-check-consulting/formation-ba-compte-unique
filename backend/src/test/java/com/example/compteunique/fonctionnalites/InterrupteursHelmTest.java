@@ -22,7 +22,9 @@ class InterrupteursHelmTest {
 	/** Fonctionnalités livrées : leur interrupteur peut être activé. */
 	private static final Set<String> LIVREES = Set.of("FONCTIONNALITE_OUTILS_TEST",
 			// AV-09 (CU-334) / PER-10 (CU-317) : page /suivi (PO, 02/12/2026).
-			"FONCTIONNALITE_SUIVI_CONTRAT");
+			"FONCTIONNALITE_SUIVI_CONTRAT",
+			// AV-03 (CU-332) / PER-05 (CU-350) : page /versement-libre (PO, 02/12/2026, V14).
+			"FONCTIONNALITE_VERSEMENT_LIBRE");
 
 	private static final Pattern INTERRUPTEUR = Pattern
 			.compile("- key: (FONCTIONNALITE_[A-Z_]+)\\s*\\n\\s*value: ([^\\n]+)");
@@ -55,6 +57,13 @@ class InterrupteursHelmTest {
 	@DisplayName("D4 : « Outils de test » activé en dev et qualif seulement")
 	void outilsDeTestHorsPreprodEtProd() throws IOException {
 		assertThat(interrupteurs().get("FONCTIONNALITE_OUTILS_TEST"))
+				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
+	}
+
+	@Test
+	@DisplayName("V14 (PO 02/12/2026) : versement libre activé en dev et qualif, désactivé en preprod et prod")
+	void versementLibreHorsPreprodEtProd() throws IOException {
+		assertThat(interrupteurs().get("FONCTIONNALITE_VERSEMENT_LIBRE"))
 				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
 	}
 

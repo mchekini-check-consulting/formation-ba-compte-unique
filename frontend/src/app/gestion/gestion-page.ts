@@ -151,8 +151,8 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
                       }
                     </tbody>
                   </table>
-                  <!-- PO (30/11/2026) : versement « Bientôt » (PER-05 CU-350, AV-03 CU-332). -->
-                  <p class="versement" data-test="versement"><app-bouton-fonctionnalite cle="versement-libre" classe="btn o">Verser</app-bouton-fonctionnalite></p>
+                  <!-- PER-05 CU-350, AV-03 CU-332 : « Verser » ouvre le versement libre du contrat (PO, 02/12/2026). -->
+                  <p class="versement" data-test="versement"><app-bouton-fonctionnalite cle="versement-libre" classe="btn o" [parametres]="{ contrat: contrat.numeroContrat }">Verser</app-bouton-fonctionnalite></p>
                 }
               </section>
             }

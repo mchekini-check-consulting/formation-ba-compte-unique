@@ -116,6 +116,15 @@ describe('Espace', () => {
     expect(page.textContent).not.toContain('bientôt disponible');
   });
 
+  it('AV-03 / PER-05 : « Verser » ouvre le versement libre du contrat ; l’action rapide ouvre le choix du contrat', async () => {
+    const contrats = [{ produit: 'AV', numeroContrat: 'AV-1A2B3C4D', ouvertLe: '2026-11-27T22:30:00Z', mode: 'PILOTEE', profil: 'DYNAMIQUE' }];
+    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { profil: 'VALIDE', contrats, valorisations: [], fonctionnalites: { 'versement-libre': true } });
+    const verser = page.querySelector('.actions-contrat [data-fonctionnalite="versement-libre"]')!;
+    expect(verser.getAttribute('data-etat')).toBe('disponible');
+    expect(verser.getAttribute('href')).toBe('/versement-libre?contrat=AV-1A2B3C4D');
+    expect(page.querySelector('.actions-rapides [data-fonctionnalite="versement-libre"]')?.getAttribute('href')).toBe('/versement-libre');
+  });
+
   // CU-34 : Livret A ouvert à la signature, affiché avec son solde.
   it('synthèse : Livret A ouvert avec son solde', async () => {
     const demande = { statut: 'SIGNEE', livret: { numero: 'LA-ABCDEF12', soldeCentimes: 15050, ouvertLe: '2026-12-02T10:00:00Z' } };

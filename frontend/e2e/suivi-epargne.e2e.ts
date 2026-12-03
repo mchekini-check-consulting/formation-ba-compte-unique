@@ -37,6 +37,7 @@ const DETAIL = {
     demandeLe: '2026-12-03T09:15:00Z', dateExecutionPrevue: '2026-12-04',
   }],
   frais: [{ type: 'UNITES_DE_COMPTE', tauxPct: 0.5 }],
+  versementsRejetes: [],
 };
 
 test.use({ viewport: { width: 1024, height: 768 } });

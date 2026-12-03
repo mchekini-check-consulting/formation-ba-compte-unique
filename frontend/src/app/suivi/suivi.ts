@@ -41,6 +41,17 @@ export interface VersementEnCours {
   dateExecutionPrevue: string;
 }
 
+/** V9 (PO 02/12/2026) : versement rejeté, « Rejeté – remboursé » une fois le compte courant recrédité. */
+export interface VersementRejete {
+  id: string;
+  codeSupport: string;
+  support: string;
+  montant: number;
+  dateExecutionPrevue: string;
+  motif: string | null;
+  rembourse: boolean;
+}
+
 export type TypeFrais = 'UNITES_DE_COMPTE' | 'FONDS_EUROS' | 'GESTION_PILOTEE' | 'MANDAT';
 
 export interface DetailContrat {
@@ -55,6 +66,7 @@ export interface DetailContrat {
   versements: VersementExecute[];
   versementsEnCours: VersementEnCours[];
   frais: { type: TypeFrais; tauxPct: number }[];
+  versementsRejetes: VersementRejete[];
 }
 
 export interface Valorisation {

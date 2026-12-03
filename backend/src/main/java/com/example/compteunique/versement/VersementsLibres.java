@@ -1,0 +1,437 @@
+package com.example.compteunique.versement;
+
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.Period;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.example.compteunique.beneficiaire.CodesSms;
+import com.example.compteunique.beneficiaire.DemandeRefusee;
+import com.example.compteunique.catalogue.CatalogueService;
+import com.example.compteunique.catalogue.CatalogueService.Produit;
+import com.example.compteunique.catalogue.CatalogueService.SupportUc;
+import com.example.compteunique.catalogue.FondsEuros;
+import com.example.compteunique.compte.Compte;
+import com.example.compteunique.compte.CompteInaccessibleException;
+import com.example.compteunique.compte.CompteRepository;
+import com.example.compteunique.compte.CompteService;
+import com.example.compteunique.compte.Mouvement;
+import com.example.compteunique.compte.MouvementRepository;
+import com.example.compteunique.datemetier.DateMetier;
+import com.example.compteunique.dossier.Dossier;
+import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.fonctionnalites.Fonctionnalites;
+import com.example.compteunique.gestion.ModeDeGestion;
+import com.example.compteunique.gestion.ModeDeGestion.ContratIntrouvable;
+import com.example.compteunique.gestion.ModeDeGestion.ContratVersement;
+import com.example.compteunique.gestion.ModeDeGestion.LigneVersementLibre;
+import com.example.compteunique.gestion.ModeGestion;
+import com.example.compteunique.gestion.ProfilGestion;
+import com.example.compteunique.logging.Loggable;
+import com.example.compteunique.ordres.OrdresService;
+import com.example.compteunique.versement.SignatureVersement.Resultat;
+
+/**
+ * AV-03 (CU-332) et PER-05 (CU-350) : versement libre sur un contrat de la cliente connectée, décisions PO du
+ * 02/12/2026 :
+ * <ul>
+ * <li>V1 montant → récapitulatif → signature par code SMS (mêmes règles que la souscription : 5 minutes, 30 minutes de
+ * blocage après 3 codes faux) → confirmation ; preuve de signature gardée ;</li>
+ * <li>V2 60 € minimum ; V3 seul le compte courant Hi-Tech Bank de la cliente ;</li>
+ * <li>V4 à V7 répartition selon le mode de gestion et le profil (module Gestion) ;</li>
+ * <li>V8 débit du compte courant et ordres dans la même transaction, seulement après un code valide ; une demande reçue
+ * deux fois (double clic) ne débite qu'une fois ;</li>
+ * <li>V11 assurance vie : âge à la date d'encaissement, « après 70 ans » dès le jour des 70 ans ; V12 PER : compartiment
+ * 1 ;</li>
+ * <li>V14 fermé tant que l'interrupteur « versement-libre » est désactivé (preprod, prod).</li>
+ * </ul>
+ */
+@Service
+@Loggable
+public class VersementsLibres {
+
+	static final String INTERRUPTEUR = "versement-libre";
+	static final BigDecimal MINIMUM = new BigDecimal("60");
+	static final Duration BLOCAGE = Duration.ofMinutes(30);
+	/** Versement quitté avant toute demande de code : abandonné 30 minutes après sa création (PO 03/12/2026). */
+	static final Duration SANS_CODE = Duration.ofMinutes(30);
+	static final int AGE_SEUIL = 70;
+	private static final int MONTANT_ECHELLE_MAX = 2;
+
+	static final String INDISPONIBLE = "Les versements sur votre contrat seront bientôt disponibles.";
+	static final String CONTRAT_INACCESSIBLE = "Ce contrat n'est pas accessible.";
+	static final String DEMANDE_INCOMPLETE = "Demande incomplète : recommencez votre versement.";
+	static final String MONTANT_INVALIDE = "Saisissez un montant en euros et centimes.";
+	static final String MESSAGE_MINIMUM = "Le versement minimum est de 60 €";
+	static final String SOLDE_INSUFFISANT = "Solde de votre compte courant insuffisant";
+	static final String INCONNU = "Ce versement est introuvable : recommencez votre saisie.";
+	static final String CODE_REQUIS = "Demandez un code pour signer.";
+	static final String ABANDON = "Code expiré sans signature : ce versement est abandonné. Recommencez votre "
+			+ "versement.";
+	static final String CODE_INCORRECT = "Code incorrect : vérifiez-le ou demandez un nouveau code.";
+	static final String BLOQUE = "Trois codes erronés : la signature est bloquée jusqu'à %s.";
+	static final String REPARTITION_CHANGEE = "Votre versement a changé depuis le récapitulatif (mode de gestion, profil "
+			+ "ou supports) : vérifiez le nouveau récapitulatif avant de signer.";
+
+	private static final String NOM_FONDS_EUROS = "Fonds en euros";
+	private static final Map<Produit, String> NOMS = Map.of(Produit.PER, "PER", Produit.AV, "Assurance vie");
+	private static final DateTimeFormatter HEURE = DateTimeFormatter.ofPattern("H 'h' mm", Locale.FRENCH);
+
+	/** Étape « montant » : contrat, compte débité et règles affichées avant la saisie. */
+	public record Preparation(String numeroContrat, Produit produit, ModeGestion mode, ProfilGestion profil,
+			BigDecimal minimum, String compte, long soldeCentimes, boolean nonDeductible) {
+	}
+
+	public record Demande(UUID id, String numeroContrat, BigDecimal montant) {
+	}
+
+	public record LigneVue(String codeSupport, String nom, BigDecimal montant, boolean nonCote) {
+	}
+
+	/** Récapitulatif (à signer) ou confirmation (signé) d'un versement. */
+	public record Vue(UUID id, String numeroContrat, Produit produit, ModeGestion mode, BigDecimal montant,
+			String compte, List<LigneVue> repartition, BigDecimal partNonCotee, LocalDate dateInvestissementPrevue,
+			String statut, OffsetDateTime codeEnvoyeLe, OffsetDateTime signeLe, LocalDate dateEncaissement,
+			boolean nonDeductible) {
+	}
+
+	private final VersementLibreRepository versements;
+	private final SignatureVersementRepository signatures;
+	private final ModeDeGestion gestion;
+	private final OrdresService ordres;
+	private final CatalogueService catalogue;
+	private final CompteService comptes;
+	private final CompteRepository comptesVerrouilles;
+	private final MouvementRepository mouvements;
+	private final DossierRepository dossiers;
+	private final CodesSms codes;
+	private final Fonctionnalites fonctionnalites;
+	private final DateMetier dateMetier;
+
+	@SuppressWarnings("java:S107") // un service de module qui appelle plusieurs fonctions publiques (ADR-001)
+	public VersementsLibres(VersementLibreRepository versements, SignatureVersementRepository signatures,
+			ModeDeGestion gestion, OrdresService ordres, CatalogueService catalogue, CompteService comptes,
+			CompteRepository comptesVerrouilles, MouvementRepository mouvements, DossierRepository dossiers,
+			CodesSms codes, Fonctionnalites fonctionnalites, DateMetier dateMetier) {
+		this.versements = versements;
+		this.signatures = signatures;
+		this.gestion = gestion;
+		this.ordres = ordres;
+		this.catalogue = catalogue;
+		this.comptes = comptes;
+		this.comptesVerrouilles = comptesVerrouilles;
+		this.mouvements = mouvements;
+		this.dossiers = dossiers;
+		this.codes = codes;
+		this.fonctionnalites = fonctionnalites;
+		this.dateMetier = dateMetier;
+	}
+
+	/** Étape « montant » d'un contrat de la cliente connectée. */
+	@Transactional(readOnly = true)
+	public Preparation preparer(String jetonSession, String numeroContrat) {
+		exigerOuvert();
+		Compte compte = comptes.compteCourant(jetonSession);
+		ContratVersement contrat = contrat(compte, numeroContrat);
+		return new Preparation(contrat.numeroContrat(), contrat.produit(), contrat.mode(), contrat.profil(), MINIMUM,
+				compte.getIbanMasque(), compte.getSoldeCentimes(), contrat.produit() == Produit.AV);
+	}
+
+	/**
+	 * Montant saisi : contrôles (60 € minimum, solde, profil), répartition et date d'investissement prévue, sans rien
+	 * débiter. Une nouvelle saisie remplace la précédente et annule le code déjà envoyé ; un versement déjà signé est
+	 * renvoyé tel quel (même demande reçue deux fois).
+	 */
+	@Transactional
+	public Vue saisir(String jetonSession, Demande demande) {
+		exigerOuvert();
+		if (demande == null || demande.id() == null) {
+			throw new DemandeRefusee(HttpStatus.BAD_REQUEST, DEMANDE_INCOMPLETE);
+		}
+		BigDecimal montant = montantValide(demande.montant());
+		Compte compte = comptes.compteCourant(jetonSession);
+		ContratVersement contrat = contrat(compte, demande.numeroContrat());
+		VersementLibre existant = versements.verrouiller(demande.id()).orElse(null);
+		if (existant != null) {
+			exigerA(existant, compte, contrat.numeroContrat());
+			if (existant.estSigne()) {
+				return vue(existant, compte);
+			}
+			if (existant.estAbandonne()) {
+				// PO 03/12/2026 : une nouvelle tentative crée un nouveau versement (nouvel identifiant côté écran).
+				throw new DemandeRefusee(HttpStatus.GONE, ABANDON);
+			}
+		}
+		if (centimes(montant) > compte.getSoldeCentimes()) {
+			throw new DemandeRefusee(HttpStatus.CONFLICT, SOLDE_INSUFFISANT);
+		}
+		List<LigneVersementLibre> lignes = gestion.repartirVersementLibre(contrat.numeroContrat(), montant);
+		OffsetDateTime maintenant = maintenant();
+		VersementLibre fiche = existant != null ? existant
+				: new VersementLibre(demande.id(), compte.getCustomerId(), contrat.numeroContrat(), contrat.produit(),
+						compte.getId(), maintenant);
+		fiche.saisir(montant, contrat.mode(), lignes(lignes), ordres.dateExecutionPrevue(), maintenant);
+		return vue(versements.saveAndFlush(fiche), compte);
+	}
+
+	/**
+	 * V1 : envoie un code de signature par SMS (nouveau code après un code erroné), sauf pendant un blocage. Code déjà
+	 * expiré sans signature valide : le versement est abandonné, la cliente recommence (PO 03/12/2026).
+	 */
+	@Transactional(noRollbackFor = DemandeRefusee.class)
+	public Vue envoyerCode(String jetonSession, UUID id) {
+		exigerOuvert();
+		Compte compte = comptes.compteCourant(jetonSession);
+		VersementLibre fiche = fiche(compte, id);
+		if (fiche.estSigne()) {
+			return vue(fiche, compte);
+		}
+		OffsetDateTime maintenant = maintenant();
+		refuserSiBloque(fiche, maintenant);
+		if (fiche.estAbandonne()) {
+			throw new DemandeRefusee(HttpStatus.GONE, ABANDON);
+		}
+		if (codeExpire(fiche, maintenant)) {
+			signatures.save(new SignatureVersement(fiche.getId(), Resultat.EXPIRE, maintenant));
+			throw abandonner(fiche, maintenant);
+		}
+		String produit = fiche.getProduit() == Produit.PER ? "votre PER" : "votre assurance vie";
+		fiche.codeEnvoye(codes.envoyer(compte, code -> "Hi-Tech Bank : votre code pour signer votre versement de "
+				+ euros(fiche.getMontant()) + " € sur " + produit + " est " + code + ". Il est valable 5 minutes."),
+				maintenant);
+		signatures.save(new SignatureVersement(fiche.getId(), Resultat.CODE_ENVOYE, maintenant));
+		return vue(fiche, compte);
+	}
+
+	/**
+	 * V1 et V8 : signature. Code correct dans les 5 minutes → débit du compte courant, ordres de versement et fiche
+	 * signée, dans une seule transaction ; sinon le refus (code faux, expiré, blocage) et sa preuve sont enregistrés,
+	 * sans débit ni ordre. Déjà signé (double clic) : renvoyé tel quel.
+	 */
+	@Transactional(noRollbackFor = DemandeRefusee.class)
+	public Vue signer(String jetonSession, UUID id, String code) {
+		exigerOuvert();
+		Compte compte = comptes.compteCourant(jetonSession);
+		VersementLibre fiche = fiche(compte, id);
+		if (fiche.estSigne()) {
+			return vue(fiche, compte);
+		}
+		OffsetDateTime maintenant = maintenant();
+		refuserSiBloque(fiche, maintenant);
+		if (fiche.estAbandonne()) {
+			throw new DemandeRefusee(HttpStatus.GONE, ABANDON);
+		}
+		if (fiche.getCodeHache() == null) {
+			throw new DemandeRefusee(HttpStatus.CONFLICT, CODE_REQUIS);
+		}
+		switch (CodesSms.controler(fiche.getCodeHache(), fiche.getCodeEnvoyeLe(), fiche.getCodesFaux(), code,
+				maintenant)) {
+			case EXPIRE -> {
+				signatures.save(new SignatureVersement(fiche.getId(), Resultat.EXPIRE, maintenant));
+				throw abandonner(fiche, maintenant);
+			}
+			case INCORRECT -> {
+				fiche.codeFaux();
+				signatures.save(new SignatureVersement(fiche.getId(), Resultat.INCORRECT, maintenant));
+				throw new DemandeRefusee(HttpStatus.BAD_REQUEST, CODE_INCORRECT);
+			}
+			case INCORRECT_DERNIER -> {
+				// Le blocage de 30 minutes vaut pour le contrat (toute nouvelle saisie) ; ce versement est abandonné.
+				fiche.bloquer(maintenant, BLOCAGE);
+				signatures.save(new SignatureVersement(fiche.getId(), Resultat.BLOQUE, maintenant));
+				abandonner(fiche, maintenant);
+				throw bloque(fiche.getBloqueJusquAu());
+			}
+			case CORRECT -> {
+				// suite ci-dessous
+			}
+		}
+		// Tous les contrôles avant le débit : un refus ici ne débite rien et ne crée aucun ordre.
+		signatures.save(new SignatureVersement(fiche.getId(), Resultat.CORRECT, maintenant));
+		List<LigneVersementLibre> lignes = gestion.repartirVersementLibre(fiche.getNumeroContrat(), fiche.getMontant());
+		if (!memeRepartition(lignes, fiche.getLignes())) {
+			fiche.codeExpire();
+			throw new DemandeRefusee(HttpStatus.CONFLICT, REPARTITION_CHANGEE);
+		}
+		Compte aDebiter = comptesVerrouilles.verrouiller(compte.getId()).orElseThrow(CompteInaccessibleException::new);
+		long centimes = centimes(fiche.getMontant());
+		if (!aDebiter.isActif() || centimes > aDebiter.getSoldeCentimes()) {
+			throw new DemandeRefusee(HttpStatus.CONFLICT, SOLDE_INSUFFISANT);
+		}
+		LocalDate encaissement = maintenant.atZoneSameInstant(DateMetier.PARIS).toLocalDate();
+		aDebiter.debiter(centimes, maintenant);
+		String nom = NOMS.get(fiche.getProduit());
+		mouvements.save(Mouvement.versementEpargne(aDebiter.getId(), centimes, "Versement libre " + nom,
+				nom + " Hi-Tech Bank " + fiche.getNumeroContrat(), maintenant));
+		List<UUID> ids = gestion.passerVersementLibre(fiche.getNumeroContrat(), fiche.getId(), lignes);
+		Short age = null;
+		Boolean apres70 = null;
+		if (fiche.getProduit() == Produit.AV) {
+			LocalDate naissance = naissance(compte);
+			age = (short) Period.between(naissance, encaissement).getYears();
+			apres70 = apres70Ans(naissance, encaissement);
+		}
+		fiche.signer(maintenant, encaissement, ordres.dateExecutionPrevue(), ids, age, apres70);
+		return vue(fiche, compte);
+	}
+
+	/**
+	 * PO 03/12/2026 : chaque minute, un versement « à signer » passe à « abandonné » (jamais débité, aucun ordre, gardé
+	 * pour la trace) si son code a expiré sans signature valide, ou si aucun code n'a été demandé 30 minutes après sa
+	 * création. Renvoie le nombre de versements abandonnés.
+	 */
+	@Scheduled(fixedDelayString = "${app.versements.abandon-ms:60000}")
+	@Transactional
+	public int abandonnerLesCodesExpires() {
+		OffsetDateTime maintenant = maintenant();
+		List<VersementLibre> expires = versements.codesExpires(maintenant.minus(CodesSms.VALIDITE));
+		List<VersementLibre> sansCode = versements.sansCodeAbandonnes(maintenant.minus(SANS_CODE));
+		expires.forEach(fiche -> abandonner(fiche, maintenant));
+		sansCode.forEach(fiche -> abandonner(fiche, maintenant));
+		return expires.size() + sansCode.size();
+	}
+
+	/** Versement d'une cliente de cette fiche (lecture seule) ; refus pour une autre cliente. */
+	@Transactional(readOnly = true)
+	public Vue consulter(String jetonSession, UUID id) {
+		Compte compte = comptes.compteCourant(jetonSession);
+		VersementLibre fiche = versements.findById(id).orElseThrow(() -> new DemandeRefusee(HttpStatus.NOT_FOUND,
+				INCONNU));
+		exigerA(fiche, compte, fiche.getNumeroContrat());
+		return vue(fiche, compte);
+	}
+
+	/** V11 : « après 70 ans » à partir du jour des 70 ans inclus. */
+	static boolean apres70Ans(LocalDate naissance, LocalDate le) {
+		return !le.isBefore(naissance.plusYears(AGE_SEUIL));
+	}
+
+	private void exigerOuvert() {
+		if (!Boolean.TRUE.equals(fonctionnalites.etats().get(INTERRUPTEUR))) {
+			throw new DemandeRefusee(HttpStatus.CONFLICT, INDISPONIBLE);
+		}
+	}
+
+	private ContratVersement contrat(Compte compte, String numeroContrat) {
+		try {
+			return gestion.contratDe(compte.getCustomerId(), numeroContrat);
+		} catch (ContratIntrouvable inconnu) {
+			throw new DemandeRefusee(HttpStatus.FORBIDDEN, CONTRAT_INACCESSIBLE);
+		}
+	}
+
+	/** Fiche de la cliente, verrouillée jusqu'à la fin de la transaction. */
+	private VersementLibre fiche(Compte compte, UUID id) {
+		if (id == null) {
+			throw new DemandeRefusee(HttpStatus.BAD_REQUEST, DEMANDE_INCOMPLETE);
+		}
+		VersementLibre fiche = versements.verrouiller(id)
+				.orElseThrow(() -> new DemandeRefusee(HttpStatus.NOT_FOUND, INCONNU));
+		exigerA(fiche, compte, fiche.getNumeroContrat());
+		return fiche;
+	}
+
+	private static void exigerA(VersementLibre fiche, Compte compte, String numeroContrat) {
+		if (!fiche.getCustomerId().equals(compte.getCustomerId()) || !fiche.getNumeroContrat().equals(numeroContrat)) {
+			throw new DemandeRefusee(HttpStatus.FORBIDDEN, CONTRAT_INACCESSIBLE);
+		}
+	}
+
+	/** Blocage de 30 minutes après 3 codes faux : pour la cliente, sur tous ses contrats (PO 03/12/2026). */
+	private void refuserSiBloque(VersementLibre fiche, OffsetDateTime maintenant) {
+		var jusquAu = versements.blocageEnCours(fiche.getCustomerId(), maintenant);
+		if (jusquAu.isPresent()) {
+			throw bloque(jusquAu.get());
+		}
+	}
+
+	/** Abandon et sa preuve ; renvoie le refus à transmettre à l'écran (410 : recommencer le versement). */
+	private DemandeRefusee abandonner(VersementLibre fiche, OffsetDateTime maintenant) {
+		fiche.abandonner(maintenant);
+		signatures.save(new SignatureVersement(fiche.getId(), Resultat.ABANDONNE, maintenant));
+		return new DemandeRefusee(HttpStatus.GONE, ABANDON);
+	}
+
+	private static boolean codeExpire(VersementLibre fiche, OffsetDateTime maintenant) {
+		return fiche.getCodeEnvoyeLe() != null && maintenant.isAfter(fiche.getCodeEnvoyeLe().plus(CodesSms.VALIDITE));
+	}
+
+	private static DemandeRefusee bloque(OffsetDateTime jusquAu) {
+		return new DemandeRefusee(HttpStatus.LOCKED,
+				String.format(BLOQUE, DateMetier.heureDeParis(jusquAu).format(HEURE)));
+	}
+
+	private static BigDecimal montantValide(BigDecimal montant) {
+		if (montant == null || montant.signum() <= 0 || montant.stripTrailingZeros().scale() > MONTANT_ECHELLE_MAX) {
+			throw new DemandeRefusee(HttpStatus.BAD_REQUEST, MONTANT_INVALIDE);
+		}
+		if (montant.compareTo(MINIMUM) < 0) {
+			throw new DemandeRefusee(HttpStatus.BAD_REQUEST, MESSAGE_MINIMUM);
+		}
+		return montant.setScale(MONTANT_ECHELLE_MAX);
+	}
+
+	private LocalDate naissance(Compte compte) {
+		return dossiers.findById(compte.getDossierId()).map(Dossier::getDateNaissance)
+				.orElseThrow(CompteInaccessibleException::new);
+	}
+
+	private static List<VersementLibre.Ligne> lignes(List<LigneVersementLibre> lignes) {
+		return lignes.stream().map(l -> new VersementLibre.Ligne(l.codeIsin(), l.montant(), l.nonCote())).toList();
+	}
+
+	/** Même répartition qu'au récapitulatif : mêmes supports, dans le même ordre, mêmes montants, même part non cotée. */
+	static boolean memeRepartition(List<LigneVersementLibre> calculee, List<VersementLibre.Ligne> affichee) {
+		if (calculee.size() != affichee.size()) {
+			return false;
+		}
+		for (int i = 0; i < calculee.size(); i++) {
+			LigneVersementLibre a = calculee.get(i);
+			VersementLibre.Ligne b = affichee.get(i);
+			if (!a.codeIsin().equals(b.getCodeSupport()) || a.montant().compareTo(b.getMontant()) != 0
+					|| a.nonCote() != b.isNonCote()) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	private Vue vue(VersementLibre fiche, Compte compte) {
+		List<LigneVue> repartition = fiche.getLignes().stream()
+				.map(l -> new LigneVue(l.getCodeSupport(), nom(l.getCodeSupport()), l.getMontant(), l.isNonCote()))
+				.toList();
+		return new Vue(fiche.getId(), fiche.getNumeroContrat(), fiche.getProduit(), fiche.getModeGestion(),
+				fiche.getMontant(), compte.getIbanMasque(), repartition, fiche.getPartNonCotee(),
+				fiche.getDateInvestissementPrevue(), fiche.getStatut(), fiche.getCodeEnvoyeLe(), fiche.getSigneLe(),
+				fiche.getDateEncaissement(), fiche.getProduit() == Produit.AV);
+	}
+
+	private String nom(String codeSupport) {
+		return FondsEuros.est(codeSupport) ? NOM_FONDS_EUROS
+				: catalogue.support(codeSupport).map(SupportUc::nom).orElse(codeSupport);
+	}
+
+	private OffsetDateTime maintenant() {
+		return dateMetier.maintenant().toOffsetDateTime();
+	}
+
+	private static long centimes(BigDecimal montant) {
+		return montant.movePointRight(2).longValueExact();
+	}
+
+	private static String euros(BigDecimal montant) {
+		return montant.setScale(2).toPlainString().replace('.', ',');
+	}
+
+}

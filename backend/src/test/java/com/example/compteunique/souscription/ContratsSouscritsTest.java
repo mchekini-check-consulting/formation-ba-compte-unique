@@ -1,0 +1,39 @@
+package com.example.compteunique.souscription;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import com.example.compteunique.ordres.OrdresService;
+
+// V9 (décision PO du 02/12/2026) : les ordres du premier versement d'un contrat souscrit sont reconnus pour être remboursés.
+class ContratsSouscritsTest {
+
+	private static final String CONTRAT = "AV-0001";
+
+	private final SouscriptionRepository souscriptions = mock(SouscriptionRepository.class);
+	private final ContratsSouscrits contrats = new ContratsSouscrits(souscriptions);
+
+	@Test
+	@DisplayName("Ordres du premier versement (calculés à partir du contrat) reconnus ; autre ordre ou contrat non souscrit : non")
+	void ordresDuPremierVersement() {
+		Souscription souscription = mock(Souscription.class);
+		when(souscription.getMontant()).thenReturn(new BigDecimal("500"));
+		when(souscriptions.findByNumeroContrat(CONTRAT)).thenReturn(Optional.of(souscription));
+		UUID premier = ContratsSouscrits.idPremierVersement(CONTRAT);
+
+		assertThat(contrats.estDuPremierVersement(CONTRAT, OrdresService.idOrdre(premier, 0))).isTrue();
+		assertThat(contrats.estDuPremierVersement(CONTRAT, OrdresService.idOrdre(premier, 4))).isTrue();
+		assertThat(contrats.estDuPremierVersement(CONTRAT, UUID.randomUUID())).isFalse();
+		assertThat(contrats.estDuPremierVersement("AV-TEST-0001", OrdresService.idOrdre(premier, 0))).isFalse();
+		assertThat(contrats.premierVersement(CONTRAT).orElseThrow().montant()).isEqualByComparingTo("500");
+	}
+
+}

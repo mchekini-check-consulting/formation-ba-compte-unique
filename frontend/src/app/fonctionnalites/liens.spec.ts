@@ -35,7 +35,8 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
     const relies = new Set(MENU.flatMap((r) => (r.lien ? [r.lien] : (r.entrees ?? []))).map((e) => e.lien.replace(/^\//, '')));
     // Parcours : Découvrir puis Souscrire s'ouvrent depuis les cartes « Souscrire » de Produits à souscrire.
     // AV-09 / PER-10 : « Suivre mon contrat » s'ouvre depuis la ligne du contrat (Mes contrats).
-    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi'];
+    // AV-03 / PER-05 : « Verser » s'ouvre depuis la ligne du contrat, l'action rapide « Verser » et /gestion.
+    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre'];
     for (const page of PAGES_CLIENTE.filter((p) => !horsMenu.includes(p))) {
       expect(relies.has(page), `/${page}`).toBe(true);
     }
@@ -47,7 +48,7 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
         expect(pageDefinie(f.lien), cle).toBe(true);
       }
     }
-    expect(SANS_PAGE).toHaveLength(23);
+    expect(SANS_PAGE).toHaveLength(22);
   });
 
   describe('accueil de l’espace', () => {

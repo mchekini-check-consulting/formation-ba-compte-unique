@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -34,6 +35,7 @@ import com.example.compteunique.registre.Registre.PositionContrat;
 import com.example.compteunique.tarifs.TauxContrat;
 import com.example.compteunique.tarifs.TauxDuContrat;
 import com.example.compteunique.tarifs.TypeFrais;
+import com.example.compteunique.versement.RemboursementVersements;
 
 /**
  * AV-09 (CU-334) et PER-10 (CU-317) : suivi de l'épargne d'un contrat de la cliente connectée, en lecture seule (aucune
@@ -72,12 +74,21 @@ public class SuiviEpargne {
 			OffsetDateTime demandeLe, LocalDate dateExecutionPrevue) {
 	}
 
+	/**
+	 * Décision PO V9 du 02/12/2026 : versement rejeté à l'exécution, affiché « Rejeté – remboursé » avec son motif une
+	 * fois le compte courant recrédité (rembourse), « Rejeté » sinon (contrat de test, ou remboursement repris par l'équipe).
+	 */
+	public record VersementRejete(UUID id, String codeSupport, String support, BigDecimal montant,
+			LocalDate dateExecutionPrevue, String motif, boolean rembourse) {
+	}
+
 	public record Frais(TypeFrais type, BigDecimal tauxPct) {
 	}
 
 	public record Detail(String numeroContrat, Produit produit, ModeGestion mode, ProfilGestion profil,
 			LocalDate dateValorisation, BigDecimal total, BigDecimal sommeInvestie, List<LigneSupport> supports,
-			List<Versement> versements, List<VersementEnCours> versementsEnCours, List<Frais> frais) {
+			List<Versement> versements, List<VersementEnCours> versementsEnCours, List<Frais> frais,
+			List<VersementRejete> versementsRejetes) {
 	}
 
 	/** Valeur d'un contrat, pour sa ligne dans l'espace. */
@@ -99,9 +110,11 @@ public class SuiviEpargne {
 	private final OrdresService ordres;
 	private final TauxDuContrat taux;
 	private final DateMetier dateMetier;
+	private final RemboursementVersements remboursements;
 
 	public SuiviEpargne(ModeDeGestion gestion, Registre registre, CatalogueService catalogue, OrdresService ordres,
-			TauxDuContrat taux, DateMetier dateMetier) {
+			TauxDuContrat taux, DateMetier dateMetier, RemboursementVersements remboursements) {
+		this.remboursements = remboursements;
 		this.gestion = gestion;
 		this.registre = registre;
 		this.catalogue = catalogue;
@@ -136,7 +149,15 @@ public class SuiviEpargne {
 				.toList();
 		return new Detail(contrat.numeroContrat(), contrat.produit(), contrat.mode(), contrat.profil(),
 				dateValorisation(lignes, jour), total(lignes), Arrondi.euros(sommeInvestie), lignes, versements, enCours,
-				frais(contrat.numeroContrat(), contrat.mode()));
+				frais(contrat.numeroContrat(), contrat.mode()), rejetes(contrat.numeroContrat()));
+	}
+
+	private List<VersementRejete> rejetes(String numeroContrat) {
+		Set<UUID> rembourses = remboursements.rembourses(numeroContrat);
+		return ordres.versementsRejetes(numeroContrat).stream()
+				.map(v -> new VersementRejete(v.id(), v.codeSupport(), nom(v.codeSupport()), Arrondi.euros(v.montant()),
+						v.dateExecutionPrevue(), v.motif(), rembourses.contains(v.id())))
+				.toList();
 	}
 
 	/**

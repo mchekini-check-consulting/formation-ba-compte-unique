@@ -324,6 +324,84 @@ public class ModeDeGestion {
 		return new Versement(id, montant, repartition);
 	}
 
+	/** AV-03 (CU-332) / PER-05 (CU-350) : contrat de la cliente qui reçoit un versement libre. */
+	public record ContratVersement(String numeroContrat, UUID customerId, Produit produit, ModeGestion mode,
+			ProfilGestion profil) {
+	}
+
+	/** AV-03 / PER-05 : une ligne d'un versement libre, sur un support, en euros. */
+	public record LigneVersementLibre(String codeIsin, BigDecimal montant, boolean nonCote) {
+	}
+
+	/** V9 : titulaire d'un contrat (remboursement d'un versement rejeté) ; vide pour un contrat inconnu. */
+	@Transactional(readOnly = true)
+	public Optional<UUID> titulaire(String numeroContrat) {
+		return contrats.findByNumeroContrat(numeroContrat).map(ContratGestion::getCustomerId);
+	}
+
+	/** Contrat de cette cliente ; {@link ContratIntrouvable} pour un contrat inconnu ou d'une autre cliente. */
+	@Transactional(readOnly = true)
+	public ContratVersement contratDe(UUID customerId, String numeroContrat) {
+		return contrats.findByNumeroContrat(numeroContrat == null ? "" : numeroContrat.strip())
+				.filter(c -> c.getCustomerId().equals(customerId))
+				.map(c -> new ContratVersement(c.getNumeroContrat(), c.getCustomerId(), c.getProduit(), c.getMode(),
+						c.getProfil()))
+				.orElseThrow(ContratIntrouvable::new);
+	}
+
+	/**
+	 * Répartition d'un versement libre (décisions PO du 02/12/2026) :
+	 * <ul>
+	 * <li>V4 gestion pilotée : allocation du profil de gestion ; part non cotée pour l'assurance vie seulement ;</li>
+	 * <li>V5 gestion libre : 100 % fonds en euros tant que GL-01 (CU-525) n'est pas livrée ;</li>
+	 * <li>V6 mandat : allocation du profil du mandat, sans part non cotée ;</li>
+	 * <li>V7 profil investisseur non validé : fonds en euros en gestion libre, refus en gestion pilotée ou sous mandat.</li>
+	 * </ul>
+	 * Rien n'est enregistré : l'écran l'affiche au récapitulatif et la signature la recalcule.
+	 */
+	@Transactional // CU-415 : la lecture du profil peut enregistrer « à revalider »
+	public List<LigneVersementLibre> repartirVersementLibre(String numeroContrat, BigDecimal montant) {
+		ContratGestion contrat = contrats.findByNumeroContrat(numeroContrat).orElseThrow(ContratIntrouvable::new);
+		if (contrat.getMode() == ModeGestion.LIBRE) {
+			return List.of(new LigneVersementLibre(FondsEuros.CODE, montant, false));
+		}
+		String profilEnVigueur = profilInvestisseur(contrat);
+		if (profilEnVigueur == null) {
+			throw new ProfilNonValide();
+		}
+		Contraintes c = contraintes(contrat);
+		boolean nonCoteImpose = contrat.getMode() == ModeGestion.PILOTEE && contrat.getProduit() == Produit.AV;
+		Allocation allocation = Allocation.calculer(supports.lister(contrat.getProduit(), contrat.getProfil().name()),
+				nonCoteImpose ? c.partMinNonCotePct() : BigDecimal.ZERO, c.partMinFaibleRisquePct(),
+				c.partFondsEurosPct());
+		Map<String, Boolean> nonCotes = new HashMap<>();
+		allocation.lignes().forEach(l -> nonCotes.put(l.codeIsin(), l.nonCote()));
+		List<LigneVersementLibre> lignes = new ArrayList<>();
+		for (Montant ligne : allocation.repartir(montant)) {
+			controlerAdequation(contrat, profilEnVigueur, ligne.codeIsin(), TypeOrdre.VERSEMENT);
+			lignes.add(new LigneVersementLibre(ligne.codeIsin(), ligne.montant(),
+					nonCotes.getOrDefault(ligne.codeIsin(), false)));
+		}
+		return lignes;
+	}
+
+	/**
+	 * Un ordre de versement par ligne, identifiants calculés à partir du versement (un second envoi ne crée rien) ;
+	 * appelé à la signature, dans la transaction du débit du compte courant (V8).
+	 */
+	@Transactional
+	public List<UUID> passerVersementLibre(String numeroContrat, UUID id, List<LigneVersementLibre> lignes) {
+		List<UUID> ids = new ArrayList<>();
+		for (int i = 0; i < lignes.size(); i++) {
+			LigneVersementLibre ligne = lignes.get(i);
+			UUID idOrdre = OrdresService.idOrdre(id, i);
+			ordres.passer(new DemandeOrdre(idOrdre, numeroContrat, TypeOrdre.VERSEMENT, null, ligne.codeIsin(),
+					ligne.montant()));
+			ids.add(idOrdre);
+		}
+		return ids;
+	}
+
 	/** Parts minimales du contrat : grille PER selon le profil et l'horizon, ou quota de non coté AV. */
 	@Transactional(readOnly = true)
 	public Contraintes contraintes(ContratGestion contrat) {
@@ -607,6 +685,17 @@ public class ModeDeGestion {
 
 		public ProfilRequis() {
 			super("Complétez ou revalidez votre profil avant de continuer.");
+		}
+
+	}
+
+	/** V7 (règle CU-10) : profil investisseur non validé, en gestion pilotée ou sous mandat (409). */
+	public static class ProfilNonValide extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		public ProfilNonValide() {
+			super("Ce versement n'est pas possible tant que votre profil n'est pas validé.");
 		}
 
 	}

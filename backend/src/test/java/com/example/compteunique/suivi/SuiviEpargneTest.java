@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -22,6 +23,7 @@ import com.example.compteunique.gestion.ModeDeGestion;
 import com.example.compteunique.gestion.ModeDeGestion.LigneContrat;
 import com.example.compteunique.gestion.ModeGestion;
 import com.example.compteunique.gestion.ProfilGestion;
+import com.example.compteunique.ordres.Ordre;
 import com.example.compteunique.ordres.OrdresEnMemoire;
 import com.example.compteunique.ordres.TypeOrdre;
 import com.example.compteunique.registre.MouvementRegistre.Operation;
@@ -33,6 +35,7 @@ import com.example.compteunique.suivi.SuiviEpargne.LigneSupport;
 import com.example.compteunique.tarifs.TauxContrat;
 import com.example.compteunique.tarifs.TauxDuContrat;
 import com.example.compteunique.tarifs.TypeFrais;
+import com.example.compteunique.versement.RemboursementVersements;
 
 // AV-09 (CU-334) et PER-10 (CU-317) : un test par critère d'acceptation et par décision du PO (02/12/2026, S1 à S10),
 // sur le vrai registre (TECH-10) et le vrai module Ordres, tables en mémoire.
@@ -48,8 +51,9 @@ class SuiviEpargneTest {
 	private final OrdresEnMemoire ordres = new OrdresEnMemoire();
 	private final ModeDeGestion gestion = mock(ModeDeGestion.class);
 	private final TauxDuContrat taux = mock(TauxDuContrat.class);
+	private final RemboursementVersements remboursements = mock(RemboursementVersements.class);
 	private final SuiviEpargne suivi = new SuiviEpargne(gestion, ordres.registre, ordres.catalogue, ordres.service, taux,
-			ordres.dateMetier);
+			ordres.dateMetier, remboursements);
 
 	@BeforeEach
 	void cliente() {
@@ -308,6 +312,26 @@ class SuiviEpargneTest {
 
 		assertThat(detail().versements()).isEmpty();
 		assertThat(detail().total()).isEqualByComparingTo("1000.00");
+	}
+
+	@Test
+	@DisplayName("V9 (PO 02/12/2026) : un versement rejeté est listé avec son motif, « remboursé » une fois le compte "
+			+ "courant recrédité ; hors en cours, hors total")
+	void versementRejete() {
+		Ordre rembourse = ordres.passer(CONTRAT, TypeOrdre.VERSEMENT, null, UC, "300");
+		Ordre nonRembourse = ordres.passer(CONTRAT, TypeOrdre.VERSEMENT, null, UC2, "100");
+		ordres.suivi.rejeter(rembourse.getId(), "Support suspendu");
+		ordres.suivi.rejeter(nonRembourse.getId(), "Support retiré du catalogue");
+		when(remboursements.rembourses(CONTRAT)).thenReturn(Set.of(rembourse.getId()));
+
+		Detail detail = detail();
+
+		assertThat(detail.versementsRejetes()).extracting(v -> v.support() + " " + v.montant().toPlainString() + " "
+				+ v.motif() + " " + v.rembourse())
+				.containsExactly("Support " + UC + " 300.00 Support suspendu true",
+						"Support " + UC2 + " 100.00 Support retiré du catalogue false");
+		assertThat(detail.versementsEnCours()).isEmpty();
+		assertThat(detail.total()).isEqualByComparingTo("0");
 	}
 
 	@Test

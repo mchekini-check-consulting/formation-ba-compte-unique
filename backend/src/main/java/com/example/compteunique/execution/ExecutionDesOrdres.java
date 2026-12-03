@@ -401,11 +401,9 @@ public class ExecutionDesOrdres {
 				contenu.put("nombreParts", ordre.nombreParts().toPlainString());
 			}
 			contenu.put("motif", motif);
+			// Décision PO V9 du 02/12/2026 : un versement rejeté est remboursé automatiquement par le module Versement, qui
+			// lit cet événement (fin de l'alerte D6 « à rembourser à la main »).
 			evenements.enregistrer(Topic.ORDRES_EXECUTES, "OrdreRejete", ordre.numeroContrat(), contenu);
-			if (ordre.type() == TypeOrdre.VERSEMENT) {
-				messages.add("Versement rejeté, à rembourser à la main : contrat " + ordre.numeroContrat() + ", "
-						+ ordre.montant().toPlainString() + " €, support " + ordre.supportArrivee() + ", motif : " + motif);
-			}
 		}
 
 		private void attendre(OrdreAExecuter ordre, String motif) {
