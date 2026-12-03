@@ -38,6 +38,13 @@ import com.example.compteunique.gestion.ModeDeGestion.ContratVersement;
 import com.example.compteunique.gestion.ModeDeGestion.LigneVersementLibre;
 import com.example.compteunique.gestion.ModeGestion;
 import com.example.compteunique.gestion.ProfilGestion;
+import com.example.compteunique.gestion.RepartitionGestionLibre;
+import com.example.compteunique.gestion.RepartitionGestionLibre.Choix;
+import com.example.compteunique.gestion.RepartitionGestionLibre.LigneChoisie;
+import com.example.compteunique.gestion.RepartitionGestionLibre.Repartition;
+import com.example.compteunique.gestion.RepartitionGestionLibre.RepartitionRefusee;
+import com.example.compteunique.gestion.RepartitionGestionLibre.Saisie;
+import com.example.compteunique.catalogue.Adequation.SupportInadapte;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.ordres.OrdresService;
 import com.example.compteunique.versement.SignatureVersement.Resultat;
@@ -90,20 +97,27 @@ public class VersementsLibres {
 
 	/** Étape « montant » : contrat, compte débité et règles affichées avant la saisie. */
 	public record Preparation(String numeroContrat, Produit produit, ModeGestion mode, ProfilGestion profil,
-			BigDecimal minimum, String compte, long soldeCentimes, boolean nonDeductible) {
+			BigDecimal minimum, String compte, long soldeCentimes, boolean nonDeductible,
+			RepartitionGestionLibre.Etat repartitionLibre) {
 	}
 
-	public record Demande(UUID id, String numeroContrat, BigDecimal montant) {
+	/** Montant saisi et, en gestion libre (GL-01), choix de répartition (vide : fonds en euros). */
+	public record Demande(UUID id, String numeroContrat, BigDecimal montant, RepartitionGestionLibre.Demande repartition) {
+
+		public Demande(UUID id, String numeroContrat, BigDecimal montant) {
+			this(id, numeroContrat, montant, null);
+		}
+
 	}
 
-	public record LigneVue(String codeSupport, String nom, BigDecimal montant, boolean nonCote) {
+	public record LigneVue(String codeSupport, String nom, BigDecimal montant, boolean nonCote, BigDecimal partPct) {
 	}
 
 	/** Récapitulatif (à signer) ou confirmation (signé) d'un versement. */
 	public record Vue(UUID id, String numeroContrat, Produit produit, ModeGestion mode, BigDecimal montant,
 			String compte, List<LigneVue> repartition, BigDecimal partNonCotee, LocalDate dateInvestissementPrevue,
 			String statut, OffsetDateTime codeEnvoyeLe, OffsetDateTime signeLe, LocalDate dateEncaissement,
-			boolean nonDeductible) {
+			boolean nonDeductible, String choixRepartition) {
 	}
 
 	private final VersementLibreRepository versements;
@@ -118,12 +132,14 @@ public class VersementsLibres {
 	private final CodesSms codes;
 	private final Fonctionnalites fonctionnalites;
 	private final DateMetier dateMetier;
+	private final RepartitionGestionLibre libre;
 
 	@SuppressWarnings("java:S107") // un service de module qui appelle plusieurs fonctions publiques (ADR-001)
 	public VersementsLibres(VersementLibreRepository versements, SignatureVersementRepository signatures,
 			ModeDeGestion gestion, OrdresService ordres, CatalogueService catalogue, CompteService comptes,
 			CompteRepository comptesVerrouilles, MouvementRepository mouvements, DossierRepository dossiers,
-			CodesSms codes, Fonctionnalites fonctionnalites, DateMetier dateMetier) {
+			CodesSms codes, Fonctionnalites fonctionnalites, DateMetier dateMetier, RepartitionGestionLibre libre) {
+		this.libre = libre;
 		this.versements = versements;
 		this.signatures = signatures;
 		this.gestion = gestion;
@@ -145,7 +161,8 @@ public class VersementsLibres {
 		Compte compte = comptes.compteCourant(jetonSession);
 		ContratVersement contrat = contrat(compte, numeroContrat);
 		return new Preparation(contrat.numeroContrat(), contrat.produit(), contrat.mode(), contrat.profil(), MINIMUM,
-				compte.getIbanMasque(), compte.getSoldeCentimes(), contrat.produit() == Produit.AV);
+				compte.getIbanMasque(), compte.getSoldeCentimes(), contrat.produit() == Produit.AV,
+				contrat.mode() == ModeGestion.LIBRE ? libre.etat(contrat.numeroContrat()) : null);
 	}
 
 	/**
@@ -176,12 +193,13 @@ public class VersementsLibres {
 		if (centimes(montant) > compte.getSoldeCentimes()) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, SOLDE_INSUFFISANT);
 		}
-		List<LigneVersementLibre> lignes = gestion.repartirVersementLibre(contrat.numeroContrat(), montant);
+		Repartition repartition = repartir(contrat.numeroContrat(), contrat.mode(), montant, demande.repartition());
 		OffsetDateTime maintenant = maintenant();
 		VersementLibre fiche = existant != null ? existant
 				: new VersementLibre(demande.id(), compte.getCustomerId(), contrat.numeroContrat(), contrat.produit(),
 						compte.getId(), maintenant);
-		fiche.saisir(montant, contrat.mode(), lignes(lignes), ordres.dateExecutionPrevue(), maintenant);
+		fiche.saisir(montant, contrat.mode(), repartition.choix() == null ? null : repartition.choix().name(),
+				lignes(repartition.lignes()), ordres.dateExecutionPrevue(), maintenant);
 		return vue(versements.saveAndFlush(fiche), compte);
 	}
 
@@ -259,8 +277,20 @@ public class VersementsLibres {
 		}
 		// Tous les contrôles avant le débit : un refus ici ne débite rien et ne crée aucun ordre.
 		signatures.save(new SignatureVersement(fiche.getId(), Resultat.CORRECT, maintenant));
-		List<LigneVersementLibre> lignes = gestion.repartirVersementLibre(fiche.getNumeroContrat(), fiche.getMontant());
-		if (!memeRepartition(lignes, fiche.getLignes())) {
+		ModeGestion mode = contrat(compte, fiche.getNumeroContrat()).mode();
+		List<LigneVersementLibre> lignes;
+		try {
+			lignes = repartir(fiche.getNumeroContrat(), mode, fiche.getMontant(), demandeDe(fiche)).lignes();
+		} catch (SupportInadapte | RepartitionRefusee refus) {
+			if (mode != ModeGestion.LIBRE || fiche.getModeGestion() != ModeGestion.LIBRE) {
+				throw refus;
+			}
+			// GL-01 (PO 03/12/2026) : support devenu inadapté ou retiré depuis le récapitulatif : versement abandonné, ni
+			// débit ni ordre, message selon le cas.
+			abandonner(fiche, maintenant);
+			throw new DemandeRefusee(HttpStatus.GONE, refus.getMessage());
+		}
+		if (mode != fiche.getModeGestion() || !memeRepartition(lignes, fiche.getLignes())) {
 			fiche.codeExpire();
 			throw new DemandeRefusee(HttpStatus.CONFLICT, REPARTITION_CHANGEE);
 		}
@@ -275,6 +305,9 @@ public class VersementsLibres {
 		mouvements.save(Mouvement.versementEpargne(aDebiter.getId(), centimes, "Versement libre " + nom,
 				nom + " Hi-Tech Bank " + fiche.getNumeroContrat(), maintenant));
 		List<UUID> ids = gestion.passerVersementLibre(fiche.getNumeroContrat(), fiche.getId(), lignes);
+		if (Choix.NOUVELLE.name().equals(fiche.getChoixRepartition())) {
+			libre.valider(fiche.getNumeroContrat(), lignes);
+		}
 		Short age = null;
 		Boolean apres70 = null;
 		if (fiche.getProduit() == Produit.AV) {
@@ -388,7 +421,30 @@ public class VersementsLibres {
 	}
 
 	private static List<VersementLibre.Ligne> lignes(List<LigneVersementLibre> lignes) {
-		return lignes.stream().map(l -> new VersementLibre.Ligne(l.codeIsin(), l.montant(), l.nonCote())).toList();
+		return lignes.stream().map(l -> new VersementLibre.Ligne(l.codeIsin(), l.montant(), l.nonCote(), l.partPct()))
+				.toList();
+	}
+
+	/** Gestion libre : choix de la cliente (GL-01) ; gestion pilotée ou mandat : allocation du profil (V4, V6). */
+	private Repartition repartir(String numeroContrat, ModeGestion mode, BigDecimal montant,
+			RepartitionGestionLibre.Demande demande) {
+		if (mode == ModeGestion.LIBRE) {
+			return libre.repartir(numeroContrat, montant, demande);
+		}
+		return new Repartition(null, gestion.repartirVersementLibre(numeroContrat, montant));
+	}
+
+	/** Choix enregistré au récapitulatif, refait à la signature (nouvelle répartition : les montants affichés). */
+	private static RepartitionGestionLibre.Demande demandeDe(VersementLibre fiche) {
+		if (fiche.getChoixRepartition() == null) {
+			return null;
+		}
+		Choix choix = Choix.valueOf(fiche.getChoixRepartition());
+		if (choix != Choix.NOUVELLE) {
+			return new RepartitionGestionLibre.Demande(choix, null, null);
+		}
+		return new RepartitionGestionLibre.Demande(choix, Saisie.MONTANT, fiche.getLignes().stream()
+				.map(l -> new LigneChoisie(l.getCodeSupport(), l.getMontant())).toList());
 	}
 
 	/** Même répartition qu'au récapitulatif : mêmes supports, dans le même ordre, mêmes montants, même part non cotée. */
@@ -409,12 +465,13 @@ public class VersementsLibres {
 
 	private Vue vue(VersementLibre fiche, Compte compte) {
 		List<LigneVue> repartition = fiche.getLignes().stream()
-				.map(l -> new LigneVue(l.getCodeSupport(), nom(l.getCodeSupport()), l.getMontant(), l.isNonCote()))
+				.map(l -> new LigneVue(l.getCodeSupport(), nom(l.getCodeSupport()), l.getMontant(), l.isNonCote(),
+						l.getPartPct()))
 				.toList();
 		return new Vue(fiche.getId(), fiche.getNumeroContrat(), fiche.getProduit(), fiche.getModeGestion(),
 				fiche.getMontant(), compte.getIbanMasque(), repartition, fiche.getPartNonCotee(),
 				fiche.getDateInvestissementPrevue(), fiche.getStatut(), fiche.getCodeEnvoyeLe(), fiche.getSigneLe(),
-				fiche.getDateEncaissement(), fiche.getProduit() == Produit.AV);
+				fiche.getDateEncaissement(), fiche.getProduit() == Produit.AV, fiche.getChoixRepartition());
 	}
 
 	private String nom(String codeSupport) {

@@ -48,15 +48,27 @@ public class VersementLibre {
 
 		private boolean nonCote;
 
+		/** GL-01 (CU-525) : part en % en gestion libre ; vide en gestion pilotée ou sous mandat. */
+		private BigDecimal partPct;
+
 		private UUID ordreId;
 
 		protected Ligne() {
 		}
 
-		Ligne(String codeSupport, BigDecimal montant, boolean nonCote) {
+		Ligne(String codeSupport, BigDecimal montant, boolean nonCote, BigDecimal partPct) {
 			this.codeSupport = codeSupport;
 			this.montant = montant;
 			this.nonCote = nonCote;
+			this.partPct = partPct;
+		}
+
+		Ligne(String codeSupport, BigDecimal montant, boolean nonCote) {
+			this(codeSupport, montant, nonCote, null);
+		}
+
+		public BigDecimal getPartPct() {
+			return partPct;
 		}
 
 		public String getCodeSupport() {
@@ -95,6 +107,9 @@ public class VersementLibre {
 	private Long compteSourceId;
 
 	private BigDecimal partNonCotee;
+
+	/** GL-01 (CU-525) : FONDS_EUROS, ACTUELLE ou NOUVELLE en gestion libre ; vide sinon. */
+	private String choixRepartition;
 
 	private String statut;
 
@@ -150,10 +165,11 @@ public class VersementLibre {
 	}
 
 	/** Nouvelle saisie (montant, répartition) : remplace la précédente et annule le code déjà envoyé. */
-	void saisir(BigDecimal montant, ModeGestion mode, List<Ligne> repartition, LocalDate investissementPrevu,
-			OffsetDateTime le) {
+	void saisir(BigDecimal montant, ModeGestion mode, String choix, List<Ligne> repartition,
+			LocalDate investissementPrevu, OffsetDateTime le) {
 		this.montant = montant;
 		this.modeGestion = mode;
+		this.choixRepartition = choix;
 		this.lignes.clear();
 		this.lignes.addAll(repartition);
 		this.partNonCotee = repartition.stream().filter(Ligne::isNonCote).map(Ligne::getMontant)
@@ -253,6 +269,10 @@ public class VersementLibre {
 
 	public Long getCompteSourceId() {
 		return compteSourceId;
+	}
+
+	public String getChoixRepartition() {
+		return choixRepartition;
 	}
 
 	public BigDecimal getPartNonCotee() {

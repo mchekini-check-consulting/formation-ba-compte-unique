@@ -329,8 +329,14 @@ public class ModeDeGestion {
 			ProfilGestion profil) {
 	}
 
-	/** AV-03 / PER-05 : une ligne d'un versement libre, sur un support, en euros. */
-	public record LigneVersementLibre(String codeIsin, BigDecimal montant, boolean nonCote) {
+	/** AV-03 / PER-05 : une ligne d'un versement libre, sur un support, en euros ; part en % en gestion libre (GL-01). */
+	public record LigneVersementLibre(String codeIsin, BigDecimal montant, boolean nonCote, BigDecimal partPct) {
+
+		/** Gestion pilotée ou sous mandat : sans part en %. */
+		public LigneVersementLibre(String codeIsin, BigDecimal montant, boolean nonCote) {
+			this(codeIsin, montant, nonCote, null);
+		}
+
 	}
 
 	/** V9 : titulaire d'un contrat (remboursement d'un versement rejeté) ; vide pour un contrat inconnu. */

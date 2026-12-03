@@ -1,5 +1,12 @@
 package com.example.compteunique.versement;
 
+import java.util.List;
+import com.example.compteunique.catalogue.FondsEuros;
+import com.example.compteunique.gestion.RepartitionGestionLibre.Saisie;
+import com.example.compteunique.gestion.RepartitionGestionLibre.LigneChoisie;
+import com.example.compteunique.gestion.RepartitionGestionLibre.LigneActuelle;
+import com.example.compteunique.gestion.RepartitionGestionLibre.Choix;
+import com.example.compteunique.gestion.RepartitionGestionLibre;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -49,7 +56,7 @@ import com.example.compteunique.versement.VersementsLibres.Demande;
 // courant, mouvement, ordres et fiche dans une seule transaction (V8) : une panne au milieu n'en laisse aucun ; double
 // validation : un seul débit ; remboursement d'un versement rejeté une seule fois (V9) ; code expiré : versement
 // abandonné, gardé, jamais débité (PO 03/12/2026). SMS et profil simulés.
-@SpringBootTest(properties = "FONCTIONNALITE_VERSEMENT_LIBRE=true")
+@SpringBootTest(properties = { "FONCTIONNALITE_VERSEMENT_LIBRE=true", "FONCTIONNALITE_REPARTITION_GESTION_LIBRE=true" })
 @Testcontainers
 class VersementsLibresIT {
 
@@ -83,6 +90,9 @@ class VersementsLibresIT {
 
 	@Autowired
 	private EncaissementsVersementsLibres encaissements;
+
+	@Autowired
+	private RepartitionGestionLibre repartition;
 
 	@MockitoSpyBean
 	private ModeDeGestion gestion;
@@ -259,6 +269,50 @@ class VersementsLibresIT {
 		assertThatThrownBy(() -> service.envoyerCode(JETON, autre)).isInstanceOf(DemandeRefusee.class)
 				.extracting(refus -> ((DemandeRefusee) refus).getStatut()).isEqualTo(HttpStatus.LOCKED);
 		assertThat(solde()).isEqualTo(100_000L);
+	}
+
+
+	/**
+	 * GL-01 (CU-525) contre un vrai PostgreSQL : migration V49 conforme aux entités ; « Nouvelle répartition » 60 % fonds
+	 * en euros / 40 % sur une unité de compte cotée : deux ordres de 600 € et 400 €, parts gardées dans la fiche, la
+	 * répartition devient la dernière validée ; puis « Selon ma répartition actuelle » sur 500 € : 300 € et 200 €.
+	 */
+	@Test
+	void gestionLibreRepartitionChoisie() {
+		String uc = "QZ" + contrat.substring(5, 11).replaceAll("[^A-Z0-9]", "0") + "0001";
+		sql.update("insert into catalogue.support (code_isin, nom, type, categorie, produits_ouverts, niveau_risque, cote,"
+				+ " frais_support_pct, statut, valeur_liquidative, date_vl, devise, periodicite_vl, label,"
+				+ " societe_gestion, mis_a_jour_le) values (?, 'Crédit Euro ISR', 'Obligations', 'Crédit', 'PER|AV', 2, true,"
+				+ " 0.1, 'actif', 100, date '2026-12-03', 'EUR', 'quotidienne', 'aucun', 'SG', now())", uc);
+		ProfilKyc kyc = mock(ProfilKyc.class);
+		when(kyc.getProfilInvestisseur()).thenReturn("EQUILIBRE");
+		when(profils.profilValide(any())).thenReturn(Optional.of(kyc));
+		sql.update("update compte set solde_centimes = 200000 where id = ?", compteId);
+		UUID id = UUID.randomUUID();
+
+		service.saisir(JETON, new Demande(id, contrat, new BigDecimal("1000"), new RepartitionGestionLibre.Demande(
+				Choix.NOUVELLE, Saisie.POURCENTAGE, List.of(new LigneChoisie(FondsEuros.CODE, new BigDecimal("60")),
+						new LigneChoisie(uc, new BigDecimal("40"))))));
+		service.envoyerCode(JETON, id);
+		service.signer(JETON, id, CODE);
+
+		assertThat(sql.queryForList("select montant from ordres.ordre where numero_contrat = ? order by montant desc",
+				BigDecimal.class, contrat)).extracting(BigDecimal::toPlainString).containsExactly("600.00", "400.00");
+		assertThat(sql.queryForObject("select choix_repartition from versement.versement_libre where id = ?",
+				String.class, id)).isEqualTo("NOUVELLE");
+		assertThat(sql.queryForList("select part_pct from versement.ligne_versement where versement_id = ? order by rang",
+				BigDecimal.class, id)).extracting(BigDecimal::toPlainString).containsExactly("60.00", "40.00");
+		assertThat(repartition.etat(contrat).actuelle()).extracting(LigneActuelle::codeSupport)
+				.containsExactly(FondsEuros.CODE, uc);
+
+		UUID suivant = UUID.randomUUID();
+		var recap = service.saisir(JETON, new Demande(suivant, contrat, new BigDecimal("500"),
+				new RepartitionGestionLibre.Demande(Choix.ACTUELLE, null, null)));
+		assertThat(recap.repartition()).extracting(l -> l.montant().toPlainString()).containsExactly("300.00", "200.00");
+		assertThat(compter("select count(*) from gestion.repartition_libre where numero_contrat = ?", contrat))
+				.isEqualTo(2);
+		assertThat(sql.queryForObject("select minimum_par_support from gestion.parametre_gestion_libre where id = 1",
+				BigDecimal.class)).isEqualByComparingTo("50");
 	}
 
 }

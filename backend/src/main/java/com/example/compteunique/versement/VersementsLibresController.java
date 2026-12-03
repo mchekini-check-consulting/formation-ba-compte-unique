@@ -21,6 +21,7 @@ import com.example.compteunique.compte.CompteInaccessibleException;
 import com.example.compteunique.connexion.ConnexionController;
 import com.example.compteunique.gestion.Allocation.AllocationImpossible;
 import com.example.compteunique.gestion.ModeDeGestion.ProfilNonValide;
+import com.example.compteunique.gestion.RepartitionGestionLibre.RepartitionRefusee;
 import com.example.compteunique.versement.VersementsLibres.Demande;
 import com.example.compteunique.versement.VersementsLibres.Preparation;
 import com.example.compteunique.versement.VersementsLibres.Vue;
@@ -81,6 +82,12 @@ public class VersementsLibresController {
 	@ExceptionHandler(DemandeRefusee.class)
 	public ResponseEntity<Refus> refus(DemandeRefusee refus) {
 		return ResponseEntity.status(refus.getStatut()).body(new Refus(refus.getMessage()));
+	}
+
+	/** GL-01 (CU-525) : répartition refusée (total, minimum, support retiré). */
+	@ExceptionHandler(RepartitionRefusee.class)
+	public ResponseEntity<Refus> repartition(RepartitionRefusee refus) {
+		return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new Refus(refus.getMessage()));
 	}
 
 	@ExceptionHandler(ProfilNonValide.class)

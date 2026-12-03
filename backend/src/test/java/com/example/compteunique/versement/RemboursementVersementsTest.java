@@ -102,7 +102,7 @@ class RemboursementVersementsTest {
 	private UUID versementLibreSigne() {
 		UUID id = UUID.randomUUID();
 		VersementLibre fiche = new VersementLibre(id, CLIENTE, AV, Produit.AV, 7L, MAINTENANT.toOffsetDateTime());
-		fiche.saisir(new BigDecimal("100.00"), ModeGestion.LIBRE,
+		fiche.saisir(new BigDecimal("100.00"), ModeGestion.LIBRE, "FONDS_EUROS",
 				List.of(new VersementLibre.Ligne(FondsEuros.CODE, new BigDecimal("100.00"), false)),
 				LocalDate.of(2026, 12, 4), MAINTENANT.toOffsetDateTime());
 		UUID ordre = OrdresService.idOrdre(id, 0);

@@ -1,5 +1,11 @@
 package com.example.compteunique.versement;
 
+import static org.assertj.core.api.Assertions.tuple;
+import com.example.compteunique.versement.VersementsLibres.LigneVue;
+import com.example.compteunique.gestion.RepartitionGestionLibre.Saisie;
+import com.example.compteunique.gestion.RepartitionGestionLibre.RepartitionRefusee;
+import com.example.compteunique.gestion.RepartitionGestionLibre.LigneChoisie;
+import com.example.compteunique.catalogue.Adequation.SupportInadapte;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -52,6 +58,9 @@ import com.example.compteunique.gestion.ModeDeGestion.LigneVersementLibre;
 import com.example.compteunique.gestion.ModeDeGestion.ProfilNonValide;
 import com.example.compteunique.gestion.ModeGestion;
 import com.example.compteunique.gestion.ProfilGestion;
+import com.example.compteunique.gestion.RepartitionGestionLibre;
+import com.example.compteunique.gestion.RepartitionGestionLibre.Choix;
+import com.example.compteunique.gestion.RepartitionGestionLibre.Repartition;
 import com.example.compteunique.ordres.OrdresService;
 import com.example.compteunique.versement.SignatureVersement.Resultat;
 import com.example.compteunique.versement.VersementsLibres.Demande;
@@ -82,6 +91,7 @@ class VersementsLibresTest {
 	private final CodesSms codes = mock(CodesSms.class);
 	private final Fonctionnalites fonctionnalites = mock(Fonctionnalites.class);
 	private final DateMetier dateMetier = mock(DateMetier.class);
+	private final RepartitionGestionLibre libre = mock(RepartitionGestionLibre.class);
 	private final Compte compte = mock(Compte.class);
 	private final Dossier dossier = mock(Dossier.class);
 	private final AtomicReference<ZonedDateTime> maintenant = new AtomicReference<>(DEBUT);
@@ -90,7 +100,7 @@ class VersementsLibresTest {
 	private final AtomicReference<List<LigneVersementLibre>> repartition = new AtomicReference<>();
 
 	private final VersementsLibres service = new VersementsLibres(versements, signatures, gestion, ordres, catalogue,
-			comptes, comptesVerrouilles, mouvements, dossiers, codes, fonctionnalites, dateMetier);
+			comptes, comptesVerrouilles, mouvements, dossiers, codes, fonctionnalites, dateMetier, libre);
 
 	@BeforeEach
 	void cliente() {
@@ -117,6 +127,8 @@ class VersementsLibresTest {
 				new LigneVersementLibre(UC, new BigDecimal("320.00"), false),
 				new LigneVersementLibre("NC0000000001", new BigDecimal("80.00"), true)));
 		when(gestion.repartirVersementLibre(anyString(), any())).thenAnswer(appel -> repartition.get());
+		when(libre.repartir(anyString(), any(), any()))
+				.thenAnswer(appel -> new Repartition(Choix.FONDS_EUROS, repartition.get()));
 		when(gestion.passerVersementLibre(anyString(), any(), any())).thenAnswer(appel -> {
 			UUID id = appel.getArgument(1);
 			List<LigneVersementLibre> lignes = appel.getArgument(2);
@@ -661,6 +673,140 @@ class VersementsLibresTest {
 		assertThat(base.get(id).getModeGestion()).isEqualTo(ModeGestion.PILOTEE);
 		assertThat(base.get(id).getCustomerId()).isEqualTo(CLIENTE);
 		assertThat(base.get(id).getProduit()).isEqualTo(Produit.AV);
+	}
+
+
+	// GL-01 (CU-525), décisions PO du 03/12/2026 : versement libre en gestion libre (contrat PER), répartition choisie.
+
+	private Vue saisirLibre(UUID id, String montant, RepartitionGestionLibre.Demande choix) {
+		return service.saisir(JETON, new Demande(id, PER, new BigDecimal(montant), choix));
+	}
+
+	private void repartitionLibre(Choix choix, LigneVersementLibre... lignes) {
+		when(libre.repartir(anyString(), any(), any())).thenReturn(new Repartition(choix, List.of(lignes)));
+	}
+
+	@Test
+	@DisplayName("GL-01 critère 1 : 1 000 € en gestion libre, 60 % fonds en euros / 40 % unité de compte → deux ordres "
+			+ "de 600 € et 400 € à la signature, parts gardées dans la fiche, la répartition devient la dernière validée")
+	void gestionLibreNouvelleRepartition() {
+		RepartitionGestionLibre.Demande choix = new RepartitionGestionLibre.Demande(Choix.NOUVELLE, Saisie.POURCENTAGE,
+				List.of(new LigneChoisie(FondsEuros.CODE, new BigDecimal("60")), new LigneChoisie(UC, new BigDecimal("40"))));
+		repartitionLibre(Choix.NOUVELLE,
+				new LigneVersementLibre(FondsEuros.CODE, new BigDecimal("600.00"), false, new BigDecimal("60.00")),
+				new LigneVersementLibre(UC, new BigDecimal("400.00"), false, new BigDecimal("40.00")));
+		UUID id = UUID.randomUUID();
+
+		Vue recap = saisirLibre(id, "1000", choix);
+		assertThat(recap.choixRepartition()).isEqualTo("NOUVELLE");
+		assertThat(recap.repartition()).extracting(LigneVue::montant, LigneVue::partPct)
+				.containsExactly(tuple(new BigDecimal("600.00"), new BigDecimal("60.00")),
+						tuple(new BigDecimal("400.00"), new BigDecimal("40.00")));
+		verify(libre).repartir(PER, new BigDecimal("1000.00"), choix);
+		service.envoyerCode(JETON, id);
+		Vue signe = service.signer(JETON, id, BON_CODE);
+
+		assertThat(signe.statut()).isEqualTo(VersementLibre.SIGNE);
+		ArgumentCaptor<List<LigneVersementLibre>> ordresPasses = ArgumentCaptor.captor();
+		verify(gestion).passerVersementLibre(eq(PER), eq(id), ordresPasses.capture());
+		assertThat(ordresPasses.getValue()).extracting(LigneVersementLibre::montant)
+				.containsExactly(new BigDecimal("600.00"), new BigDecimal("400.00"));
+		verify(libre).valider(PER, ordresPasses.getValue());
+		verify(gestion, never()).repartirVersementLibre(anyString(), any());
+		// À la signature, la nouvelle répartition est refaite avec les montants affichés.
+		verify(libre).repartir(PER, new BigDecimal("1000.00"), new RepartitionGestionLibre.Demande(Choix.NOUVELLE,
+				Saisie.MONTANT, List.of(new LigneChoisie(FondsEuros.CODE, new BigDecimal("600.00")),
+						new LigneChoisie(UC, new BigDecimal("400.00")))));
+	}
+
+	@Test
+	@DisplayName("GL-01 critère 6 : « Selon ma répartition actuelle » → ordres de 300 € et 200 €, dernière répartition "
+			+ "validée inchangée")
+	void gestionLibreRepartitionActuelle() {
+		repartitionLibre(Choix.ACTUELLE,
+				new LigneVersementLibre(FondsEuros.CODE, new BigDecimal("300.00"), false, new BigDecimal("60.00")),
+				new LigneVersementLibre(UC, new BigDecimal("200.00"), false, new BigDecimal("40.00")));
+		UUID id = UUID.randomUUID();
+		saisirLibre(id, "500", new RepartitionGestionLibre.Demande(Choix.ACTUELLE, null, null));
+		service.envoyerCode(JETON, id);
+
+		assertThat(service.signer(JETON, id, BON_CODE).statut()).isEqualTo(VersementLibre.SIGNE);
+		verify(libre, never()).valider(anyString(), any());
+		verify(libre, times(2)).repartir(PER, new BigDecimal("500.00"),
+				new RepartitionGestionLibre.Demande(Choix.ACTUELLE, null, null));
+	}
+
+	@Test
+	@DisplayName("GL-01 critère 4 et PO 03/12 point 6 : support devenu inadapté entre le récapitulatif et le code → "
+			+ "refus « Ce support ne correspond pas à votre profil », versement abandonné, ni débit ni ordre")
+	void gestionLibreSupportInadapteALaSignature() {
+		repartitionLibre(Choix.NOUVELLE, new LigneVersementLibre(UC, new BigDecimal("500.00"), false, new BigDecimal("100.00")));
+		UUID id = UUID.randomUUID();
+		saisirLibre(id, "500", null);
+		service.envoyerCode(JETON, id);
+		when(libre.repartir(anyString(), any(), any())).thenThrow(new SupportInadapte());
+
+		DemandeRefusee refus = refus(() -> service.signer(JETON, id, BON_CODE));
+
+		assertThat(refus.getStatut()).isEqualTo(HttpStatus.GONE);
+		assertThat(refus.getMessage()).isEqualTo("Ce support ne correspond pas à votre profil");
+		assertThat(base.get(id).getStatut()).isEqualTo(VersementLibre.ABANDONNE);
+		verify(compte, never()).debiter(anyLong(), any());
+		verify(gestion, never()).passerVersementLibre(anyString(), any(), any());
+		verify(libre, never()).valider(anyString(), any());
+	}
+
+	@Test
+	@DisplayName("GL-01 critère 8 et PO 03/12 point 6 : support retiré du catalogue avant la signature → refus « Un "
+			+ "support de votre répartition n'est plus disponible… », versement abandonné, ni débit ni ordre")
+	void gestionLibreSupportRetireALaSignature() {
+		repartitionLibre(Choix.ACTUELLE, new LigneVersementLibre(UC, new BigDecimal("500.00"), false, new BigDecimal("100.00")));
+		UUID id = UUID.randomUUID();
+		saisirLibre(id, "500", new RepartitionGestionLibre.Demande(Choix.ACTUELLE, null, null));
+		service.envoyerCode(JETON, id);
+		String message = "Un support de votre répartition n'est plus disponible. Choisissez une nouvelle répartition.";
+		when(libre.repartir(anyString(), any(), any())).thenThrow(new RepartitionRefusee(message, true));
+
+		DemandeRefusee refus = refus(() -> service.signer(JETON, id, BON_CODE));
+
+		assertThat(refus.getStatut()).isEqualTo(HttpStatus.GONE);
+		assertThat(refus.getMessage()).isEqualTo(message);
+		assertThat(base.get(id).getStatut()).isEqualTo(VersementLibre.ABANDONNE);
+		verify(compte, never()).debiter(anyLong(), any());
+		verify(gestion, never()).passerVersementLibre(anyString(), any(), any());
+	}
+
+	@Test
+	@DisplayName("GL-01 : contrat passé en gestion pilotée entre le récapitulatif et la signature → « Votre versement a "
+			+ "changé depuis le récapitulatif… », rien débité ; un refus en gestion pilotée n'abandonne pas le versement")
+	void gestionLibreModeChangeAvantLaSignature() {
+		repartitionLibre(Choix.FONDS_EUROS,
+				new LigneVersementLibre(FondsEuros.CODE, new BigDecimal("1000.00"), false, new BigDecimal("100.00")));
+		UUID id = UUID.randomUUID();
+		saisirLibre(id, "1000", null);
+		service.envoyerCode(JETON, id);
+		when(gestion.contratDe(CLIENTE, PER)).thenReturn(new ContratVersement(PER, CLIENTE, Produit.PER,
+				ModeGestion.PILOTEE, ProfilGestion.EQUILIBRE));
+		repartition.set(List.of(new LigneVersementLibre(FondsEuros.CODE, new BigDecimal("1000.00"), false)));
+
+		assertThat(refus(() -> service.signer(JETON, id, BON_CODE)).getStatut()).isEqualTo(HttpStatus.CONFLICT);
+		verify(compte, never()).debiter(anyLong(), any());
+
+		when(gestion.repartirVersementLibre(anyString(), any())).thenThrow(new SupportInadapte());
+		UUID autre = UUID.randomUUID();
+		assertThatThrownBy(() -> saisirLibre(autre, "1000", null)).isInstanceOf(SupportInadapte.class);
+	}
+
+	@Test
+	@DisplayName("GL-01 : étape montant d'un contrat en gestion libre → état de la répartition (actuelle, minimum) ; "
+			+ "gestion pilotée : rien")
+	void preparationGestionLibre() {
+		RepartitionGestionLibre.Etat etat = new RepartitionGestionLibre.Etat(true, true, new BigDecimal("50.00"),
+				List.of(), null);
+		when(libre.etat(PER)).thenReturn(etat);
+
+		assertThat(service.preparer(JETON, PER).repartitionLibre()).isEqualTo(etat);
+		assertThat(service.preparer(JETON, AV).repartitionLibre()).isNull();
 	}
 
 }

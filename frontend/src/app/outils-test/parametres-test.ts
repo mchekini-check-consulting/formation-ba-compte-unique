@@ -69,6 +69,15 @@ const INVALIDE = 'Saisissez un pourcentage entre 0 et 100, par exemple 25 ou 12,
             </tbody>
           </table>
         </div>
+        @if (d.gestionLibre; as g) {
+          <h2>Gestion libre : minimum par support</h2>
+          <p class="aide">Montant minimum de chaque ligne d’une répartition (GL-01) ; s’applique aux répartitions suivantes.</p>
+          <p class="ligne" data-test="minimum-par-support">
+            <input #minimum class="court" inputmode="decimal" [value]="g.minimumParSupport" aria-label="Minimum par support, en euros" /> €
+            <span>(valeur par défaut : {{ g.defautMinimumParSupport }} €)</span>
+            <button type="button" class="secondaire" [disabled]="envoi()" (click)="modifierMinimum(minimum.value)">Enregistrer</button>
+          </p>
+        }
         <p class="ligne"><button type="button" data-test="defaut" [disabled]="envoi()" (click)="parDefaut()">Revenir aux valeurs par défaut</button></p>
       }
       @if (tarifs(); as conditions) {
@@ -144,6 +153,15 @@ export class ParametresTestPage {
     this.appeler(this.service.modifierQuota(q.profil, part), 'Quota modifié : les versements suivants l’appliquent.');
   }
 
+  protected modifierMinimum(saisie: string): void {
+    const minimum = nombreSaisi(saisie);
+    if (minimum === null) {
+      this.refuser('Saisissez un montant en euros, par exemple 50.');
+      return;
+    }
+    this.appeler(this.service.modifierMinimumParSupport(minimum), 'Minimum par support modifié : les répartitions suivantes l’appliquent.');
+  }
+
   protected taux(produit: ProduitTest, t: TauxProduit, saisie: string): void {
     const nouveau = nombreSaisi(saisie);
     if (nouveau === null) {
@@ -158,7 +176,7 @@ export class ParametresTestPage {
   }
 
   protected parDefaut(): void {
-    this.appeler(this.service.valeursParDefaut(), 'Grille et quotas remis à leurs valeurs par défaut.');
+    this.appeler(this.service.valeursParDefaut(), 'Grille, quotas et minimum par support remis à leurs valeurs par défaut.');
   }
 
   private refuser(texte: string): void {

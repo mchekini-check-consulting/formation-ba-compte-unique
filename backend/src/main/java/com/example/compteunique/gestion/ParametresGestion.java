@@ -33,10 +33,12 @@ public class ParametresGestion {
 	private final DateMetier dateMetier;
 	private final JournalRecette journal;
 	private final ParametresTarifaires tarifs;
+	private final ParametreGestionLibreRepository gestionLibre;
 
 	public ParametresGestion(GrilleHorizonPerRepository grille, QuotaNonCoteAvRepository quotas,
 			ParametreMandatRepository mandats, ContratGestionRepository contrats, DateMetier dateMetier,
-			JournalRecette journal, ParametresTarifaires tarifs) {
+			JournalRecette journal, ParametresTarifaires tarifs, ParametreGestionLibreRepository gestionLibre) {
+		this.gestionLibre = gestionLibre;
 		this.grille = grille;
 		this.quotas = quotas;
 		this.mandats = mandats;
@@ -119,7 +121,30 @@ public class ParametresGestion {
 		return mandat;
 	}
 
-	/** CU-467 : la grille PER et les quotas de non coté reprennent leurs valeurs par défaut (fonds en euros inchangé). */
+	/** GL-01 (CU-525) : minimum par support d'une répartition en gestion libre. */
+	@Transactional(readOnly = true)
+	public ParametreGestionLibre gestionLibre() {
+		return gestionLibre.findById(ParametreGestionLibre.UNIQUE)
+				.orElseThrow(() -> new IllegalStateException("Paramètre de la gestion libre absent"));
+	}
+
+	/** GL-01 (CU-525) : nouveau minimum par support, appliqué aux répartitions suivantes sans changer le code. */
+	@Transactional
+	public ParametreGestionLibre modifierMinimumParSupport(BigDecimal minimum) {
+		if (minimum == null || minimum.signum() < 0 || minimum.stripTrailingZeros().scale() > 2) {
+			throw new DemandeInvalide("Le minimum par support doit être positif, en euros et centimes.");
+		}
+		ParametreGestionLibre parametre = gestionLibre();
+		String avant = texte(parametre);
+		parametre.modifier(minimum.setScale(2), dateMetier.maintenant().toOffsetDateTime());
+		journal.enregistrer(PAGE, "Gestion libre, minimum par support", avant, texte(parametre));
+		return parametre;
+	}
+
+	/**
+	 * CU-467 : la grille PER, les quotas de non coté et le minimum par support de la gestion libre reprennent leurs
+	 * valeurs par défaut (fonds en euros inchangé).
+	 */
 	@Transactional
 	public void revenirAuxValeursParDefaut() {
 		for (GrilleHorizonPer ligne : grille.findAll()) {
@@ -135,6 +160,10 @@ public class ParametresGestion {
 				modifierQuota(quota.getProfil(), quota.getDefautNonCotePct(), null);
 			}
 		}
+		ParametreGestionLibre libre = gestionLibre();
+		if (libre.getMinimumParSupport().compareTo(libre.getDefautMinimumParSupport()) != 0) {
+			modifierMinimumParSupport(libre.getDefautMinimumParSupport());
+		}
 	}
 
 	private static String texte(GrilleHorizonPer l) {
@@ -144,6 +173,10 @@ public class ParametresGestion {
 
 	private static String texte(QuotaNonCoteAv q) {
 		return "non coté " + q.getPartMinNonCotePct() + " %, fonds en euros " + q.getPartFondsEurosPct() + " %";
+	}
+
+	private static String texte(ParametreGestionLibre p) {
+		return "minimum par support " + p.getMinimumParSupport() + " €";
 	}
 
 	private static String texte(ParametreMandat m) {
