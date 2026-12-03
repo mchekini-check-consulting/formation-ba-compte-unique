@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
@@ -27,6 +28,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import com.example.compteunique.beneficiaire.CodesSms;
+import com.example.compteunique.beneficiaire.DemandeRefusee;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.compte.CompteRepository;
 import com.example.compteunique.compte.CompteService;
@@ -45,7 +47,8 @@ import com.example.compteunique.versement.VersementsLibres.Demande;
 
 // AV-03 (CU-332) / PER-05 (CU-350) contre un vrai PostgreSQL : migration V47 conforme aux entités ; débit du compte
 // courant, mouvement, ordres et fiche dans une seule transaction (V8) : une panne au milieu n'en laisse aucun ; double
-// validation : un seul débit ; remboursement d'un versement rejeté une seule fois (V9). SMS et profil simulés.
+// validation : un seul débit ; remboursement d'un versement rejeté une seule fois (V9) ; code expiré : versement
+// abandonné, gardé, jamais débité (PO 03/12/2026). SMS et profil simulés.
 @SpringBootTest(properties = "FONCTIONNALITE_VERSEMENT_LIBRE=true")
 @Testcontainers
 class VersementsLibresIT {
@@ -74,6 +77,9 @@ class VersementsLibresIT {
 
 	@Autowired
 	private JdbcTemplate sql;
+
+	@Autowired
+	private OrdresService ordresEnBase;
 
 	@MockitoSpyBean
 	private ModeDeGestion gestion;
@@ -185,6 +191,67 @@ class VersementsLibresIT {
 		assertThat(sql.queryForObject("select statut from versement.remboursement where ordre_id = ?", String.class,
 				ordre)).isEqualTo("REMBOURSE");
 		assertThat(remboursement.rembourses(contrat)).containsExactly(ordre);
+	}
+
+	/** PO 03/12/2026 : code expiré sans signature valide → « abandonné », gardé, jamais débité, hors « En cours ». */
+	@Test
+	void codeExpireVersementAbandonneGardeSansDebit() {
+		UUID id = UUID.randomUUID();
+		service.saisir(JETON, new Demande(id, contrat, new BigDecimal("150")));
+		service.envoyerCode(JETON, id);
+		sql.update("update versement.versement_libre set code_envoye_le = code_envoye_le - interval '6 minutes' "
+				+ "where id = ?", id);
+
+		service.abandonnerLesCodesExpires();
+
+		assertThat(sql.queryForObject("select statut from versement.versement_libre where id = ?", String.class, id))
+				.isEqualTo("ABANDONNE");
+		assertThat(compter("select count(*) from versement.versement_libre where id = ? and abandonne_le is not null "
+				+ "and code_hache is null and montant = 150", id)).isEqualTo(1);
+		assertThat(sql.queryForList("select resultat from versement.signature_versement where versement_id = ? "
+				+ "order by id", String.class, id)).containsExactly("CODE_ENVOYE", "ABANDONNE");
+		assertThat(solde()).isEqualTo(100_000L);
+		assertThat(mouvements("VERSEMENT_EPARGNE")).isZero();
+		assertThat(ordres()).isZero();
+		assertThat(ordresEnBase.versementsEnCours(contrat)).isEmpty();
+		assertThatThrownBy(() -> service.saisir(JETON, new Demande(id, contrat, new BigDecimal("150"))))
+				.hasMessage(VersementsLibres.ABANDON);
+	}
+
+	/** PO 03/12/2026 : sans code demandé, abandonné 30 minutes après sa création ; pas avant. */
+	@Test
+	void sansCodeAbandonne30MinutesApresCreation() {
+		UUID recent = UUID.randomUUID();
+		service.saisir(JETON, new Demande(recent, contrat, new BigDecimal("150")));
+		UUID ancien = UUID.randomUUID();
+		service.saisir(JETON, new Demande(ancien, contrat, new BigDecimal("150")));
+		sql.update("update versement.versement_libre set cree_le = cree_le - interval '31 minutes' where id = ?",
+				ancien);
+
+		service.abandonnerLesCodesExpires();
+
+		assertThat(sql.queryForObject("select statut from versement.versement_libre where id = ?", String.class,
+				ancien)).isEqualTo("ABANDONNE");
+		assertThat(sql.queryForObject("select statut from versement.versement_libre where id = ?", String.class,
+				recent)).isEqualTo("A_SIGNER");
+		assertThat(solde()).isEqualTo(100_000L);
+		assertThat(ordres()).isZero();
+	}
+
+	/** PO 03/12/2026 : blocage après 3 codes faux : vaut pour la cliente, sur tous ses contrats. */
+	@Test
+	void blocageSurTousLesContratsDeLaCliente() {
+		UUID id = UUID.randomUUID();
+		service.saisir(JETON, new Demande(id, contrat, new BigDecimal("150")));
+		service.envoyerCode(JETON, id);
+		sql.update("update versement.versement_libre set bloque_jusqu_au = now() + interval '30 minutes', "
+				+ "numero_contrat = 'PER-AUTRE' where id = ?", id);
+		UUID autre = UUID.randomUUID();
+		service.saisir(JETON, new Demande(autre, contrat, new BigDecimal("150")));
+
+		assertThatThrownBy(() -> service.envoyerCode(JETON, autre)).isInstanceOf(DemandeRefusee.class)
+				.extracting(refus -> ((DemandeRefusee) refus).getStatut()).isEqualTo(HttpStatus.LOCKED);
+		assertThat(solde()).isEqualTo(100_000L);
 	}
 
 }

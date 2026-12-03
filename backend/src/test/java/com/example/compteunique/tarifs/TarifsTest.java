@@ -193,6 +193,26 @@ class TarifsTest {
 	}
 
 	@Test
+	@DisplayName("PO 03/12/2026 (recette dev CTR-01) : tarif passé à 0,70 %, revenu à 0,65 %, puis souscription : "
+			+ "0,65 % enregistré avec la dernière version des conditions")
+	void retourAuTarifPuisSouscription() {
+		dateMetier(LocalDate.of(2026, 12, 3), 16);
+		produits.modifier(Produit.AV, TypeFrais.UNITES_DE_COMPTE, new BigDecimal("0.70"));
+		contrats.enregistrer("AV-A-070", Produit.AV, maintenant());
+		dateMetier(LocalDate.of(2026, 12, 3), 17);
+		produits.modifier(Produit.AV, TypeFrais.UNITES_DE_COMPTE, new BigDecimal("0.65"));
+		dateMetier(LocalDate.of(2026, 12, 3), 18);
+
+		contrats.enregistrer("AV-APRES-RETOUR", Produit.AV, maintenant());
+
+		assertThat(produits.enVigueur(Produit.AV).getVersion()).isEqualTo("AV-2026-12-03-2");
+		assertThat(taux("AV-APRES-RETOUR", TypeFrais.UNITES_DE_COMPTE)).isEqualByComparingTo("0.65");
+		assertThat(contrats.lire("AV-APRES-RETOUR")).allSatisfy(t -> assertThat(t.getVersion())
+				.isEqualTo("AV-2026-12-03-2"));
+		assertThat(taux("AV-A-070", TypeFrais.UNITES_DE_COMPTE)).isEqualByComparingTo("0.70");
+	}
+
+	@Test
 	@DisplayName("Versions : deux changements le même jour, retour aux taux initiaux (fonds en euros AV à nouveau non "
 			+ "renseigné), aucun changement sans taux différent")
 	void versions() {

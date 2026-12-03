@@ -19,7 +19,7 @@ public class SignatureVersement {
 
 	/** Ce qui s'est passé. */
 	public enum Resultat {
-		CODE_ENVOYE, CORRECT, INCORRECT, EXPIRE, BLOQUE
+		CODE_ENVOYE, CORRECT, INCORRECT, EXPIRE, BLOQUE, ABANDONNE
 	}
 
 	@Id

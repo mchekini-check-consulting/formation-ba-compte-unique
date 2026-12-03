@@ -171,6 +171,26 @@ describe('VersementLibrePage', () => {
     expect(element(page, 'recapitulatif')).not.toBeNull();
   });
 
+  it('PO 03/12/2026 : code expiré, versement abandonné (410) : retour au montant avec le message, montant gardé ; « Continuer » crée un nouveau versement', async () => {
+    const { page, http, rafraichir, id } = await auRecapitulatif(versement({ codeEnvoyeLe: '2026-12-02T10:00:00+01:00' }));
+    saisir(page.querySelector<HTMLInputElement>('[data-test="formulaire-code"] input')!, '123456');
+    await rafraichir();
+    page.querySelector<HTMLFormElement>('[data-test="formulaire-code"]')!.dispatchEvent(new Event('submit'));
+    const abandon = 'Code expiré sans signature : ce versement est abandonné. Recommencez votre versement.';
+    http.expectOne(`${URL}/${id}/signature`).flush({ message: abandon }, { status: 410, statusText: 'Gone' });
+    await rafraichir();
+
+    expect(texte(page, 'erreur-page')).toBe(abandon);
+    expect(element(page, 'recapitulatif')).toBeNull();
+    expect(element(page, 'confirmation')).toBeNull();
+    expect((element(page, 'montant') as HTMLInputElement).value).toBe('1000');
+
+    element(page, 'etape-montant')!.dispatchEvent(new Event('submit'));
+    const saisie = http.expectOne(URL);
+    expect(saisie.request.body.id).not.toBe(id);
+    expect(saisie.request.body).toEqual(expect.objectContaining({ numeroContrat: 'AV-1A2B3C4D', montant: 1000 }));
+  });
+
   it('« Modifier » revient au montant ; une nouvelle saisie garde le même identifiant (le code déjà envoyé est annulé)', async () => {
     const { page, http, rafraichir, id } = await auRecapitulatif();
     (element(page, 'modifier') as HTMLButtonElement).click();

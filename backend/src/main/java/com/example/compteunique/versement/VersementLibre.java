@@ -34,6 +34,8 @@ public class VersementLibre {
 
 	static final String A_SIGNER = "A_SIGNER";
 	static final String SIGNE = "SIGNE";
+	/** Code expiré ou signature bloquée sans signature valide : jamais débité, gardé pour la trace (PO 03/12/2026). */
+	static final String ABANDONNE = "ABANDONNE";
 	static final short COMPARTIMENT_VOLONTAIRE = 1;
 
 	/** Une ligne de la répartition, puis l'ordre créé à la signature (V13). */
@@ -96,6 +98,8 @@ public class VersementLibre {
 
 	private String statut;
 
+	private OffsetDateTime creeLe;
+
 	private OffsetDateTime saisiLe;
 
 	private String codeHache;
@@ -107,6 +111,8 @@ public class VersementLibre {
 	private OffsetDateTime bloqueJusquAu;
 
 	private OffsetDateTime signeLe;
+
+	private OffsetDateTime abandonneLe;
 
 	private LocalDate dateEncaissement;
 
@@ -138,6 +144,7 @@ public class VersementLibre {
 		this.produit = produit;
 		this.compteSourceId = compteSourceId;
 		this.statut = A_SIGNER;
+		this.creeLe = saisiLe;
 		this.saisiLe = saisiLe;
 		this.partNonCotee = BigDecimal.ZERO;
 	}
@@ -158,6 +165,20 @@ public class VersementLibre {
 
 	boolean estSigne() {
 		return SIGNE.equals(statut);
+	}
+
+	boolean estAbandonne() {
+		return ABANDONNE.equals(statut);
+	}
+
+	/**
+	 * Code expiré ou signature bloquée sans signature valide (PO 03/12/2026) : le versement est abandonné, le code
+	 * effacé ; l'heure d'envoi et le blocage restent pour la trace (le blocage vaut toujours pour le contrat).
+	 */
+	void abandonner(OffsetDateTime le) {
+		this.statut = ABANDONNE;
+		this.abandonneLe = le;
+		this.codeHache = null;
 	}
 
 	/** Vrai pendant le blocage de 30 minutes qui suit le 3e code erroné. */
@@ -242,8 +263,16 @@ public class VersementLibre {
 		return statut;
 	}
 
+	public OffsetDateTime getCreeLe() {
+		return creeLe;
+	}
+
 	public OffsetDateTime getSaisiLe() {
 		return saisiLe;
+	}
+
+	public OffsetDateTime getAbandonneLe() {
+		return abandonneLe;
 	}
 
 	public String getCodeHache() {

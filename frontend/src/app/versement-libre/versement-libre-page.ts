@@ -132,8 +132,12 @@ export class VersementLibrePage {
   private readonly service = inject(VersementLibreService);
   private readonly gestion = inject(GestionService);
   private readonly contrat = inject(ActivatedRoute).snapshot.queryParamMap.get('contrat');
-  /** Un identifiant par versement : une nouvelle saisie remplace la précédente, un double envoi ne débite qu'une fois. */
-  private readonly id = crypto.randomUUID();
+  /**
+   * Un identifiant par versement : une nouvelle saisie remplace la précédente, un double envoi ne débite qu'une fois.
+   * Versement abandonné (code expiré sans signature, PO 03/12/2026) : nouvel identifiant, la tentative suivante crée
+   * un nouveau versement.
+   */
+  private id = crypto.randomUUID();
 
   protected readonly chargement = signal(true);
   protected readonly etape = signal<Etape>('choix');
@@ -245,8 +249,17 @@ export class VersementLibrePage {
 
   /** Refus du serveur mot pour mot (récapitulatif changé : la cliente le recalcule par « Modifier »). */
   private refuser(refus: HttpErrorResponse, zone: ZoneErreur): void {
+    this.erreur.set(refus.error?.message ?? 'Votre demande n’a pas pu être enregistrée. Réessayez.');
+    if (refus.status === 410 && this.preparation()) {
+      // Versement abandonné : retour à l'étape « montant », montant conservé ; « Continuer » crée un nouveau versement.
+      this.id = crypto.randomUUID();
+      this.versement.set(null);
+      this.message.set('');
+      this.zoneErreur.set('page');
+      this.etape.set('montant');
+      return;
+    }
     // Un refus de profil ou de solde concerne tout le versement : affiché en haut de l'étape « montant ».
     this.zoneErreur.set(refus.status === 409 && zone === 'montant' ? 'page' : zone);
-    this.erreur.set(refus.error?.message ?? 'Votre demande n’a pas pu être enregistrée. Réessayez.');
   }
 }

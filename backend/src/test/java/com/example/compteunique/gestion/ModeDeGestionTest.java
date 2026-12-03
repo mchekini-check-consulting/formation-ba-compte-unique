@@ -653,6 +653,20 @@ class ModeDeGestionTest {
 	}
 
 	@Test
+	@DisplayName("V4 (critère confirmé par le PO le 03/12/2026) : 1 000 € en gestion pilotée assurance vie → part non "
+			+ "cotée lue dans la grille : 80 € en profil Dynamique (8 %), 40 € en profil Équilibré (4 %)")
+	void partNonCoteeSelonLaGrille() {
+		String numero = contratVersement(Produit.AV, ModeGestion.PILOTEE, "DYNAMIQUE");
+		assertThat(nonCote(service.repartirVersementLibre(numero, new BigDecimal("1000.00"))))
+				.isEqualByComparingTo("80.00");
+
+		ReflectionTestUtils.setField(contrat(Produit.AV).orElseThrow(), "profil", ProfilGestion.EQUILIBRE);
+		profil("EQUILIBRE", 2041);
+		assertThat(nonCote(service.repartirVersementLibre(numero, new BigDecimal("1000.00"))))
+				.isEqualByComparingTo("40.00");
+	}
+
+	@Test
 	@DisplayName("V4 : gestion pilotée PER : grille du profil, aucune part non cotée imposée")
 	void versementLibrePiloteePer() {
 		String numero = contratVersement(Produit.PER, ModeGestion.PILOTEE, "DYNAMIQUE");

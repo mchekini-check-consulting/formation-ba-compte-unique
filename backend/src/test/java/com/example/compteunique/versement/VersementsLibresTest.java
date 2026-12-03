@@ -133,10 +133,18 @@ class VersementsLibresTest {
 			base.put(v.getId(), v);
 			return v;
 		});
-		when(versements.blocageEnCours(eq(CLIENTE), anyString(), any())).thenAnswer(appel -> base.values().stream()
-				.filter(v -> v.getNumeroContrat().equals(appel.getArgument(1)) && v.getBloqueJusquAu() != null
-						&& v.getBloqueJusquAu().isAfter(appel.getArgument(2)))
+		when(versements.blocageEnCours(eq(CLIENTE), any())).thenAnswer(appel -> base.values().stream()
+				.filter(v -> v.getCustomerId().equals(appel.getArgument(0)) && v.getBloqueJusquAu() != null
+						&& v.getBloqueJusquAu().isAfter(appel.getArgument(1)))
 				.map(VersementLibre::getBloqueJusquAu).max(OffsetDateTime::compareTo));
+		when(versements.sansCodeAbandonnes(any())).thenAnswer(appel -> base.values().stream()
+				.filter(v -> VersementLibre.A_SIGNER.equals(v.getStatut()) && v.getCodeEnvoyeLe() == null
+						&& v.getCreeLe().isBefore(appel.getArgument(0)))
+				.toList());
+		when(versements.codesExpires(any())).thenAnswer(appel -> base.values().stream()
+				.filter(v -> VersementLibre.A_SIGNER.equals(v.getStatut()) && v.getCodeEnvoyeLe() != null
+						&& v.getCodeEnvoyeLe().isBefore(appel.getArgument(0)))
+				.toList());
 		when(signatures.save(any())).thenAnswer(appel -> {
 			preuves.add(appel.getArgument(0));
 			return appel.getArgument(0);
@@ -363,7 +371,8 @@ class VersementsLibresTest {
 
 	@Test
 	@DisplayName("V1 : 3 codes faux : signature bloquée 30 minutes (423), aussi pour un nouveau code ou une nouvelle "
-			+ "saisie du même contrat ; rien débité ; après 30 minutes, nouveau code et signature possibles")
+			+ "saisie du même contrat ; rien débité ; le versement bloqué est abandonné (PO 03/12/2026) ; après 30 "
+			+ "minutes, un nouveau versement peut être signé")
 	void troisCodesFaux() {
 		UUID id = UUID.randomUUID();
 		saisir(id, AV, "100");
@@ -375,7 +384,8 @@ class VersementsLibresTest {
 
 		assertThat(bloque.getStatut()).isEqualTo(HttpStatus.LOCKED);
 		assertThat(bloque.getMessage()).isEqualTo("Trois codes erronés : la signature est bloquée jusqu'à 10 h 30.");
-		assertThat(resultats()).containsExactly("CODE_ENVOYE", "INCORRECT", "INCORRECT", "BLOQUE");
+		assertThat(resultats()).containsExactly("CODE_ENVOYE", "INCORRECT", "INCORRECT", "BLOQUE", "ABANDONNE");
+		assertThat(base.get(id).getStatut()).isEqualTo(VersementLibre.ABANDONNE);
 		assertThat(refus(() -> service.envoyerCode(JETON, id)).getStatut()).isEqualTo(HttpStatus.LOCKED);
 		assertThat(refus(() -> service.signer(JETON, id, BON_CODE)).getStatut()).isEqualTo(HttpStatus.LOCKED);
 		UUID autre = UUID.randomUUID();
@@ -384,14 +394,18 @@ class VersementsLibresTest {
 		rienDebite();
 
 		avancer(30);
-		service.envoyerCode(JETON, id);
-		assertThat(base.get(id).getCodesFaux()).isZero();
-		assertThat(service.signer(JETON, id, BON_CODE).statut()).isEqualTo(VersementLibre.SIGNE);
+		assertThat(refus(() -> service.envoyerCode(JETON, id)).getStatut()).isEqualTo(HttpStatus.GONE);
+		service.envoyerCode(JETON, autre);
+		assertThat(base.get(autre).getCodesFaux()).isZero();
+		assertThat(service.signer(JETON, autre, BON_CODE).statut()).isEqualTo(VersementLibre.SIGNE);
+		assertThat(base.get(id).getStatut()).isEqualTo(VersementLibre.ABANDONNE);
 	}
 
 	@Test
-	@DisplayName("V1 : code expiré (plus de 5 minutes) : 410 et preuve « expiré », rien débité ; nouveau code accepté")
-	void codeExpire() {
+	@DisplayName("PO 03/12/2026 : code expiré (plus de 5 minutes) à la signature : 410, versement « abandonné » gardé "
+			+ "pour la trace (preuves « expiré » puis « abandonné »), rien débité, aucun ordre ; ni nouveau code, ni "
+			+ "signature, ni nouvelle saisie sur ce versement ; une nouvelle tentative crée un nouveau versement")
+	void codeExpireAbandon() {
 		UUID id = UUID.randomUUID();
 		saisir(id, AV, "100");
 		service.envoyerCode(JETON, id);
@@ -400,12 +414,128 @@ class VersementsLibresTest {
 		DemandeRefusee refus = refus(() -> service.signer(JETON, id, BON_CODE));
 
 		assertThat(refus.getStatut()).isEqualTo(HttpStatus.GONE);
-		assertThat(refus.getMessage()).isEqualTo(VersementsLibres.CODE_EXPIRE);
-		assertThat(resultats()).containsExactly("CODE_ENVOYE", "EXPIRE");
+		assertThat(refus.getMessage()).isEqualTo(VersementsLibres.ABANDON);
+		assertThat(resultats()).containsExactly("CODE_ENVOYE", "EXPIRE", "ABANDONNE");
+		VersementLibre abandonne = base.get(id);
+		assertThat(abandonne.getStatut()).isEqualTo(VersementLibre.ABANDONNE);
+		assertThat(abandonne.getAbandonneLe()).isEqualTo(maintenant.get().toOffsetDateTime());
+		assertThat(abandonne.getCodeHache()).isNull();
+		assertThat(abandonne.getMontant()).isEqualByComparingTo("100");
 		rienDebite();
-		assertThat(refus(() -> service.signer(JETON, id, BON_CODE)).getMessage()).isEqualTo(VersementsLibres.CODE_REQUIS);
+		verify(gestion, never()).passerVersementLibre(anyString(), any(), any());
+
+		assertThat(refus(() -> service.envoyerCode(JETON, id)).getStatut()).isEqualTo(HttpStatus.GONE);
+		assertThat(refus(() -> service.signer(JETON, id, BON_CODE)).getStatut()).isEqualTo(HttpStatus.GONE);
+		assertThat(refus(() -> saisir(id, AV, "100")).getStatut()).isEqualTo(HttpStatus.GONE);
+		rienDebite();
+
+		UUID nouveau = UUID.randomUUID();
+		saisir(nouveau, AV, "100");
+		service.envoyerCode(JETON, nouveau);
+		assertThat(service.signer(JETON, nouveau, BON_CODE).statut()).isEqualTo(VersementLibre.SIGNE);
+		assertThat(base.get(id).getStatut()).isEqualTo(VersementLibre.ABANDONNE);
+		verify(mouvements, times(1)).save(any());
+	}
+
+	@Test
+	@DisplayName("PO 03/12/2026 : nouveau code demandé après expiration : 410, versement abandonné, aucun SMS envoyé")
+	void nouveauCodeApresExpiration() {
+		UUID id = UUID.randomUUID();
+		saisir(id, PER, "60");
 		service.envoyerCode(JETON, id);
-		assertThat(service.signer(JETON, id, BON_CODE).statut()).isEqualTo(VersementLibre.SIGNE);
+		avancer(6);
+
+		assertThat(refus(() -> service.envoyerCode(JETON, id)).getMessage()).isEqualTo(VersementsLibres.ABANDON);
+
+		assertThat(base.get(id).getStatut()).isEqualTo(VersementLibre.ABANDONNE);
+		assertThat(resultats()).containsExactly("CODE_ENVOYE", "EXPIRE", "ABANDONNE");
+		verify(codes, times(1)).envoyer(any(), any());
+		rienDebite();
+	}
+
+	@Test
+	@DisplayName("PO 03/12/2026 : tâche de chaque minute : un versement « à signer » dont le code a expiré passe à "
+			+ "« abandonné » sans action de la cliente ; code encore valide, versement sans code demandé et versement "
+			+ "signé inchangés ; jamais rien débité")
+	void tacheAbandonDesCodesExpires() {
+		UUID expire = UUID.randomUUID();
+		saisir(expire, AV, "100");
+		service.envoyerCode(JETON, expire);
+		UUID signe = UUID.randomUUID();
+		saisir(signe, AV, "100");
+		service.envoyerCode(JETON, signe);
+		service.signer(JETON, signe, BON_CODE);
+		avancer(4);
+		UUID valide = UUID.randomUUID();
+		saisir(valide, AV, "100");
+		service.envoyerCode(JETON, valide);
+		UUID sansCode = UUID.randomUUID();
+		saisir(sansCode, AV, "100");
+		avancer(2);
+
+		assertThat(service.abandonnerLesCodesExpires()).isEqualTo(1);
+
+		assertThat(base.get(expire).getStatut()).isEqualTo(VersementLibre.ABANDONNE);
+		assertThat(base.get(valide).getStatut()).isEqualTo(VersementLibre.A_SIGNER);
+		assertThat(base.get(sansCode).getStatut()).isEqualTo(VersementLibre.A_SIGNER);
+		assertThat(base.get(signe).getStatut()).isEqualTo(VersementLibre.SIGNE);
+		assertThat(service.abandonnerLesCodesExpires()).isZero();
+		verify(mouvements, times(1)).save(any());
+		assertThat(service.signer(JETON, valide, BON_CODE).statut()).isEqualTo(VersementLibre.SIGNE);
+	}
+
+	@Test
+	@DisplayName("PO 03/12/2026 : versement quitté avant toute demande de code : toujours « à signer » à 29 minutes, "
+			+ "« abandonné » 30 minutes après sa création (même s'il a été modifié entre-temps) ; rien débité ; une "
+			+ "nouvelle tentative crée un nouveau versement")
+	void sansCodeAbandonne30MinutesApresCreation() {
+		UUID id = UUID.randomUUID();
+		saisir(id, AV, "100");
+		avancer(20);
+		saisir(id, AV, "150");
+		avancer(9);
+
+		assertThat(service.abandonnerLesCodesExpires()).isZero();
+		assertThat(base.get(id).getStatut()).isEqualTo(VersementLibre.A_SIGNER);
+
+		avancer(2);
+		assertThat(service.abandonnerLesCodesExpires()).isEqualTo(1);
+
+		VersementLibre abandonne = base.get(id);
+		assertThat(abandonne.getStatut()).isEqualTo(VersementLibre.ABANDONNE);
+		assertThat(abandonne.getAbandonneLe()).isEqualTo(maintenant.get().toOffsetDateTime());
+		assertThat(resultats()).containsExactly("ABANDONNE");
+		rienDebite();
+		assertThat(refus(() -> service.envoyerCode(JETON, id)).getStatut()).isEqualTo(HttpStatus.GONE);
+		UUID nouveau = UUID.randomUUID();
+		saisir(nouveau, AV, "150");
+		service.envoyerCode(JETON, nouveau);
+		assertThat(service.signer(JETON, nouveau, BON_CODE).statut()).isEqualTo(VersementLibre.SIGNE);
+	}
+
+	@Test
+	@DisplayName("PO 03/12/2026 : 3 codes faux sur l'assurance vie : la signature sur le PER est bloquée aussi (423) "
+			+ "jusqu'à la fin des 30 minutes ; rien débité ; après 30 minutes, versement PER signé")
+	void blocageSurTousLesContratsDeLaCliente() {
+		UUID av = UUID.randomUUID();
+		saisir(av, AV, "100");
+		service.envoyerCode(JETON, av);
+		refus(() -> service.signer(JETON, av, "000000"));
+		refus(() -> service.signer(JETON, av, "000000"));
+		assertThat(refus(() -> service.signer(JETON, av, "000000")).getStatut()).isEqualTo(HttpStatus.LOCKED);
+
+		UUID per = UUID.randomUUID();
+		saisir(per, PER, "60");
+		assertThat(refus(() -> service.envoyerCode(JETON, per)).getStatut()).isEqualTo(HttpStatus.LOCKED);
+		assertThat(refus(() -> service.signer(JETON, per, BON_CODE)).getStatut()).isEqualTo(HttpStatus.LOCKED);
+		avancer(29);
+		assertThat(refus(() -> service.envoyerCode(JETON, per)).getStatut()).isEqualTo(HttpStatus.LOCKED);
+		rienDebite();
+
+		avancer(1);
+		service.envoyerCode(JETON, per);
+		assertThat(service.signer(JETON, per, BON_CODE).statut()).isEqualTo(VersementLibre.SIGNE);
+		assertThat(base.get(av).getStatut()).isEqualTo(VersementLibre.ABANDONNE);
 	}
 
 	@Test

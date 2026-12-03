@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -63,6 +64,8 @@ public class VersementsLibres {
 	static final String INTERRUPTEUR = "versement-libre";
 	static final BigDecimal MINIMUM = new BigDecimal("60");
 	static final Duration BLOCAGE = Duration.ofMinutes(30);
+	/** Versement quitté avant toute demande de code : abandonné 30 minutes après sa création (PO 03/12/2026). */
+	static final Duration SANS_CODE = Duration.ofMinutes(30);
 	static final int AGE_SEUIL = 70;
 	private static final int MONTANT_ECHELLE_MAX = 2;
 
@@ -74,7 +77,8 @@ public class VersementsLibres {
 	static final String SOLDE_INSUFFISANT = "Solde de votre compte courant insuffisant";
 	static final String INCONNU = "Ce versement est introuvable : recommencez votre saisie.";
 	static final String CODE_REQUIS = "Demandez un code pour signer.";
-	static final String CODE_EXPIRE = "Code expiré : demandez un nouveau code.";
+	static final String ABANDON = "Code expiré sans signature : ce versement est abandonné. Recommencez votre "
+			+ "versement.";
 	static final String CODE_INCORRECT = "Code incorrect : vérifiez-le ou demandez un nouveau code.";
 	static final String BLOQUE = "Trois codes erronés : la signature est bloquée jusqu'à %s.";
 	static final String REPARTITION_CHANGEE = "Votre versement a changé depuis le récapitulatif (mode de gestion, profil "
@@ -164,6 +168,10 @@ public class VersementsLibres {
 			if (existant.estSigne()) {
 				return vue(existant, compte);
 			}
+			if (existant.estAbandonne()) {
+				// PO 03/12/2026 : une nouvelle tentative crée un nouveau versement (nouvel identifiant côté écran).
+				throw new DemandeRefusee(HttpStatus.GONE, ABANDON);
+			}
 		}
 		if (centimes(montant) > compte.getSoldeCentimes()) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, SOLDE_INSUFFISANT);
@@ -177,8 +185,11 @@ public class VersementsLibres {
 		return vue(versements.saveAndFlush(fiche), compte);
 	}
 
-	/** V1 : envoie un code de signature par SMS (nouveau code après expiration ou erreur), sauf pendant un blocage. */
-	@Transactional
+	/**
+	 * V1 : envoie un code de signature par SMS (nouveau code après un code erroné), sauf pendant un blocage. Code déjà
+	 * expiré sans signature valide : le versement est abandonné, la cliente recommence (PO 03/12/2026).
+	 */
+	@Transactional(noRollbackFor = DemandeRefusee.class)
 	public Vue envoyerCode(String jetonSession, UUID id) {
 		exigerOuvert();
 		Compte compte = comptes.compteCourant(jetonSession);
@@ -188,6 +199,13 @@ public class VersementsLibres {
 		}
 		OffsetDateTime maintenant = maintenant();
 		refuserSiBloque(fiche, maintenant);
+		if (fiche.estAbandonne()) {
+			throw new DemandeRefusee(HttpStatus.GONE, ABANDON);
+		}
+		if (codeExpire(fiche, maintenant)) {
+			signatures.save(new SignatureVersement(fiche.getId(), Resultat.EXPIRE, maintenant));
+			throw abandonner(fiche, maintenant);
+		}
 		String produit = fiche.getProduit() == Produit.PER ? "votre PER" : "votre assurance vie";
 		fiche.codeEnvoye(codes.envoyer(compte, code -> "Hi-Tech Bank : votre code pour signer votre versement de "
 				+ euros(fiche.getMontant()) + " € sur " + produit + " est " + code + ". Il est valable 5 minutes."),
@@ -211,15 +229,17 @@ public class VersementsLibres {
 		}
 		OffsetDateTime maintenant = maintenant();
 		refuserSiBloque(fiche, maintenant);
+		if (fiche.estAbandonne()) {
+			throw new DemandeRefusee(HttpStatus.GONE, ABANDON);
+		}
 		if (fiche.getCodeHache() == null) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, CODE_REQUIS);
 		}
 		switch (CodesSms.controler(fiche.getCodeHache(), fiche.getCodeEnvoyeLe(), fiche.getCodesFaux(), code,
 				maintenant)) {
 			case EXPIRE -> {
-				fiche.codeExpire();
 				signatures.save(new SignatureVersement(fiche.getId(), Resultat.EXPIRE, maintenant));
-				throw new DemandeRefusee(HttpStatus.GONE, CODE_EXPIRE);
+				throw abandonner(fiche, maintenant);
 			}
 			case INCORRECT -> {
 				fiche.codeFaux();
@@ -227,8 +247,10 @@ public class VersementsLibres {
 				throw new DemandeRefusee(HttpStatus.BAD_REQUEST, CODE_INCORRECT);
 			}
 			case INCORRECT_DERNIER -> {
+				// Le blocage de 30 minutes vaut pour le contrat (toute nouvelle saisie) ; ce versement est abandonné.
 				fiche.bloquer(maintenant, BLOCAGE);
 				signatures.save(new SignatureVersement(fiche.getId(), Resultat.BLOQUE, maintenant));
+				abandonner(fiche, maintenant);
 				throw bloque(fiche.getBloqueJusquAu());
 			}
 			case CORRECT -> {
@@ -262,6 +284,22 @@ public class VersementsLibres {
 		}
 		fiche.signer(maintenant, encaissement, ordres.dateExecutionPrevue(), ids, age, apres70);
 		return vue(fiche, compte);
+	}
+
+	/**
+	 * PO 03/12/2026 : chaque minute, un versement « à signer » passe à « abandonné » (jamais débité, aucun ordre, gardé
+	 * pour la trace) si son code a expiré sans signature valide, ou si aucun code n'a été demandé 30 minutes après sa
+	 * création. Renvoie le nombre de versements abandonnés.
+	 */
+	@Scheduled(fixedDelayString = "${app.versements.abandon-ms:60000}")
+	@Transactional
+	public int abandonnerLesCodesExpires() {
+		OffsetDateTime maintenant = maintenant();
+		List<VersementLibre> expires = versements.codesExpires(maintenant.minus(CodesSms.VALIDITE));
+		List<VersementLibre> sansCode = versements.sansCodeAbandonnes(maintenant.minus(SANS_CODE));
+		expires.forEach(fiche -> abandonner(fiche, maintenant));
+		sansCode.forEach(fiche -> abandonner(fiche, maintenant));
+		return expires.size() + sansCode.size();
 	}
 
 	/** Versement d'une cliente de cette fiche (lecture seule) ; refus pour une autre cliente. */
@@ -310,12 +348,23 @@ public class VersementsLibres {
 		}
 	}
 
-	/** Blocage de 30 minutes après 3 codes faux, pour toutes les saisies de ce contrat. */
+	/** Blocage de 30 minutes après 3 codes faux : pour la cliente, sur tous ses contrats (PO 03/12/2026). */
 	private void refuserSiBloque(VersementLibre fiche, OffsetDateTime maintenant) {
-		var jusquAu = versements.blocageEnCours(fiche.getCustomerId(), fiche.getNumeroContrat(), maintenant);
+		var jusquAu = versements.blocageEnCours(fiche.getCustomerId(), maintenant);
 		if (jusquAu.isPresent()) {
 			throw bloque(jusquAu.get());
 		}
+	}
+
+	/** Abandon et sa preuve ; renvoie le refus à transmettre à l'écran (410 : recommencer le versement). */
+	private DemandeRefusee abandonner(VersementLibre fiche, OffsetDateTime maintenant) {
+		fiche.abandonner(maintenant);
+		signatures.save(new SignatureVersement(fiche.getId(), Resultat.ABANDONNE, maintenant));
+		return new DemandeRefusee(HttpStatus.GONE, ABANDON);
+	}
+
+	private static boolean codeExpire(VersementLibre fiche, OffsetDateTime maintenant) {
+		return fiche.getCodeEnvoyeLe() != null && maintenant.isAfter(fiche.getCodeEnvoyeLe().plus(CodesSms.VALIDITE));
 	}
 
 	private static DemandeRefusee bloque(OffsetDateTime jusquAu) {
