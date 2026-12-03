@@ -18,7 +18,7 @@ public class Remboursement {
 
 	static final String REMBOURSE = "REMBOURSE";
 	static final String ECHEC = "ECHEC";
-	/** Rejeté avant la mise en ligne (migration V46) : alerte D6, remboursé à la main par l'équipe. */
+	/** Rejeté avant la mise en ligne (migration V47) : alerte D6, remboursé à la main par l'équipe. */
 	static final String REPRIS_D6 = "REPRIS_D6";
 
 	@Id

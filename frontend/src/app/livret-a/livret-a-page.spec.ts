@@ -82,6 +82,10 @@ describe('LivretAPage (CU-31)', () => {
     deposerCertificat: vi.fn(),
     simulerValidationCertificat: vi.fn(),
     simulerRefusCertificat: vi.fn(),
+    // CU-34 : signature de la convention.
+    convention: vi.fn(),
+    envoyerCodeSignature: vi.fn(),
+    signer: vi.fn(),
   };
   const PIECE_VALIDE = { requise: false, dateExpirationActuelle: '2035-01-01', verification: null };
   const PIECE_EXPIREE_ETAPE = { requise: true, dateExpirationActuelle: '2024-01-01', verification: null };
@@ -104,6 +108,7 @@ describe('LivretAPage (CU-31)', () => {
     service.questions.mockReturnValue(of(QUESTIONS_REMPLIES));
     service.demander.mockReturnValue(of(EN_COURS));
     service.transmettreReponse.mockReturnValue(of(VALIDEE));
+    service.convention.mockReturnValue(of({ version: 'V1', texte: 'Convention de Livret A' }));
     bouchons.interrogerAdministrationFiscale.mockReturnValue(of(REPONSE));
     await TestBed.configureTestingModule({
       imports: [LivretAPage],
@@ -367,6 +372,38 @@ describe('LivretAPage (CU-31)', () => {
     service.etat.mockReturnValue(of({ demande: EN_COURS }));
     const { page } = await afficher();
     expect(page.querySelector('app-versement-initial-livret-a')).toBeNull();
+    expect(page.querySelector('app-signature-livret-a')).toBeNull();
+  });
+
+  // CU-34 : signature proposée une fois le versement initial choisi ; Livret A ouvert affiché après la signature.
+  it('versement choisi : signature proposée ; convention signée : Livret A ouvert affiché', async () => {
+    service.etat.mockReturnValue(of({ demande: VALIDEE }));
+    const { fixture, page } = await afficher();
+    expect(page.querySelector('app-signature-livret-a')).toBeNull();
+
+    const avecVersement = { ...VALIDEE, versementInitialCentimes: 15050 };
+    fixture.debugElement.query((e) => e.name === 'app-versement-initial-livret-a').componentInstance.demandeChange.emit(avecVersement);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.querySelector('app-signature-livret-a')).not.toBeNull();
+
+    const signee: DemandeLivretA = {
+      ...avecVersement,
+      statut: 'SIGNEE',
+      message: 'Votre Livret A n° LA-ABCDEF12 est ouvert.',
+      signature: { codeEnvoyeLe: null, bloqueeJusquAu: null, signeeLe: '2026-12-02T10:00:00Z' },
+      livret: { numero: 'LA-ABCDEF12', soldeCentimes: 15050, ouvertLe: '2026-12-02T10:00:00Z' },
+    };
+    fixture.debugElement.query((e) => e.name === 'app-signature-livret-a').componentInstance.demandeChange.emit(signee);
+    fixture.detectChanges();
+    expect(page.querySelector('.statut')?.textContent?.trim()).toBe('Livret A ouvert');
+    expect(page.querySelector('.statut')?.classList).toContain('ok');
+    const livret = page.querySelector('.livret-ouvert')!.textContent!.replace(/[  ]/g, ' ');
+    expect(livret).toContain('LA-ABCDEF12');
+    expect(livret).toContain('150,50 €');
+    expect(livret).toContain('02/12/2026');
+    expect(page.querySelector('app-versement-initial-livret-a')).toBeNull();
+    expect(page.querySelector('app-signature-livret-a')).toBeNull();
   });
 
   it('pièce indisponible : message de chargement en erreur', async () => {

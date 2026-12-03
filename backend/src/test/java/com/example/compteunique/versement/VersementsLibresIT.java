@@ -43,7 +43,7 @@ import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilKyc;
 import com.example.compteunique.versement.VersementsLibres.Demande;
 
-// AV-03 (CU-332) / PER-05 (CU-350) contre un vrai PostgreSQL : migration V46 conforme aux entités ; débit du compte
+// AV-03 (CU-332) / PER-05 (CU-350) contre un vrai PostgreSQL : migration V47 conforme aux entités ; débit du compte
 // courant, mouvement, ordres et fiche dans une seule transaction (V8) : une panne au milieu n'en laisse aucun ; double
 // validation : un seul débit ; remboursement d'un versement rejeté une seule fois (V9). SMS et profil simulés.
 @SpringBootTest(properties = "FONCTIONNALITE_VERSEMENT_LIBRE=true")

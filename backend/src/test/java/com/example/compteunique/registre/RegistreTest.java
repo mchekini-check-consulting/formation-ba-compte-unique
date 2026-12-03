@@ -448,4 +448,23 @@ class RegistreTest {
 		assertThat(condition.havingValue()).isEqualTo("true");
 	}
 
+
+	@Test
+	@DisplayName("CU-538 : la photo des positions garde le prix moyen en pleine précision (25,625, pas 25,63) et la somme "
+			+ "investie exacte (4 100,00 €) ; seul l'affichage arrondit au centime")
+	void cu538InstantanePleinePrecision() {
+		achat(CONTRAT, UC, "120", "25.00", "3000.00");
+		achat(CONTRAT, UC, "40", "27.50", "1100.00");
+		recevoir(terminee(MERCREDI, 2));
+
+		assertThat(base.instantanes).singleElement().satisfies(i -> {
+			assertThat(i.position().prixMoyen()).isEqualByComparingTo("25.625");
+			assertThat(i.position().prixMoyen().scale()).isGreaterThanOrEqualTo(6);
+			assertThat(i.position().montant()).isEqualByComparingTo("4100.00");
+		});
+		assertThat(routes.contrat(CONTRAT).instantane().positions()).singleElement().satisfies(p -> {
+			assertThat(p.prixMoyen()).isEqualTo(new BigDecimal("25.63"));
+			assertThat(p.montantInvesti()).isEqualTo(new BigDecimal("4100.00"));
+		});
+	}
 }

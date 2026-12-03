@@ -32,7 +32,12 @@
             <div class="carte" data-test="synthese-livrets">
               <h2>Livrets</h2>
               @if (demandeLivretA(); as demande) {
-                <p>Livret A : {{ libelleDemande(demande) }}</p>
+                @if (demande.statut === 'SIGNEE' && demande.livret; as livret) {
+                  <!-- CU-34 : Livret A ouvert, avec son solde. -->
+                  <p>Livret A ouvert · solde {{ soldeLivret(livret.soldeCentimes) }}</p>
+                } @else {
+                  <p>Livret A : {{ libelleDemande(demande) }}</p>
+                }
                 <a routerLink="/livret-a">Mon Livret A</a>
               } @else {
                 <p>Aucun livret pour le moment.</p>

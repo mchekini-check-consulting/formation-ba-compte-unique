@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -49,6 +50,7 @@ class LivretAServiceTest {
 	private final ControleIdentiteLivretA controleValide = controleValide();
 	private final ClotureLivretAService clotures = mock(ClotureLivretAService.class);
 	private final QuestionsLivretAService questions = mock(QuestionsLivretAService.class);
+	private final LivretARepository livrets = mock(LivretARepository.class);
 	private final QuestionnaireLivretA questionnaire = new QuestionnaireLivretA(7L, CLIENTE,
 			ReponsesQuestionnaire.ObjetEpargne.PRECAUTION, ReponsesQuestionnaire.OrigineFonds.SALAIRE_REVENUS, null,
 			QuestionsLivretAService.VERSION_TEXTE, MAINTENANT);
@@ -56,7 +58,7 @@ class LivretAServiceTest {
 	private final Compte compte = new Compte(7L, CLIENTE, Iban.de("99000000001"), 3L, MAINTENANT.minusDays(30));
 
 	private LivretAService service(OffsetDateTime maintenant) {
-		return new LivretAService(comptes, dossiers, demandes, identites, clotures, questions,
+		return new LivretAService(comptes, dossiers, demandes, identites, clotures, questions, livrets,
 				Clock.fixed(maintenant.toInstant(), ZoneOffset.UTC));
 	}
 
@@ -193,6 +195,35 @@ class LivretAServiceTest {
 		assertEquals(LivretAService.LIVRET_A_DETENU, refus.getMessage());
 		assertTrue(refus.isTermine());
 		verify(demandes, never()).save(any());
+	}
+
+	// CU-34 : une convention signée a ouvert un Livret A, une nouvelle demande est refusée.
+	@Test
+	void livretASigneBloqueUneNouvelleDemande() {
+		DemandeLivretA signee = new DemandeLivretA(12L, UUID.randomUUID(), true, MAINTENANT.minusDays(40));
+		signee.recevoirReponse("i", ReponseFiscale.AUCUN_LIVRET_A, MAINTENANT.minusDays(40));
+		signee.choisirVersementInitial(1000L, 1L, MAINTENANT.minusDays(39));
+		signee.signer(MAINTENANT.minusDays(39));
+		when(demandes.findByDossierIdIn(List.of(7L, 12L))).thenReturn(List.of(signee));
+		DemandeRefusee refus = assertThrows(DemandeRefusee.class, () -> service.demander(JETON, true, true));
+		assertEquals(LivretAService.LIVRET_A_DETENU, refus.getMessage());
+		verify(demandes, never()).save(any());
+	}
+
+	// CU-34 : le suivi d'une demande signée porte le Livret A ouvert ; avant la signature, il n'est pas cherché.
+	@Test
+	void suiviDUneDemandeSigneeAvecSonLivretA() {
+		DemandeLivretA demande = new DemandeLivretA(7L, CLIENTE, true, MAINTENANT);
+		demande.recevoirReponse("i", ReponseFiscale.AUCUN_LIVRET_A, MAINTENANT);
+		when(clotures.dernierCertificat(demande)).thenReturn(Optional.empty());
+		assertNull(service.suivi(demande).livret());
+		verify(livrets, never()).findByDemandeId(any());
+
+		demande.choisirVersementInitial(1000L, 1L, MAINTENANT);
+		demande.signer(MAINTENANT);
+		LivretA livret = new LivretA("LA-12345678", demande, 1L, 1000L, MAINTENANT);
+		when(livrets.findByDemandeId(demande.getId())).thenReturn(Optional.of(livret));
+		assertSame(livret, service.suivi(demande).livret());
 	}
 
 	@Test

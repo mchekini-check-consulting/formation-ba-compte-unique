@@ -108,6 +108,22 @@ describe('LivretAService (CU-31) et bouchon fiscal (CU-295)', () => {
     requete.flush(null);
   });
 
+  it('appelle les routes de signature de CU-34 avec le cookie de session', () => {
+    const service = TestBed.inject(LivretAService);
+    service.convention().subscribe();
+    service.envoyerCodeSignature('ref 1').subscribe();
+    service.signer('ref 1', '123456').subscribe();
+
+    const convention = http.expectOne({ method: 'GET', url: '/api/backend/livret-a/convention' });
+    const code = http.expectOne({ method: 'POST', url: '/api/backend/livret-a/demandes/ref%201/code' });
+    const signature = http.expectOne({ method: 'POST', url: '/api/backend/livret-a/demandes/ref%201/signature' });
+    expect(signature.request.body).toEqual({ code: '123456' });
+    for (const requete of [convention, code, signature]) {
+      expect(requete.request.withCredentials).toBe(true);
+      requete.flush(null);
+    }
+  });
+
   it('appelle les routes de CU-296 (choix, certificat en multipart, boutons de test du conseiller)', () => {
     const service = TestBed.inject(LivretAService);
     const fichier = new File([new Uint8Array(4)], 'certificat.pdf', { type: 'application/pdf' });

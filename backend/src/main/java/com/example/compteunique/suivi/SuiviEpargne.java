@@ -42,7 +42,8 @@ import com.example.compteunique.versement.RemboursementVersements;
  * écriture en base). Les positions viennent du registre (TECH-10), les valeurs liquidatives du catalogue ; tout est
  * calculé ici, jamais enregistré ni recalculé par l'écran (décisions PO du 02/12/2026, S1 à S10).
  * <ul>
- * <li>Unité de compte : somme investie = parts × PMP, valeur actuelle = parts × dernière VL connue, gain = valeur − somme
+ * <li>Unité de compte : somme investie = coût exact des parts détenues (montant du registre,
+ * jamais parts × PMP arrondi, CU-538), valeur actuelle = parts × dernière VL connue, gain = valeur − somme
  * investie ; variation entre les deux dernières VL connues (S2) ; gain du jour sur les parts détenues à la date de la
  * VL précédente (S3).</li>
  * <li>Fonds en euros : son solde, sans variation ni gain du jour.</li>
