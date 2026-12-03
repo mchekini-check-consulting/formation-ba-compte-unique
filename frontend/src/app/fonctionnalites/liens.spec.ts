@@ -31,12 +31,13 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
     }
   });
 
-  it('chaque page de la cliente est reliée au menu (sauf le détail d’un compte, ouvert depuis Mes comptes, et le parcours de souscription)', () => {
+  it('chaque page de la cliente est reliée au menu (sauf le détail d’un compte, ouvert depuis Mes comptes, le parcours de souscription et la copie d’un document signé)', () => {
     const relies = new Set(MENU.flatMap((r) => (r.lien ? [r.lien] : (r.entrees ?? []))).map((e) => e.lien.replace(/^\//, '')));
     // Parcours : Découvrir puis Souscrire s'ouvrent depuis les cartes « Souscrire » de Produits à souscrire.
     // AV-09 / PER-10 : « Suivre mon contrat » s'ouvre depuis la ligne du contrat (Mes contrats).
     // AV-03 / PER-05 : « Verser » s'ouvre depuis la ligne du contrat, l'action rapide « Verser » et /gestion.
-    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre'];
+    // CU-34 : la copie d'un document signé s'ouvre depuis « Consulter » dans Mes documents (rubrique du menu).
+    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre', 'documents/:reference'];
     for (const page of PAGES_CLIENTE.filter((p) => !horsMenu.includes(p))) {
       expect(relies.has(page), `/${page}`).toBe(true);
     }

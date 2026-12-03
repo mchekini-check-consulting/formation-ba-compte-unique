@@ -1,0 +1,42 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+import { apiBase } from '../api';
+
+/** CU-34 : document signé de « Mes documents » (copie figée à la signature). */
+export type TypeDocument = 'CONVENTION_LIVRET_A';
+
+/** Ligne de la liste « Mes documents ». */
+export interface DocumentResume {
+  reference: string;
+  type: TypeDocument;
+  titre: string;
+  signeLe: string;
+}
+
+/** Copie complète d'un document signé. */
+export interface DocumentSigne extends DocumentResume {
+  version: string;
+  contenu: string;
+  empreinte: string;
+}
+
+/** Date de signature, à Paris : « 02/12/2026 ». */
+export function jourDeSignature(iso: string): string {
+  return new Date(iso).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' });
+}
+
+// CU-34 : « Mes documents » de la cliente connectée (routes /documents du backend).
+@Injectable({ providedIn: 'root' })
+export class DocumentsService {
+  private readonly http = inject(HttpClient);
+  private readonly base = `${apiBase('backend')}/documents`;
+
+  mesDocuments(): Observable<DocumentResume[]> {
+    return this.http.get<DocumentResume[]>(this.base, { withCredentials: true });
+  }
+
+  lire(reference: string): Observable<DocumentSigne> {
+    return this.http.get<DocumentSigne>(`${this.base}/${encodeURIComponent(reference)}`, { withCredentials: true });
+  }
+}

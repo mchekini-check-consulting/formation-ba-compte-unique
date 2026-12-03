@@ -21,6 +21,9 @@ import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.compte.Mouvement;
 import com.example.compteunique.compte.MouvementRepository;
 import com.example.compteunique.datemetier.DateMetier;
+import com.example.compteunique.documents.MesDocuments;
+import com.example.compteunique.documents.NouveauDocument;
+import com.example.compteunique.documents.TypeDocument;
 import com.example.compteunique.logging.Loggable;
 
 // CU-34 : signature de la convention du Livret A, une fois l'ouverture validée (CU-31 ou CU-296) et le versement
@@ -28,6 +31,7 @@ import com.example.compteunique.logging.Loggable;
 // au 3e code erroné, signature bloquée 30 minutes (mêmes règles que le PER et l'assurance vie). Code correct : le
 // versement initial est débité du compte courant (mouvement « Versement initial Livret A »), le Livret A est créé
 // avec ce solde et la demande passe à « signée ». Solde devenu insuffisant : rien n'est débité ni créé.
+// La copie de la convention signée est conservée dans « Mes documents », dans la même opération.
 @Service
 @Loggable
 public class SignatureLivretAService {
@@ -52,23 +56,26 @@ public class SignatureLivretAService {
 	private final DemandeLivretARepository demandes;
 	private final LivretARepository livrets;
 	private final CodesSms codes;
+	private final MesDocuments documents;
 	private final Clock horloge;
 
 	@Autowired
 	public SignatureLivretAService(CompteService comptes, CompteRepository comptesVerrouilles,
 			MouvementRepository mouvements, DemandeLivretARepository demandes, LivretARepository livrets,
-			CodesSms codes) {
-		this(comptes, comptesVerrouilles, mouvements, demandes, livrets, codes, Clock.systemDefaultZone());
+			CodesSms codes, MesDocuments documents) {
+		this(comptes, comptesVerrouilles, mouvements, demandes, livrets, codes, documents, Clock.systemDefaultZone());
 	}
 
 	SignatureLivretAService(CompteService comptes, CompteRepository comptesVerrouilles, MouvementRepository mouvements,
-			DemandeLivretARepository demandes, LivretARepository livrets, CodesSms codes, Clock horloge) {
+			DemandeLivretARepository demandes, LivretARepository livrets, CodesSms codes, MesDocuments documents,
+			Clock horloge) {
 		this.comptes = comptes;
 		this.comptesVerrouilles = comptesVerrouilles;
 		this.mouvements = mouvements;
 		this.demandes = demandes;
 		this.livrets = livrets;
 		this.codes = codes;
+		this.documents = documents;
 		this.horloge = horloge;
 	}
 
@@ -125,8 +132,13 @@ public class SignatureLivretAService {
 		aDebiter.debiter(centimes, maintenant);
 		mouvements.save(Mouvement.versementEpargne(aDebiter.getId(), centimes, LIBELLE_MOUVEMENT, NOM_LIVRET + numero,
 				maintenant));
-		livrets.save(new LivretA(numero, demande, aDebiter.getId(), centimes, maintenant));
+		LivretA livret = new LivretA(numero, demande, aDebiter.getId(), centimes, maintenant);
+		livrets.save(livret);
 		demande.signer(maintenant);
+		documents.conserver(demande.getCustomerId(),
+				new NouveauDocument(TypeDocument.CONVENTION_LIVRET_A, ConventionLivretA.TITRE, ConventionLivretA.VERSION,
+						ConventionLivretA.copieSignee(numero, centimes, demande.getAttestationLe(), maintenant), maintenant,
+						livret.getId()));
 		return demande;
 	}
 

@@ -148,6 +148,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     loadComponent: () => import('./versement-libre/versement-libre-page').then((m) => m.VersementLibrePage),
     data: ariane({ rubrique: 'Épargne et placements', page: 'Verser sur mon contrat', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }),
   },
+  // CU-34 : copie d'un document signé, bouton « Consulter » de « Mes documents ».
+  {
+    path: 'documents/:reference',
+    loadComponent: () => import('./documents/document-page').then((m) => m.DocumentPage),
+    data: ariane({ rubrique: 'Documents', page: 'Mon document signé', retour: { libelle: 'Mes documents', lien: '/espace', fragment: 'documents' } }),
+  },
   // AV-09 (CU-334) / PER-10 (CU-317) : suivre son contrat (?contrat=<numéro>), bouton « Suivre mon contrat » de l'espace.
   {
     path: 'suivi',
