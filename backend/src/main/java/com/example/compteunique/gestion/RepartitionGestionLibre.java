@@ -243,41 +243,51 @@ public class RepartitionGestionLibre {
 	}
 
 	private List<LigneVersementLibre> nouvelle(BigDecimal montant, Demande demande, BigDecimal minimum) {
+		List<LigneChoisie> choisies = lignesValides(demande);
+		List<String> codes = choisies.stream().map(LigneChoisie::codeSupport).toList();
+		List<BigDecimal> valeurs = choisies.stream().map(l -> l.valeur().setScale(ECHELLE)).toList();
+		BigDecimal somme = valeurs.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+		boolean enEuros = demande.saisie() == Saisie.MONTANT;
+		if (somme.compareTo(enEuros ? montant : CENT) != 0) {
+			throw new RepartitionRefusee(TOTAL, false);
+		}
+		List<LigneVersementLibre> lignes = enEuros ? selonMontants(montant, codes, valeurs)
+				: selonParts(montant, codes, valeurs);
+		if (lignes.stream().anyMatch(l -> l.montant().compareTo(minimum) < 0)) {
+			throw new RepartitionRefusee(String.format(MINIMUM, euros(minimum)), false);
+		}
+		return lignes;
+	}
+
+	/** Lignes saisies : au moins une, chaque part positive avec deux décimales au plus, chaque support une seule fois. */
+	private static List<LigneChoisie> lignesValides(Demande demande) {
 		List<LigneChoisie> choisies = demande.lignes() == null ? List.of() : demande.lignes();
 		if (choisies.isEmpty()) {
 			throw new RepartitionRefusee(TOTAL, false);
 		}
 		Set<String> vus = new HashSet<>();
 		for (LigneChoisie l : choisies) {
-			if (l == null || l.codeSupport() == null || l.valeur() == null || l.valeur().signum() <= 0
-					|| l.valeur().stripTrailingZeros().scale() > ECHELLE) {
+			if (!partValide(l)) {
 				throw new RepartitionRefusee(PART_INVALIDE, false);
 			}
 			if (!vus.add(l.codeSupport())) {
 				throw new RepartitionRefusee(DOUBLON, false);
 			}
 		}
-		List<String> codes = choisies.stream().map(LigneChoisie::codeSupport).toList();
-		List<BigDecimal> valeurs = choisies.stream().map(l -> l.valeur().setScale(ECHELLE)).toList();
-		BigDecimal somme = valeurs.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
-		List<LigneVersementLibre> lignes;
-		if (demande.saisie() == Saisie.MONTANT) {
-			if (somme.compareTo(montant) != 0) {
-				throw new RepartitionRefusee(TOTAL, false);
-			}
-			List<BigDecimal> parts = partager(CENT, codes, valeurs, montant);
-			lignes = new ArrayList<>();
-			for (int i = 0; i < codes.size(); i++) {
-				lignes.add(new LigneVersementLibre(codes.get(i), valeurs.get(i), nonCote(codes.get(i)), parts.get(i)));
-			}
-		} else {
-			if (somme.compareTo(CENT) != 0) {
-				throw new RepartitionRefusee(TOTAL, false);
-			}
-			lignes = selonParts(montant, codes, valeurs);
-		}
-		if (lignes.stream().anyMatch(l -> l.montant().compareTo(minimum) < 0)) {
-			throw new RepartitionRefusee(String.format(MINIMUM, euros(minimum)), false);
+		return choisies;
+	}
+
+	private static boolean partValide(LigneChoisie l) {
+		return l != null && l.codeSupport() != null && l.valeur() != null && l.valeur().signum() > 0
+				&& l.valeur().stripTrailingZeros().scale() <= ECHELLE;
+	}
+
+	/** Saisie en euros : montants tels quels, parts en % calculées (centièmes restants selon la règle commune). */
+	private List<LigneVersementLibre> selonMontants(BigDecimal montant, List<String> codes, List<BigDecimal> valeurs) {
+		List<BigDecimal> parts = partager(CENT, codes, valeurs, montant);
+		List<LigneVersementLibre> lignes = new ArrayList<>();
+		for (int i = 0; i < codes.size(); i++) {
+			lignes.add(new LigneVersementLibre(codes.get(i), valeurs.get(i), nonCote(codes.get(i)), parts.get(i)));
 		}
 		return lignes;
 	}
