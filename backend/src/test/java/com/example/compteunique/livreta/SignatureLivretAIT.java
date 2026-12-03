@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -18,6 +19,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import com.example.compteunique.beneficiaire.DemandeRefusee;
 import com.example.compteunique.connexion.ConnexionService;
+import com.example.compteunique.documents.DocumentsController;
+import com.example.compteunique.documents.MesDocuments.Copie;
+import com.example.compteunique.documents.MesDocuments.DocumentIntrouvable;
+import com.example.compteunique.documents.MesDocuments.Resume;
 import com.example.compteunique.dossier.Dossier.Coordonnees;
 import com.example.compteunique.livreta.LivretAController.Confirmation;
 import com.example.compteunique.livreta.LivretAController.Eligibilite;
@@ -31,7 +36,8 @@ import com.example.compteunique.messagerie.Messagerie;
 // CU-34 contre un vrai PostgreSQL (migration V46, compte de test de db/demo : TEST-CLIENTE-A, solde 1 240,50 €) :
 // signature refusée sans code ou avec un code faux, puis code correct : versement initial débité du compte courant
 // (mouvement « Versement initial Livret A »), Livret A créé avec ce solde, demande signée ; une nouvelle demande est
-// ensuite refusée (un seul Livret A).
+// ensuite refusée (un seul Livret A). Copie de la convention signée dans « Mes documents » (migration V49), lisible
+// par la seule cliente.
 @SpringBootTest(properties = "spring.flyway.locations=classpath:db/migration,classpath:db/demo")
 @Testcontainers
 class SignatureLivretAIT {
@@ -60,6 +66,9 @@ class SignatureLivretAIT {
 
 	@Autowired
 	private Messagerie messagerie;
+
+	@Autowired
+	private DocumentsController documents;
 
 	@Autowired
 	private JdbcTemplate base;
@@ -117,6 +126,18 @@ class SignatureLivretAIT {
 				SignatureLivretAService.LIBELLE_MOUVEMENT));
 		assertEquals(ConventionLivretA.EMPREINTE, base.queryForObject(
 				"select convention_empreinte from livret_a where numero = ?", String.class, signee.livret().numero()));
+
+		// Copie de la convention signée dans « Mes documents », visible par la seule cliente.
+		List<Resume> mesDocuments = documents.lister(jeton);
+		assertEquals(1, mesDocuments.size());
+		assertEquals(ConventionLivretA.TITRE, mesDocuments.get(0).titre());
+		Copie copie = documents.lire(jeton, mesDocuments.get(0).reference());
+		assertThat(copie.contenu()).startsWith(ConventionLivretA.TEXTE)
+				.contains("Livret A n° " + signee.livret().numero()).contains("Versement initial : 150,50 €");
+		assertEquals(ConventionLivretA.VERSION, copie.version());
+		String autreCliente = connexion.connecter("TEST-CLIENTE-B", MOT_DE_PASSE, null).jetonSession();
+		assertThat(documents.lister(autreCliente)).isEmpty();
+		assertThrows(DocumentIntrouvable.class, () -> documents.lire(autreCliente, copie.reference()));
 
 		// La demande relue par l'écran montre le Livret A ouvert ; il ne peut plus être signé ni redemandé.
 		assertEquals(signee.livret(), livretA.etat(jeton).demande().livret());

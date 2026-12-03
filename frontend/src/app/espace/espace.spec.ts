@@ -38,7 +38,7 @@ describe('Espace', () => {
     reponse: unknown,
     options?: { status: number; statusText: string },
     parametres: unknown = PARAMETRES_PUBLICS,
-    lot4: { profil?: string; contrats?: unknown; demande?: unknown; valorisations?: unknown; fonctionnalites?: unknown } = {},
+    lot4: { profil?: string; contrats?: unknown; demande?: unknown; valorisations?: unknown; fonctionnalites?: unknown; documents?: unknown } = {},
   ) {
     const fixture = TestBed.createComponent(Espace);
     // CU-17 : ouvrir l'espace est une action de la cliente (le délai de 10 minutes repart).
@@ -56,6 +56,10 @@ describe('Espace', () => {
     // Lot 4 : contrats et demande de Livret A de la cliente.
     http.match('/api/backend/gestion/contrats').forEach((r) => r.flush((lot4.contrats ?? []) as never));
     http.match('/api/backend/livret-a/demande').forEach((r) => r.flush({ demande: lot4.demande ?? null }));
+    // CU-34 : documents signés de « Mes documents ».
+    http.match('/api/backend/documents').forEach((r) =>
+      lot4.documents === 'erreur' ? r.flush(null, { status: 503, statusText: 'Indisponible' }) : r.flush((lot4.documents ?? []) as never),
+    );
     // AV-09 / PER-10 : valeur de chaque contrat, calculée par le backend.
     http.match('/api/backend/suivi/contrats').forEach((r) =>
       lot4.valorisations === 'erreur' ? r.flush(null, { status: 503, statusText: 'Indisponible' }) : r.flush((lot4.valorisations ?? []) as never),
@@ -134,6 +138,25 @@ describe('Espace', () => {
     expect(livrets.querySelector('a')?.getAttribute('href')).toBe('/livret-a');
   });
 
+  // CU-34 : la convention de Livret A signée est consultable dans « Mes documents » ; les lignes de la maquette restent.
+  it('Mes documents : convention signée avec sa date et « Consulter » ; rien de plus sans document ou si la liste est indisponible', async () => {
+    const documents = [{ reference: 'doc-1', type: 'CONVENTION_LIVRET_A', titre: 'Convention de Livret A', signeLe: '2026-12-02T23:30:00Z' }];
+    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { documents });
+    const lignes = page.querySelectorAll('#documents [data-test="document-signe"]');
+    expect(lignes).toHaveLength(1);
+    // 23 h 30 UTC = le 3 décembre à Paris.
+    expect(lignes[0].textContent).toContain('Convention de Livret A');
+    expect(lignes[0].textContent).toContain('Signée le 03/12/2026');
+    expect(lignes[0].querySelector('a')?.getAttribute('href')).toBe('/documents/doc-1');
+    expect(page.querySelectorAll('#documents .doc')).toHaveLength(4);
+  });
+
+  it('Mes documents : liste indisponible, seules les lignes de la maquette restent', async () => {
+    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { documents: 'erreur' });
+    expect(page.querySelectorAll('#documents [data-test="document-signe"]')).toHaveLength(0);
+    expect(page.querySelectorAll('#documents .doc')).toHaveLength(3);
+  });
+
   it('profil à compléter : bloc « À faire » vers le profil, cartes PER et assurance vie prévenues avant le parcours (CU-10)', async () => {
     const { page } = await ouvrir([COMPTE]);
     const aFaire = page.querySelector('[data-test="a-faire"]')!;
@@ -163,6 +186,7 @@ describe('Espace', () => {
     http.expectOne('/api/backend/gestion/contrats').flush(null, { status: 500, statusText: 'Erreur' });
     http.expectOne('/api/backend/suivi/contrats').flush([]);
     http.expectOne('/api/backend/livret-a/demande').flush({ demande: null });
+    http.expectOne('/api/backend/documents').flush([]);
     await fixture.whenStable();
     http.match('/api/backend/fonctionnalites').forEach((r) => r.flush({}));
     fixture.detectChanges();

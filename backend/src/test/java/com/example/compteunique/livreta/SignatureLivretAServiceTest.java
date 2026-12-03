@@ -34,6 +34,9 @@ import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.compte.Iban;
 import com.example.compteunique.compte.Mouvement;
 import com.example.compteunique.compte.MouvementRepository;
+import com.example.compteunique.documents.MesDocuments;
+import com.example.compteunique.documents.NouveauDocument;
+import com.example.compteunique.documents.TypeDocument;
 
 // CU-34 : signature de la convention du Livret A par code SMS, débit du versement initial et ouverture du livret.
 class SignatureLivretAServiceTest {
@@ -51,11 +54,12 @@ class SignatureLivretAServiceTest {
 	private final DemandeLivretARepository demandes = mock(DemandeLivretARepository.class);
 	private final LivretARepository livrets = mock(LivretARepository.class);
 	private final CodesSms codes = mock(CodesSms.class);
+	private final MesDocuments documents = mock(MesDocuments.class);
 	private final Compte compte = new Compte(7L, CLIENTE, Iban.de("99000000001"), 3L, MAINTENANT.minusDays(30));
 	private DemandeLivretA demande;
 
 	private SignatureLivretAService service(OffsetDateTime maintenant) {
-		return new SignatureLivretAService(comptes, comptesVerrouilles, mouvements, demandes, livrets, codes,
+		return new SignatureLivretAService(comptes, comptesVerrouilles, mouvements, demandes, livrets, codes, documents,
 				Clock.fixed(maintenant.toInstant(), ZoneOffset.UTC));
 	}
 
@@ -87,6 +91,7 @@ class SignatureLivretAServiceTest {
 		assertEquals(100_000L, compte.getSoldeCentimes());
 		verify(mouvements, never()).save(any());
 		verify(livrets, never()).save(any());
+		verify(documents, never()).conserver(any(), any());
 	}
 
 	// Demande de code : SMS envoyé au mobile du dossier, seule l'empreinte est gardée avec l'heure d'envoi.
@@ -127,6 +132,16 @@ class SignatureLivretAServiceTest {
 		assertEquals(StatutDemandeLivretA.SIGNEE, demande.getStatut());
 		assertEquals(MAINTENANT, demande.getSigneeLe());
 		assertNull(demande.getCodeHache());
+
+		// Copie de la convention signée conservée dans « Mes documents ».
+		ArgumentCaptor<NouveauDocument> copie = ArgumentCaptor.forClass(NouveauDocument.class);
+		verify(documents).conserver(eq(CLIENTE), copie.capture());
+		assertEquals(TypeDocument.CONVENTION_LIVRET_A, copie.getValue().type());
+		assertEquals(ConventionLivretA.TITRE, copie.getValue().titre());
+		assertEquals(ConventionLivretA.VERSION, copie.getValue().version());
+		assertEquals(MAINTENANT, copie.getValue().signeLe());
+		assertEquals(ConventionLivretA.copieSignee(livret.getValue().getNumero(), VERSEMENT,
+				demande.getAttestationLe(), MAINTENANT), copie.getValue().contenu());
 	}
 
 	// Code erroné : refusé, compté, rien n'est débité ; la cliente peut réessayer.
@@ -194,6 +209,7 @@ class SignatureLivretAServiceTest {
 		assertEquals(10_000L, compte.getSoldeCentimes());
 		verify(mouvements, never()).save(any());
 		verify(livrets, never()).save(any());
+		verify(documents, never()).conserver(any(), any());
 		assertEquals(StatutDemandeLivretA.OUVERTURE_VALIDEE, demande.getStatut());
 	}
 

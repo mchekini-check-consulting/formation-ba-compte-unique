@@ -11,6 +11,7 @@ import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { GestionService, LIBELLE_MODE, LigneContrat, PROFILS } from '../gestion/gestion';
 import { pourcentage } from '../livret-a/parametres';
 import { DemandeLivretA, LIBELLES_DEMANDE, LivretAService } from '../livret-a/livret-a';
+import { DocumentResume, DocumentsService, jourDeSignature } from '../documents/documents';
 import { CREDITS, EPARGNE, Produit } from './produits';
 import { SuiviService, Valorisation, jourMois, montant } from '../suivi/suivi';
 
@@ -33,6 +34,7 @@ export class Espace {
   private readonly supports = inject(SupportsService);
   private readonly gestions = inject(GestionService);
   private readonly livrets = inject(LivretAService);
+  private readonly documents = inject(DocumentsService);
   private readonly suivi = inject(SuiviSession);
   private readonly suiviEpargne = inject(SuiviService);
   /** AV-09 / PER-10 : valeur de chaque contrat (null tant qu'elle n'est pas lue, [] si indisponible). */
@@ -60,6 +62,9 @@ export class Espace {
   protected readonly erreurContrats = signal(false);
   /** Lot 4 : demande de Livret A en cours ou aboutie (null sans demande). */
   protected readonly demandeLivretA = signal<DemandeLivretA | null>(null);
+  /** CU-34 : documents signés de « Mes documents » (vide sans document ou si la liste est indisponible). */
+  protected readonly documentsSignes = signal<DocumentResume[]>([]);
+  protected readonly jourSignature = jourDeSignature;
   /** CU-10 : profil validé (true), à compléter ou à revalider (false), pas encore lu (null). */
   protected readonly profilValide = signal<boolean | null>(null);
   /** PO, lot 4 : frais des unités de compte des nouvelles souscriptions, lus dans le paramètre. */
@@ -113,6 +118,7 @@ export class Espace {
         this.gestions.contrats().subscribe({ next: (c) => this.contrats.set(c), error: () => this.erreurContrats.set(true) });
         this.suiviEpargne.contrats().subscribe({ next: (v) => this.valorisations.set(v), error: () => this.valorisations.set([]) });
         this.livrets.etat().subscribe({ next: (e) => this.demandeLivretA.set(e.demande), error: () => undefined });
+        this.documents.mesDocuments().subscribe({ next: (d) => this.documentsSignes.set(d), error: () => undefined });
       },
       error: () => undefined,
     });
