@@ -26,7 +26,10 @@ export interface LigneSupport {
 }
 
 export interface VersementExecute {
+  /** Date d'investissement (date de valeur). */
   date: string;
+  /** PO 04/12/2026 : date du versement (encaissement) ; null pour une reprise de test. */
+  verseLe: string | null;
   codeSupport: string;
   support: string;
   montant: number;
@@ -39,6 +42,8 @@ export interface VersementEnCours {
   montant: number;
   demandeLe: string;
   dateExecutionPrevue: string;
+  /** PO 03/12/2026 : date d'encaissement lue à sa source ; à défaut, date de la demande. */
+  verseLe?: string | null;
 }
 
 /** V9 (PO 02/12/2026) : versement rejeté, « Rejeté – remboursé » une fois le compte courant recrédité. */

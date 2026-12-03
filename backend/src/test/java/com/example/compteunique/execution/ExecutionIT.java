@@ -46,6 +46,7 @@ import com.example.compteunique.ordres.OrdresService.DemandeOrdre;
 import com.example.compteunique.ordres.PositionsContrat;
 import com.example.compteunique.ordres.StatutOrdre;
 import com.example.compteunique.ordres.TypeOrdre;
+import com.example.compteunique.registre.Registre;
 import com.example.compteunique.versement.RemboursementRepository;
 
 // CU-377 (TECH-09) : la chaîne contre un vrai PostgreSQL et un vrai Kafka jetables (Testcontainers) : migration V40,
@@ -98,6 +99,10 @@ class ExecutionIT {
 	private KafkaOperations<String, String> kafka;
 	@Autowired
 	private JdbcTemplate sql;
+	@Autowired
+	private OrdresExecutes ordresExecutes;
+	@Autowired
+	private Registre registre;
 
 	@BeforeEach
 	void topicsEtSupport() throws InterruptedException {
@@ -195,6 +200,10 @@ class ExecutionIT {
 		// CU-378 : le registre a ajouté le mouvement de l'ordre exécuté ; le versement rejeté n'en ajoute pas.
 		await().atMost(DELAI)
 				.until(() -> positions.encours("AV-TEST-IT1", UC).compareTo(new BigDecimal("1000")) == 0);
+		// PO 04/12/2026 (suivi, « Versé le … ») : le mouvement du registre retrouve son ordre d'origine (index V48).
+		var versement = registre.versements("AV-TEST-IT1").getFirst();
+		assertThat(ordresExecutes.ordresDesEvenements(List.of(versement.evenementOrigine())))
+				.containsEntry(versement.evenementOrigine(), achat.getId());
 	}
 
 	@Test

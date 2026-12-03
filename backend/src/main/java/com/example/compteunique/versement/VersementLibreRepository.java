@@ -1,5 +1,6 @@
 package com.example.compteunique.versement;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -38,6 +39,18 @@ public interface VersementLibreRepository extends JpaRepository<VersementLibre, 
 	@Query("select v from VersementLibre v where v.statut = 'A_SIGNER' and v.codeEnvoyeLe is null "
 			+ "and v.creeLe < :limite")
 	List<VersementLibre> sansCodeAbandonnes(@Param("limite") OffsetDateTime limite);
+
+	/** Suivi (PO 03/12/2026) : date d'encaissement des versements signés du contrat, par ordre créé (lecture seule). */
+	@Query("select l.ordreId as ordreId, v.dateEncaissement as dateEncaissement from VersementLibre v join v.lignes l "
+			+ "where v.numeroContrat = :contrat and v.statut = 'SIGNE' and l.ordreId is not null")
+	List<Encaissement> encaissements(@Param("contrat") String numeroContrat);
+
+	/** Ordre créé par un versement libre et date de son encaissement. */
+	interface Encaissement {
+		UUID getOrdreId();
+
+		LocalDate getDateEncaissement();
+	}
 
 	/** V9 : fiche signée dont une ligne a créé cet ordre (versement débité). */
 	@Query("select v from VersementLibre v join v.lignes l where l.ordreId = :ordre and v.statut = 'SIGNE'")

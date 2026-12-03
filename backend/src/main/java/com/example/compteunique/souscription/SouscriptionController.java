@@ -24,7 +24,8 @@ import com.example.compteunique.souscription.SouscriptionService.Etat;
 
 // CU-312 (PER-04) et CU-330 (AV-01) : parcours de souscription de la cliente connectée (session obligatoire), produit
 // « per » ou « av ». GET /souscriptions/{produit} : état ; POST /versement {montant, origineFonds, originePrecision,
-// beneficiaires} ; POST /code : envoi du code SMS ; POST /signature {code} : contrat créé et premier versement placé.
+// beneficiaires} ; POST /code : envoi du code SMS ; POST /signature {code, versionConditions} : contrat créé et premier
+// versement placé, si les conditions affichées sont toujours en vigueur (CU-539).
 // Refus : {message}.
 @RestController
 @RequestMapping("/souscriptions/{produit}")
@@ -41,7 +42,8 @@ public class SouscriptionController {
 		this.controlee = controlee;
 	}
 
-	public record DemandeSignature(String code) {
+	/** CU-539 : versionConditions = version des conditions affichée au récapitulatif. */
+	public record DemandeSignature(String code, String versionConditions) {
 	}
 
 	public record Refus(String message) {
@@ -69,7 +71,8 @@ public class SouscriptionController {
 	@PostMapping("/signature")
 	public Etat signature(@CookieValue(name = COOKIE, required = false) String jetonSession,
 			@PathVariable("produit") String produit, @RequestBody(required = false) DemandeSignature demande) {
-		return service.signer(jetonSession, produit(produit), demande == null ? null : demande.code());
+		return service.signer(jetonSession, produit(produit), demande == null ? null : demande.code(),
+				demande == null ? null : demande.versionConditions());
 	}
 
 	private static Produit produit(String produit) {

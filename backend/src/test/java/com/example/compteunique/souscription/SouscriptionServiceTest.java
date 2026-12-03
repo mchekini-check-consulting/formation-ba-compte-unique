@@ -51,6 +51,9 @@ import com.example.compteunique.souscription.SouscriptionService.Beneficiaire;
 import com.example.compteunique.souscription.SouscriptionService.DemandeVersement;
 import com.example.compteunique.souscription.SouscriptionService.Etape;
 import com.example.compteunique.souscription.SouscriptionService.Etat;
+import com.example.compteunique.tarifs.TauxDuContrat;
+import com.example.compteunique.tarifs.TauxDuContrat.FraisAffiche;
+import com.example.compteunique.tarifs.TypeFrais;
 
 // CU-312 (PER-04) et CU-330 (AV-01) : critères d'acceptation de la souscription et du premier versement.
 class SouscriptionServiceTest {
@@ -58,6 +61,7 @@ class SouscriptionServiceTest {
 	private static final ZonedDateTime DEBUT = ZonedDateTime.of(2026, 11, 27, 10, 0, 0, 0, DateMetier.PARIS);
 	private static final UUID CLIENTE = UUID.randomUUID();
 	private static final String JETON = "jeton";
+	private static final String VERSION = "AV-2026-12-03-2";
 	private static final String BON_CODE = "123456";
 	private static final String MAUVAIS_CODE = "654321";
 	private static final BigDecimal CINQ_CENTS = new BigDecimal("500");
@@ -76,16 +80,20 @@ class SouscriptionServiceTest {
 	private final BeneficiaireClauseRepository clauses = mock(BeneficiaireClauseRepository.class);
 	private final DocumentsProduits documents = mock(DocumentsProduits.class);
 	private final ControleConformite conformite = mock(ControleConformite.class);
+	private final TauxDuContrat tarifs = mock(TauxDuContrat.class);
 	private final Compte compte = mock(Compte.class);
 	private final AtomicReference<ZonedDateTime> maintenant = new AtomicReference<>(DEBUT);
+	/** Version des conditions en vigueur (CU-539). */
+	private final AtomicReference<String> version = new AtomicReference<>(VERSION);
 	private final List<Souscription> base = new ArrayList<>();
 	private final List<BeneficiaireClause> baseClauses = new ArrayList<>();
 
 	private final SouscriptionService service = new SouscriptionService(comptes, comptesVerrouilles, mouvements,
-			dossiers, profils, gestion, codes, dateMetier, souscriptions, clauses, documents, conformite);
+			dossiers, profils, gestion, codes, dateMetier, souscriptions, clauses, documents, conformite, tarifs);
 
 	@BeforeEach
 	void cliente() {
+		when(tarifs.versionASouscrire(any())).thenAnswer(appel -> version.get());
 		when(compte.getCustomerId()).thenReturn(CLIENTE);
 		when(compte.getId()).thenReturn(7L);
 		when(compte.getDossierId()).thenReturn(3L);
@@ -164,7 +172,7 @@ class SouscriptionServiceTest {
 	private Etat souscrire(Produit produit, DemandeVersement demande) {
 		verser(produit, demande);
 		service.envoyerCode(JETON, produit);
-		return service.signer(JETON, produit, BON_CODE);
+		return service.signer(JETON, produit, BON_CODE, VERSION);
 	}
 
 	private static DemandeRefusee refus(Runnable action) {
@@ -188,7 +196,7 @@ class SouscriptionServiceTest {
 		assertThat(service.etat(JETON, AV).documentsLus()).isFalse();
 		assertThat(refus(() -> verser(AV, versement("500", "REVENUS", null))).getMessage())
 				.isEqualTo(SouscriptionService.DOCUMENTS_REQUIS);
-		assertThat(refus(() -> service.signer(JETON, AV, BON_CODE)).getMessage())
+		assertThat(refus(() -> service.signer(JETON, AV, BON_CODE, VERSION)).getMessage())
 				.isEqualTo(SouscriptionService.DOCUMENTS_REQUIS);
 		verify(compte, never()).debiter(anyLong(), any());
 		verify(gestion, never()).initialiser(any(), any(), any(), anyInt(), any());
@@ -206,7 +214,7 @@ class SouscriptionServiceTest {
 		Etat envoye = service.envoyerCode(JETON, PER);
 		assertThat(envoye.codeEnvoyeLe()).isNotNull();
 
-		Etat signe = service.signer(JETON, PER, BON_CODE);
+		Etat signe = service.signer(JETON, PER, BON_CODE, VERSION);
 
 		assertThat(signe.etape()).isEqualTo(Etape.SIGNEE);
 		assertThat(signe.numeroContrat()).startsWith("PER-");
@@ -277,7 +285,7 @@ class SouscriptionServiceTest {
 
 		assertThat(etat.beneficiaires()).isEmpty();
 		service.envoyerCode(JETON, AV);
-		assertThat(service.signer(JETON, AV, BON_CODE).etape()).isEqualTo(Etape.SIGNEE);
+		assertThat(service.signer(JETON, AV, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
 		assertThat(baseClauses).isEmpty();
 	}
 
@@ -296,7 +304,7 @@ class SouscriptionServiceTest {
 		service.envoyerCode(JETON, AV);
 		profilValide(false);
 
-		assertThat(refus(() -> service.signer(JETON, AV, BON_CODE)).getMessage())
+		assertThat(refus(() -> service.signer(JETON, AV, BON_CODE, VERSION)).getMessage())
 				.isEqualTo(SouscriptionService.PROFIL_REQUIS);
 		DemandeRefusee refus = refus(() -> verser(PER, versement("500", "REVENUS", null)));
 		assertThat(refus.getStatut()).isEqualTo(HttpStatus.CONFLICT);
@@ -344,12 +352,12 @@ class SouscriptionServiceTest {
 		verser(PER, versement("500", "REVENUS", null));
 		service.envoyerCode(JETON, PER);
 
-		assertThat(refus(() -> service.signer(JETON, PER, MAUVAIS_CODE)).getMessage())
+		assertThat(refus(() -> service.signer(JETON, PER, MAUVAIS_CODE, VERSION)).getMessage())
 				.isEqualTo(SouscriptionService.CODE_INCORRECT);
 
 		assertThat(base.get(0).getCodesFaux()).isEqualTo(1);
 		service.envoyerCode(JETON, PER);
-		assertThat(service.signer(JETON, PER, BON_CODE).etape()).isEqualTo(Etape.SIGNEE);
+		assertThat(service.signer(JETON, PER, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
 	}
 
 	@Test
@@ -359,13 +367,13 @@ class SouscriptionServiceTest {
 		service.envoyerCode(JETON, AV);
 		avancer(6);
 
-		DemandeRefusee refus = refus(() -> service.signer(JETON, AV, BON_CODE));
+		DemandeRefusee refus = refus(() -> service.signer(JETON, AV, BON_CODE, VERSION));
 
 		assertThat(refus.getStatut()).isEqualTo(HttpStatus.GONE);
-		assertThat(refus(() -> service.signer(JETON, AV, BON_CODE)).getMessage())
+		assertThat(refus(() -> service.signer(JETON, AV, BON_CODE, VERSION)).getMessage())
 				.isEqualTo(SouscriptionService.CODE_REQUIS);
 		service.envoyerCode(JETON, AV);
-		assertThat(service.signer(JETON, AV, BON_CODE).etape()).isEqualTo(Etape.SIGNEE);
+		assertThat(service.signer(JETON, AV, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
 	}
 
 	@Test
@@ -373,20 +381,20 @@ class SouscriptionServiceTest {
 	void blocage() {
 		verser(PER, versement("500", "REVENUS", null));
 		service.envoyerCode(JETON, PER);
-		refus(() -> service.signer(JETON, PER, MAUVAIS_CODE));
-		refus(() -> service.signer(JETON, PER, MAUVAIS_CODE));
+		refus(() -> service.signer(JETON, PER, MAUVAIS_CODE, VERSION));
+		refus(() -> service.signer(JETON, PER, MAUVAIS_CODE, VERSION));
 
-		DemandeRefusee troisieme = refus(() -> service.signer(JETON, PER, MAUVAIS_CODE));
+		DemandeRefusee troisieme = refus(() -> service.signer(JETON, PER, MAUVAIS_CODE, VERSION));
 
 		assertThat(troisieme.getStatut()).isEqualTo(HttpStatus.LOCKED);
 		assertThat(troisieme.getMessage()).isEqualTo("Trois codes erronés : la signature est bloquée jusqu'à 10 h 30.");
 		avancer(29);
 		assertThat(refus(() -> service.envoyerCode(JETON, PER)).getStatut()).isEqualTo(HttpStatus.LOCKED);
-		assertThat(refus(() -> service.signer(JETON, PER, BON_CODE)).getStatut()).isEqualTo(HttpStatus.LOCKED);
+		assertThat(refus(() -> service.signer(JETON, PER, BON_CODE, VERSION)).getStatut()).isEqualTo(HttpStatus.LOCKED);
 		avancer(1);
 		service.envoyerCode(JETON, PER);
 		assertThat(base.get(0).getCodesFaux()).isZero();
-		assertThat(service.signer(JETON, PER, BON_CODE).etape()).isEqualTo(Etape.SIGNEE);
+		assertThat(service.signer(JETON, PER, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
 	}
 
 	@Test
@@ -399,7 +407,7 @@ class SouscriptionServiceTest {
 
 		verser(PER, versement("300", "REVENUS", null));
 
-		assertThat(refus(() -> service.signer(JETON, PER, BON_CODE)).getMessage())
+		assertThat(refus(() -> service.signer(JETON, PER, BON_CODE, VERSION)).getMessage())
 				.isEqualTo(SouscriptionService.CODE_REQUIS);
 		assertThat(base).hasSize(1);
 	}
@@ -411,7 +419,7 @@ class SouscriptionServiceTest {
 		service.envoyerCode(JETON, PER);
 		when(compte.getSoldeCentimes()).thenReturn(10_000L);
 
-		assertThat(refus(() -> service.signer(JETON, PER, BON_CODE)).getMessage())
+		assertThat(refus(() -> service.signer(JETON, PER, BON_CODE, VERSION)).getMessage())
 				.isEqualTo(SouscriptionService.SOLDE_INSUFFISANT);
 		verify(compte, never()).debiter(anyLong(), any());
 	}
@@ -442,13 +450,56 @@ class SouscriptionServiceTest {
 	}
 
 	@Test
+	@DisplayName("CU-539 : au récapitulatif avant signature, l'état porte les frais des conditions en vigueur du produit")
+	void fraisAuRecapitulatif() {
+		List<FraisAffiche> frais = List.of(new FraisAffiche(TypeFrais.UNITES_DE_COMPTE, new BigDecimal("0.65")),
+				new FraisAffiche(TypeFrais.GESTION_PILOTEE, new BigDecimal("0.20")));
+		when(tarifs.fraisASouscrire(AV)).thenReturn(frais);
+		verser(AV, versement("500", "REVENUS", null));
+
+		Etat etat = service.etat(JETON, AV);
+
+		assertThat(etat.etape()).isEqualTo(Etape.SIGNATURE);
+		assertThat(etat.frais()).isEqualTo(frais);
+		assertThat(etat.versionConditions()).isEqualTo(VERSION);
+	}
+
+	@Test
+	@DisplayName("CU-539 (PO 03/12/2026) : tarif changé entre l'affichage du récapitulatif et la signature → signature "
+			+ "refusée (409, « Les frais de votre contrat ont été mis à jour… »), ni contrat ni débit, code toujours "
+			+ "valable ; après le nouvel affichage, signature acceptée")
+	void tarifChangeAvantLaSignature() {
+		verser(AV, versement("500", "REVENUS", null));
+		String vue = service.etat(JETON, AV).versionConditions();
+		service.envoyerCode(JETON, AV);
+		version.set("AV-2026-12-04");
+
+		DemandeRefusee refus = refus(() -> service.signer(JETON, AV, BON_CODE, vue));
+
+		assertThat(refus.getStatut()).isEqualTo(HttpStatus.CONFLICT);
+		assertThat(refus.getMessage())
+				.isEqualTo("Les frais de votre contrat ont été mis à jour. Vérifiez-les avant de signer.");
+		verify(compte, never()).debiter(anyLong(), any());
+		verify(gestion, never()).initialiser(any(), any(), any(), any(), any());
+		assertThat(base.getFirst().estSignee()).isFalse();
+		assertThat(base.getFirst().getCodesFaux()).isZero();
+		assertThat(refus(() -> service.signer(JETON, AV, BON_CODE, null)).getMessage())
+				.isEqualTo(SouscriptionService.FRAIS_MIS_A_JOUR);
+
+		Etat nouvelAffichage = service.etat(JETON, AV);
+		assertThat(nouvelAffichage.versionConditions()).isEqualTo("AV-2026-12-04");
+		assertThat(service.signer(JETON, AV, BON_CODE, nouvelAffichage.versionConditions()).etape())
+				.isEqualTo(Etape.SIGNEE);
+	}
+
+	@Test
 	@DisplayName("CU-10 : sans contrôle favorable de cette souscription, aucune signature : ni débit ni contrat")
 	void signatureSansControle() {
 		verser(PER, versement("500", "REVENUS", null));
 		service.envoyerCode(JETON, PER);
 		when(conformite.utiliser(any())).thenReturn(false);
 
-		assertThat(refus(() -> service.signer(JETON, PER, BON_CODE)).getMessage())
+		assertThat(refus(() -> service.signer(JETON, PER, BON_CODE, VERSION)).getMessage())
 				.isEqualTo(SouscriptionService.CODE_REQUIS);
 		assertThat(base.getFirst().estSignee()).isFalse();
 		assertThat(service.etat(JETON, PER).codeEnvoyeLe()).isNull();

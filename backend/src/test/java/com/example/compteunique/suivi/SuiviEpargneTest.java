@@ -2,6 +2,8 @@ package com.example.compteunique.suivi;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -10,6 +12,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -19,6 +23,7 @@ import org.junit.jupiter.api.Test;
 
 import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.catalogue.FondsEuros;
+import com.example.compteunique.execution.OrdresExecutes;
 import com.example.compteunique.gestion.ModeDeGestion;
 import com.example.compteunique.gestion.ModeDeGestion.LigneContrat;
 import com.example.compteunique.gestion.ModeGestion;
@@ -35,6 +40,7 @@ import com.example.compteunique.suivi.SuiviEpargne.LigneSupport;
 import com.example.compteunique.tarifs.TauxContrat;
 import com.example.compteunique.tarifs.TauxDuContrat;
 import com.example.compteunique.tarifs.TypeFrais;
+import com.example.compteunique.versement.EncaissementsVersementsLibres;
 import com.example.compteunique.versement.RemboursementVersements;
 
 // AV-09 (CU-334) et PER-10 (CU-317) : un test par critère d'acceptation et par décision du PO (02/12/2026, S1 à S10),
@@ -52,8 +58,12 @@ class SuiviEpargneTest {
 	private final ModeDeGestion gestion = mock(ModeDeGestion.class);
 	private final TauxDuContrat taux = mock(TauxDuContrat.class);
 	private final RemboursementVersements remboursements = mock(RemboursementVersements.class);
+	private final OrdresExecutes executions = mock(OrdresExecutes.class);
+	private final EncaissementsVersementsLibres libres = mock(EncaissementsVersementsLibres.class);
+	private final DatesDeVersement dates = new DatesDeVersement(executions, libres, ordres.contratsSouscrits,
+			ordres.service);
 	private final SuiviEpargne suivi = new SuiviEpargne(gestion, ordres.registre, ordres.catalogue, ordres.service, taux,
-			ordres.dateMetier, remboursements);
+			ordres.dateMetier, remboursements, dates);
 
 	@BeforeEach
 	void cliente() {
@@ -101,6 +111,20 @@ class SuiviEpargneTest {
 		assertThat(uc.valeurActuelle()).isEqualByComparingTo("3252.00");
 		assertThat(uc.gain()).isEqualByComparingTo("252.00");
 		assertThat(uc.gainPct()).isEqualByComparingTo("8.40");
+	}
+
+	@Test
+	@DisplayName("CU-541 : 0,013493 part à 92,16 € pour 1,25 € investis → −0,01 € et −0,52 % (gain en % sur les "
+			+ "montants exacts, pas sur le gain arrondi : −0,80 %)")
+	void cu541GainPctSurMontantsExacts() {
+		versement(UC, "0.013493", "92.64", "1.25", VEILLE);
+		ordres.vl(UC, VEILLE, "92.64");
+		ordres.vl(UC, JOUR, "92.16");
+
+		LigneSupport uc = ligne(UC);
+		assertThat(uc.valeurActuelle()).isEqualByComparingTo("1.24");
+		assertThat(uc.gain()).isEqualByComparingTo("-0.01");
+		assertThat(uc.gainPct()).isEqualByComparingTo("-0.52");
 	}
 
 	@Test
@@ -332,6 +356,72 @@ class SuiviEpargneTest {
 						"Support " + UC2 + " 100.00 Support retiré du catalogue false");
 		assertThat(detail.versementsEnCours()).isEmpty();
 		assertThat(detail.total()).isEqualByComparingTo("0");
+	}
+
+	@Test
+	@DisplayName("PO 03/12/2026 : versement libre encaissé le 30/11 (date de sa fiche) et initial signé le 29/11 (date "
+			+ "de la souscription), tous deux investis le 02/12 : chaque date lue à sa source, avant la date de l'ordre ; "
+			+ "versement en cours : sa date d'encaissement aussi")
+	void dateLueASaSource() {
+		ordres.heure(VEILLE, 16);
+		Ordre libre = ordres.passer(CONTRAT, TypeOrdre.VERSEMENT, null, UC, "300");
+		Ordre initial = ordres.passer(CONTRAT, TypeOrdre.VERSEMENT, null, UC2, "500");
+		Ordre enCours = ordres.passer(CONTRAT, TypeOrdre.VERSEMENT, null, UC2, "100");
+		ordres.heure(JOUR, 15);
+		UUID evtLibre = UUID.randomUUID();
+		UUID evtInitial = UUID.randomUUID();
+		ordres.registre.enregistrerOrdreExecute(evtLibre, JOUR, new Operation(CONTRAT, UC, Type.VERSEMENT, Sens.ACHAT,
+				new BigDecimal("12"), new BigDecimal("25.00"), new BigDecimal("300.00"), JOUR));
+		ordres.registre.enregistrerOrdreExecute(evtInitial, JOUR, new Operation(CONTRAT, UC2, Type.VERSEMENT,
+				Sens.ACHAT, new BigDecimal("10"), new BigDecimal("50.00"), new BigDecimal("500.00"), JOUR));
+		ordres.vl(UC, JOUR, "25.00");
+		ordres.vl(UC2, JOUR, "50.00");
+		when(executions.ordresDesEvenements(any()))
+				.thenReturn(Map.of(evtLibre, libre.getId(), evtInitial, initial.getId()));
+		LocalDate le30 = LocalDate.of(2026, 11, 30);
+		LocalDate le29 = LocalDate.of(2026, 11, 29);
+		when(libres.parOrdre(CONTRAT)).thenReturn(Map.of(libre.getId(), le30, enCours.getId(), le30));
+		when(ordres.contratsSouscrits.encaissementDuPremierVersement(CONTRAT, initial.getId()))
+				.thenReturn(Optional.of(le29));
+		when(ordres.contratsSouscrits.encaissementDuPremierVersement(CONTRAT, libre.getId()))
+				.thenReturn(Optional.empty());
+
+		Detail detail = detail();
+
+		assertThat(detail.versements()).extracting(SuiviEpargne.Versement::codeSupport,
+				SuiviEpargne.Versement::verseLe, SuiviEpargne.Versement::date)
+				.containsExactlyInAnyOrder(tuple(UC, le30, JOUR),
+						tuple(UC2, le29, JOUR));
+		assertThat(detail.versementsEnCours()).filteredOn(v -> v.id().equals(enCours.getId())).singleElement()
+				.satisfies(v -> assertThat(v.verseLe()).isEqualTo(le30));
+	}
+
+	@Test
+	@DisplayName("PO 04/12/2026 : dernier recours, ni versement libre ni souscription : date de l'ordre ; versement "
+			+ "encaissé le 01/12 et investi le lendemain → deux dates différentes ; reprise de test sans ordre d'origine "
+			+ "→ seule la date d'investissement")
+	void dateDuVersementEtDateDInvestissement() {
+		ordres.heure(VEILLE, 16);
+		Ordre ordre = ordres.passer(CONTRAT, TypeOrdre.VERSEMENT, null, UC, "300");
+		ordres.heure(JOUR, 15);
+		UUID evenement = UUID.randomUUID();
+		ordres.registre.enregistrerOrdreExecute(evenement, JOUR, new Operation(CONTRAT, UC, Type.VERSEMENT, Sens.ACHAT,
+				new BigDecimal("12"), new BigDecimal("25.00"), new BigDecimal("300.00"), JOUR));
+		versement(UC2, "10", "50.00", "500.00", VEILLE);
+		ordres.vl(UC, JOUR, "25.00");
+		ordres.vl(UC2, VEILLE, "50.00");
+		when(executions.ordresDesEvenements(any())).thenReturn(Map.of(evenement, ordre.getId()));
+
+		List<SuiviEpargne.Versement> versements = detail().versements();
+
+		assertThat(versements).filteredOn(v -> v.codeSupport().equals(UC)).singleElement().satisfies(v -> {
+			assertThat(v.verseLe()).isEqualTo(VEILLE);
+			assertThat(v.date()).isEqualTo(JOUR);
+		});
+		assertThat(versements).filteredOn(v -> v.codeSupport().equals(UC2)).singleElement().satisfies(v -> {
+			assertThat(v.verseLe()).isNull();
+			assertThat(v.date()).isEqualTo(VEILLE);
+		});
 	}
 
 	@Test

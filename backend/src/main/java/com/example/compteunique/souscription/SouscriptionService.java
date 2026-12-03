@@ -38,6 +38,8 @@ import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilClientService.Statut;
 import com.example.compteunique.profil.ProfilKyc;
+import com.example.compteunique.tarifs.TauxDuContrat;
+import com.example.compteunique.tarifs.TauxDuContrat.FraisAffiche;
 
 /**
  * CU-312 (PER-04) et CU-330 (AV-01) : souscrire un PER ou une assurance vie par code SMS, avec un premier versement
@@ -86,6 +88,8 @@ public class SouscriptionService {
 			"Vous avez déjà une assurance vie.");
 	static final String VERSEMENT_REQUIS = "Indiquez d'abord votre premier versement.";
 	static final String CODE_REQUIS = "Demandez un code pour signer.";
+	/** CU-539 (PO 03/12/2026) : conditions changées depuis l'affichage du récapitulatif. */
+	static final String FRAIS_MIS_A_JOUR = "Les frais de votre contrat ont été mis à jour. Vérifiez-les avant de signer.";
 	static final String CODE_EXPIRE = "Code expiré : demandez un nouveau code.";
 	static final String CODE_INCORRECT = "Code incorrect : vérifiez-le ou demandez un nouveau code.";
 	static final String BLOQUEE = "Trois codes erronés : la signature est bloquée jusqu'à %s.";
@@ -119,11 +123,11 @@ public class SouscriptionService {
 			List<Beneficiaire> beneficiaires) {
 	}
 
-	/** État du parcours, pour reprendre au même endroit. */
+	/** État du parcours, pour reprendre au même endroit ; CU-539 : frais du contrat montrés avant la signature. */
 	public record Etat(Produit produit, Statut profil, Etape etape, BigDecimal minimum, BigDecimal montant,
 			String origineFonds, String originePrecision, List<Beneficiaire> beneficiaires, OffsetDateTime codeEnvoyeLe,
 			OffsetDateTime bloqueeJusquAu, String numeroContrat, boolean documentsLus, ProfilGestion profilGestionParDefaut,
-			String statutControle, String messageControle) {
+			String statutControle, String messageControle, List<FraisAffiche> frais, String versionConditions) {
 	}
 
 	private final CompteService comptes;
@@ -138,13 +142,14 @@ public class SouscriptionService {
 	private final BeneficiaireClauseRepository clauses;
 	private final DocumentsProduits documents;
 	private final ControleConformite conformite;
+	private final TauxDuContrat tarifs;
 
 	@SuppressWarnings("java:S107") // un service de module qui appelle plusieurs fonctions publiques (ADR-001)
 	public SouscriptionService(CompteService comptes, CompteRepository comptesVerrouilles,
 			MouvementRepository mouvements, DossierRepository dossiers, ProfilClientService profils,
 			ModeDeGestion gestion, CodesSms codes, DateMetier dateMetier, SouscriptionRepository souscriptions,
 			BeneficiaireClauseRepository clauses, DocumentsProduits documents,
-			ControleConformite conformite) {
+			ControleConformite conformite, TauxDuContrat tarifs) {
 		this.comptes = comptes;
 		this.comptesVerrouilles = comptesVerrouilles;
 		this.mouvements = mouvements;
@@ -157,6 +162,7 @@ public class SouscriptionService {
 		this.clauses = clauses;
 		this.documents = documents;
 		this.conformite = conformite;
+		this.tarifs = tarifs;
 	}
 
 	@Transactional // la lecture du profil peut enregistrer « à revalider » (CU-415)
@@ -171,7 +177,8 @@ public class SouscriptionService {
 		if (souscription.isEmpty()) {
 			String contratExistant = contratExistant(cliente, produit);
 			return new Etat(produit, profil, contratExistant == null ? Etape.VERSEMENT : Etape.SIGNEE, MINIMUM, null,
-					null, null, List.of(), null, null, contratExistant, documentsLus, parDefaut, null, null);
+					null, null, List.of(), null, null, contratExistant, documentsLus, parDefaut, null, null,
+					tarifs.fraisASouscrire(produit), tarifs.versionASouscrire(produit));
 		}
 		Souscription s = souscription.get();
 		Optional<Verdict> controle = s.estSignee() ? Optional.empty() : conformite.etatSouscription(s.getId());
@@ -179,7 +186,8 @@ public class SouscriptionService {
 				s.getOrigineFonds(), s.getOriginePrecision(),
 				clauses.findBySouscriptionIdOrderByRang(s.getId()).stream().map(Beneficiaire::de).toList(),
 				s.getCodeEnvoyeLe(), s.getBloqueeJusquAu(), s.getNumeroContrat(), documentsLus, parDefaut,
-				controle.map(v -> v.statut().name()).orElse(null), controle.map(Verdict::message).orElse(null));
+				controle.map(v -> v.statut().name()).orElse(null), controle.map(Verdict::message).orElse(null),
+				tarifs.fraisASouscrire(produit), tarifs.versionASouscrire(produit));
 	}
 
 	/**
@@ -245,7 +253,7 @@ public class SouscriptionService {
 	 * blocage) est enregistré et la cliente peut demander un nouveau code.
 	 */
 	@Transactional(noRollbackFor = DemandeRefusee.class)
-	public Etat signer(String jetonSession, Produit produit, String code) {
+	public Etat signer(String jetonSession, Produit produit, String code, String versionVue) {
 		Compte compte = comptes.compteCourant(jetonSession);
 		UUID cliente = compte.getCustomerId();
 		Souscription souscription = enCoursAvecVersement(cliente, produit);
@@ -253,6 +261,11 @@ public class SouscriptionService {
 		refuserSiBloquee(souscription, maintenant);
 		if (souscription.getCodeHache() == null) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, CODE_REQUIS);
+		}
+		// CU-539 (PO 03/12/2026) : la cliente ne signe jamais un taux qu'elle n'a pas vu. Conditions changées depuis
+		// l'affichage du récapitulatif : refus avant tout contrôle du code (code toujours valable), ni contrat ni débit.
+		if (!tarifs.versionASouscrire(produit).equals(versionVue)) {
+			throw new DemandeRefusee(HttpStatus.CONFLICT, FRAIS_MIS_A_JOUR);
 		}
 		switch (CodesSms.controler(souscription.getCodeHache(), souscription.getCodeEnvoyeLe(),
 				souscription.getCodesFaux(), code, maintenant)) {

@@ -44,6 +44,31 @@ public class TauxDuContrat {
 		copier(numeroContrat, produit, creeLe, Origine.SOUSCRIPTION);
 	}
 
+	/**
+	 * CU-539 : frais affichés au récapitulatif avant signature, lus dans les conditions en vigueur maintenant, celles
+	 * qu'une souscription signée maintenant copierait dans le contrat : unités de compte, fonds en euros seulement s'il
+	 * est renseigné, surcoût de gestion pilotée.
+	 */
+	@Transactional(readOnly = true)
+	public List<FraisAffiche> fraisASouscrire(Produit produit) {
+		VersionTarifaire conditions = produits.enVigueur(produit, dateMetier.maintenant().toOffsetDateTime());
+		return List.of(TypeFrais.UNITES_DE_COMPTE, TypeFrais.FONDS_EUROS, TypeFrais.GESTION_PILOTEE).stream()
+				.filter(t -> conditions.taux(t) != null).map(t -> new FraisAffiche(t, conditions.taux(t))).toList();
+	}
+
+	/**
+	 * CU-539 (PO 03/12/2026) : version des conditions qu'une souscription signée maintenant copierait dans le contrat ;
+	 * montrée au récapitulatif, comparée à la signature (la cliente ne signe jamais un taux qu'elle n'a pas vu).
+	 */
+	@Transactional(readOnly = true)
+	public String versionASouscrire(Produit produit) {
+		return produits.enVigueur(produit, dateMetier.maintenant().toOffsetDateTime()).getVersion();
+	}
+
+	/** Un taux de frais, en %. */
+	public record FraisAffiche(TypeFrais type, BigDecimal tauxPct) {
+	}
+
 	/** Reprise d'un contrat sans taux : ceux en vigueur à sa création ; false si le contrat en a déjà (rien ne change). */
 	@Transactional
 	public boolean reprendre(String numeroContrat, Produit produit, OffsetDateTime creeLe) {

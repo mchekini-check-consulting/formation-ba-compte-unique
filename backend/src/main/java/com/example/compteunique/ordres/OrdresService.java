@@ -223,6 +223,18 @@ public class OrdresService {
 				.toList();
 	}
 
+	/**
+	 * Suivi (PO 04/12/2026, « Versé le … ») : date de demande de chaque versement du contrat, c'est-à-dire de son
+	 * encaissement (débit du compte courant à la signature), par ordre (lecture seule).
+	 */
+	@Transactional(readOnly = true)
+	public Map<UUID, OffsetDateTime> demandesDesVersements(String numeroContrat) {
+		Map<UUID, OffsetDateTime> demandes = new LinkedHashMap<>();
+		ordres.findByNumeroContrat(numeroContrat).stream().filter(o -> o.getType() == TypeOrdre.VERSEMENT)
+				.forEach(o -> demandes.put(o.getId(), o.getDemandeLe()));
+		return demandes;
+	}
+
 	/** Les 50 derniers ordres (page de test). */
 	@Transactional(readOnly = true)
 	public List<Ordre> derniers() {

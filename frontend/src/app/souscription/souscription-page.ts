@@ -9,7 +9,8 @@ import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { SignatureSms } from '../signature/signature-sms';
 import { Observable } from 'rxjs';
 import { eurosAuCentime } from '../livret-a/parametres';
-import { Beneficiaire, DOCUMENTS_NON_LUS, EtatSouscription, ORIGINES, OrigineFonds, Produit, SouscriptionService } from './souscription';
+import { LIBELLES_FRAIS } from '../suivi/suivi';
+import { Beneficiaire, DOCUMENTS_NON_LUS, EtatSouscription, FRAIS_MIS_A_JOUR, ORIGINES, OrigineFonds, Produit, SouscriptionService } from './souscription';
 
 type ZoneErreur = 'page' | 'versement' | 'code';
 type Etat = 'chargement' | 'affiche' | 'indisponible';
@@ -89,7 +90,8 @@ const ligneComplete = (l: Ligne) =>
               <p>Vos documents : <a routerLink="/decouvrir" [queryParams]="{ produit }">document d’informations clés et fiche produit</a>.</p>
               <p class="boutons">
                 <a class="btn p" data-test="choisir-gestion" [routerLink]="apresConfirmation" [queryParams]="{ produit, tunnel: 1 }">Choisir mon mode de gestion</a>
-                <a class="btn o" data-test="voir-contrat" routerLink="/espace" fragment="synthese">Voir mon contrat</a>
+                <!-- CU-540 : ouvre le suivi du contrat souscrit. -->
+                <a class="btn o" data-test="voir-contrat" routerLink="/suivi" [queryParams]="{ contrat: donnees()!.numeroContrat }">Voir mon contrat</a>
               </p>
             </section>
           } @else if (donnees()!.profil !== 'VALIDE') {
@@ -177,6 +179,20 @@ const ligneComplete = (l: Ligne) =>
                 <p data-test="recap-clause">{{ resumeClause() }}
                   <button class="lien" type="button" data-test="modifier-clause" (click)="modifier()">Modifier</button></p>
               }
+              @if (donnees()!.frais?.length) {
+                <!-- CU-539 : frais lus dans les conditions en vigueur, celles copiées dans le contrat à la signature. -->
+                <div data-test="recap-frais">
+                  <h3>Frais de votre contrat</h3>
+                  @if (fraisMisAJour()) {
+                    <p class="alerte" role="alert" data-test="frais-mis-a-jour">{{ fraisMisAJour() }}</p>
+                  }
+                  <ul class="frais">
+                    @for (f of donnees()!.frais; track f.type) {
+                      <li>{{ libellesFrais[f.type] }} : <b>{{ taux(f.tauxPct) }} par an</b></li>
+                    }
+                  </ul>
+                </div>
+              }
               <!-- AV-03 / PER-05 (PO 02/12/2026, V1) : composant de signature partagé avec le versement libre. -->
               <app-signature-sms [codeEnvoye]="!!donnees()!.codeEnvoyeLe" [envoi]="envoi()"
                 [erreur]="zoneErreur() === 'code' ? erreur() : ''" (codeDemande)="envoyerCode()" (signe)="signer($event)" />
@@ -206,6 +222,12 @@ export class SouscriptionPage {
   protected readonly origines = ORIGINES;
   protected readonly quotesParts = QUOTES_PARTS;
   protected readonly eurosAuCentime = eurosAuCentime;
+  protected readonly libellesFrais = LIBELLES_FRAIS;
+
+  /** « 0,70 % ». */
+  protected taux(valeur: number): string {
+    return `${valeur.toFixed(2).replace('.', ',')} %`;
+  }
   /** Lot 5 : étape du tunnel : versement (ou modification), récapitulatif et signature, confirmation. */
   protected readonly etapeTunnel = computed<CleEtape>(() => {
     const etape = this.donnees()?.etape;
@@ -225,6 +247,8 @@ export class SouscriptionPage {
   protected readonly envoi = signal(false);
   protected readonly message = signal('');
   protected readonly erreur = signal('');
+  /** CU-539 : « Les frais de votre contrat ont été mis à jour… », affiché au-dessus des nouveaux taux. */
+  protected readonly fraisMisAJour = signal('');
   protected readonly sousLeMinimum = computed(() => {
     const montant = lireMontant(this.montant());
     return this.montant().trim() !== '' && (Number.isNaN(montant) || montant < (this.donnees()?.minimum ?? 100));
@@ -331,7 +355,8 @@ export class SouscriptionPage {
   }
 
   protected signer(code: string): void {
-    this.appeler(this.service.signer(this.produit, code),
+    this.fraisMisAJour.set('');
+    this.appeler(this.service.signer(this.produit, code, this.donnees()?.versionConditions),
       'Votre contrat est souscrit et votre premier versement est enregistré.', 'code');
   }
 
@@ -352,6 +377,12 @@ export class SouscriptionPage {
         if (refus.error?.message === DOCUMENTS_NON_LUS) {
           // PO 28/11 : documents non lus, retour à l'étape « Mes documents », avec le message du serveur.
           void this.router.navigate([lienEtape('documents')], { queryParams: { produit: this.produit }, state: { refus: DOCUMENTS_NON_LUS } });
+          return;
+        }
+        if (refus.error?.message === FRAIS_MIS_A_JOUR) {
+          // CU-539 : nouvel affichage du récapitulatif avec les nouveaux taux ; le code reçu reste valable.
+          this.service.etat(this.produit).subscribe({ next: (donnees) => this.afficher(donnees) });
+          this.fraisMisAJour.set(FRAIS_MIS_A_JOUR);
           return;
         }
         this.erreur.set(refus.error?.message ?? 'Votre demande n’a pas pu être enregistrée. Réessayez.');

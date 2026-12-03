@@ -1,8 +1,10 @@
 package com.example.compteunique.souscription;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -29,6 +31,7 @@ import com.example.compteunique.compte.CompteRepository;
 import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.compte.MouvementRepository;
 import com.example.compteunique.conformite.ServiceSanctions;
+import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.decouverte.DocumentsProduits;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
@@ -40,6 +43,10 @@ import com.example.compteunique.profil.Reponses;
 import com.example.compteunique.souscription.SouscriptionService.Beneficiaire;
 import com.example.compteunique.souscription.SouscriptionService.DemandeVersement;
 import com.example.compteunique.souscription.SouscriptionService.Etape;
+import com.example.compteunique.souscription.SouscriptionService.Etat;
+import com.example.compteunique.tarifs.ParametresTarifaires;
+import com.example.compteunique.tarifs.TauxDuContrat;
+import com.example.compteunique.tarifs.TypeFrais;
 
 // CU-312 et CU-330 contre un vrai PostgreSQL : le service enregistre la souscription (CU-521 : montant et origine
 // présents dès l'insertion), la clause bénéficiaire et l'âge de la titulaire ; migrations V38 et V39 conformes aux
@@ -68,6 +75,15 @@ class SouscriptionIT {
 
 	@Autowired
 	private JdbcTemplate base;
+
+	@Autowired
+	private ParametresTarifaires tarifs;
+
+	@Autowired
+	private TauxDuContrat taux;
+
+	@Autowired
+	private DateMetier dateMetier;
 
 	@MockitoBean
 	private CompteService comptes;
@@ -131,7 +147,7 @@ class SouscriptionIT {
 				List.of(new Beneficiaire("Martin", "Léa", LocalDate.of(2010, 5, 1), new BigDecimal("70")),
 						new Beneficiaire("Martin", "Hugo", LocalDate.of(2012, 3, 9), new BigDecimal("30")))));
 		controlee.envoyerCode(JETON, Produit.AV);
-		var signe = service.signer(JETON, Produit.AV, "123456");
+		var signe = service.signer(JETON, Produit.AV, "123456", service.etat(JETON, Produit.AV).versionConditions());
 
 		assertThat(signe.etape()).isEqualTo(Etape.SIGNEE);
 		assertThat(signe.beneficiaires()).extracting(Beneficiaire::prenom).containsExactly("Léa", "Hugo");
@@ -142,6 +158,38 @@ class SouscriptionIT {
 		});
 		assertThat(base.queryForObject("select pg_get_constraintdef(oid) from pg_constraint "
 				+ "where conname = 'mouvement_contrepartie'", String.class)).contains("VERSEMENT_EPARGNE");
+
+		// CU-539 (PO 03/12/2026) : tarif changé entre l'affichage du récapitulatif et la signature du PER → refus, ni
+		// contrat ni débit ; après le nouvel affichage, signature acceptée et nouveaux taux enregistrés dans le contrat
+		// (copie faite par le module Gestion à la signature, ModeDeGestion.initialiser, simulé ici).
+		doAnswer(appel -> {
+			taux.enregistrer(appel.getArgument(0), appel.getArgument(2), dateMetier.maintenant().toOffsetDateTime());
+			return null;
+		}).when(gestion).initialiser(any(), any(), any(), any(), any());
+		Etat affiche = service.etat(JETON, Produit.PER);
+		controlee.envoyerCode(JETON, Produit.PER);
+		tarifs.modifier(Produit.PER, TypeFrais.UNITES_DE_COMPTE, new BigDecimal("0.55"));
+		try {
+			assertThatThrownBy(() -> service.signer(JETON, Produit.PER, "123456", affiche.versionConditions()))
+					.hasMessage("Les frais de votre contrat ont été mis à jour. Vérifiez-les avant de signer.");
+			assertThat(souscriptions.findByCustomerIdAndProduit(cliente, Produit.PER)).get()
+					.satisfies(s -> assertThat(s.getNumeroContrat()).isNull());
+
+			Etat nouvelAffichage = service.etat(JETON, Produit.PER);
+			assertThat(nouvelAffichage.frais()).anySatisfy(f -> {
+				assertThat(f.type()).isEqualTo(TypeFrais.UNITES_DE_COMPTE);
+				assertThat(f.tauxPct()).isEqualByComparingTo("0.55");
+			});
+			assertThat(service.signer(JETON, Produit.PER, "123456", nouvelAffichage.versionConditions()).etape())
+					.isEqualTo(Etape.SIGNEE);
+			String per = souscriptions.findByCustomerIdAndProduit(cliente, Produit.PER).orElseThrow().getNumeroContrat();
+			assertThat(taux.taux(per, TypeFrais.UNITES_DE_COMPTE)).hasValueSatisfying(
+					t -> assertThat(t).isEqualByComparingTo("0.55"));
+			assertThat(taux.lire(per)).allSatisfy(
+					t -> assertThat(t.getVersion()).isEqualTo(nouvelAffichage.versionConditions()));
+		} finally {
+			tarifs.revenirAuxTauxInitiaux(Produit.PER);
+		}
 	}
 
 }

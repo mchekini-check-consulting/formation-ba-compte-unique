@@ -105,10 +105,10 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
           @if (d.versementsEnCours.length) {
             <h3>En cours</h3>
             <table class="versements" data-test="versements-en-cours">
-              <thead><tr><th scope="col">Support</th><th scope="col">Montant</th><th scope="col">Demandé le</th><th scope="col">Exécution prévue le</th></tr></thead>
+              <thead><tr><th scope="col">Support</th><th scope="col">Montant</th><th scope="col">Dates</th></tr></thead>
               <tbody>
                 @for (v of d.versementsEnCours; track v.id) {
-                  <tr><td>{{ v.support }}</td><td><span class="montant">{{ montant(v.montant) }}</span></td><td>{{ jourParis(v.demandeLe) }}</td><td>{{ jourMois(v.dateExecutionPrevue) }}</td></tr>
+                  <tr><td>{{ v.support }}</td><td><span class="montant">{{ montant(v.montant) }}</span></td><td>Versé le {{ v.verseLe ? jourMois(v.verseLe) : jourParis(v.demandeLe) }} · investissement prévu le {{ jourMois(v.dateExecutionPrevue) }}</td></tr>
                 }
               </tbody>
             </table>
@@ -129,10 +129,11 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
           }
           @if (d.versements.length) {
             <table class="versements" data-test="versements">
-              <thead><tr><th scope="col">Date</th><th scope="col">Support</th><th scope="col">Montant</th></tr></thead>
+              <thead><tr><th scope="col">Dates</th><th scope="col">Support</th><th scope="col">Montant</th></tr></thead>
               <tbody>
                 @for (v of d.versements; track $index) {
-                  <tr><td>{{ jourMois(v.date) }}</td><td>{{ v.support }}</td><td><span class="montant">{{ montant(v.montant) }}</span></td></tr>
+                  <!-- PO 04/12/2026 : date du versement (encaissement) et date d'investissement. -->
+                  <tr><td>{{ v.verseLe ? 'Versé le ' + jourMois(v.verseLe) + ' · investi le ' + jourMois(v.date) : 'Investi le ' + jourMois(v.date) }}</td><td>{{ v.support }}</td><td><span class="montant">{{ montant(v.montant) }}</span></td></tr>
                 }
               </tbody>
             </table>

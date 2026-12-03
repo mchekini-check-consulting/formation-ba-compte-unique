@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +33,7 @@ import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.ordres.OrdresService;
 import com.example.compteunique.registre.Registre;
 import com.example.compteunique.registre.Registre.PositionContrat;
+import com.example.compteunique.registre.Registre.VersementExecute;
 import com.example.compteunique.tarifs.TauxContrat;
 import com.example.compteunique.tarifs.TauxDuContrat;
 import com.example.compteunique.tarifs.TypeFrais;
@@ -67,11 +69,16 @@ public class SuiviEpargne {
 			LocalDate variationDepuis, BigDecimal gainDuJour, BigDecimal partPct) {
 	}
 
-	public record Versement(LocalDate date, String codeSupport, String support, BigDecimal montant) {
+	/**
+	 * Versement investi : date d'investissement (date de valeur) et, PO 04/12/2026, date du versement (encaissement),
+	 * lue à sa source (PO 03/12/2026) ; vide pour une reprise de test sans ordre d'origine.
+	 */
+	public record Versement(LocalDate date, String codeSupport, String support, BigDecimal montant, LocalDate verseLe) {
 	}
 
+	/** Versement en cours ; verseLe : date d'encaissement (PO 03/12/2026), lue à sa source. */
 	public record VersementEnCours(UUID id, String codeSupport, String support, BigDecimal montant,
-			OffsetDateTime demandeLe, LocalDate dateExecutionPrevue) {
+			OffsetDateTime demandeLe, LocalDate dateExecutionPrevue, LocalDate verseLe) {
 	}
 
 	/**
@@ -111,9 +118,12 @@ public class SuiviEpargne {
 	private final TauxDuContrat taux;
 	private final DateMetier dateMetier;
 	private final RemboursementVersements remboursements;
+	private final DatesDeVersement dates;
 
 	public SuiviEpargne(ModeDeGestion gestion, Registre registre, CatalogueService catalogue, OrdresService ordres,
-			TauxDuContrat taux, DateMetier dateMetier, RemboursementVersements remboursements) {
+			TauxDuContrat taux, DateMetier dateMetier, RemboursementVersements remboursements,
+			DatesDeVersement dates) {
+		this.dates = dates;
 		this.remboursements = remboursements;
 		this.gestion = gestion;
 		this.registre = registre;
@@ -140,16 +150,26 @@ public class SuiviEpargne {
 		List<LigneSupport> lignes = lignes(contrat.numeroContrat(), jour);
 		BigDecimal sommeInvestie = lignes.stream().map(LigneSupport::sommeInvestie).reduce(BigDecimal.ZERO,
 				BigDecimal::add);
-		List<Versement> versements = registre.versements(contrat.numeroContrat()).stream()
-				.map(v -> new Versement(v.dateValeur(), v.codeSupport(), nom(v.codeSupport()), Arrondi.euros(v.montant())))
-				.toList();
+		DatesDeVersement.Encaissements encaissements = dates.du(contrat.numeroContrat());
+		List<Versement> versements = versements(contrat.numeroContrat(), encaissements);
 		List<VersementEnCours> enCours = ordres.versementsEnCours(contrat.numeroContrat()).stream()
 				.map(v -> new VersementEnCours(v.id(), v.codeSupport(), nom(v.codeSupport()), Arrondi.euros(v.montant()),
-						v.demandeLe(), v.dateExecutionPrevue()))
+						v.demandeLe(), v.dateExecutionPrevue(), encaissements.de(v.id()).orElse(null)))
 				.toList();
 		return new Detail(contrat.numeroContrat(), contrat.produit(), contrat.mode(), contrat.profil(),
 				dateValorisation(lignes, jour), total(lignes), Arrondi.euros(sommeInvestie), lignes, versements, enCours,
 				frais(contrat.numeroContrat(), contrat.mode()), rejetes(contrat.numeroContrat()));
+	}
+
+	/** Versements investis, avec leur date d'encaissement : événement « ordre exécuté » → ordre → date de demande. */
+	private List<Versement> versements(String numeroContrat, DatesDeVersement.Encaissements encaissements) {
+		List<VersementExecute> executes = registre.versements(numeroContrat);
+		Map<UUID, UUID> ordreDe = dates.ordresDesEvenements(executes.stream().map(VersementExecute::evenementOrigine)
+				.filter(Objects::nonNull).collect(Collectors.toSet()));
+		return executes.stream().map(v -> new Versement(v.dateValeur(), v.codeSupport(), nom(v.codeSupport()),
+				Arrondi.euros(v.montant()), Optional.ofNullable(v.evenementOrigine()).map(ordreDe::get)
+						.flatMap(encaissements::de).orElse(null)))
+				.toList();
 	}
 
 	private List<VersementRejete> rejetes(String numeroContrat) {
@@ -208,6 +228,11 @@ public class SuiviEpargne {
 		ValeurLiquidative vl = derniere.get();
 		BigDecimal valeur = Arrondi.euros(parts.multiply(vl.valeur()));
 		BigDecimal gain = valeur.subtract(investi);
+		// CU-541 (PO 04/12/2026) : gain en % sur les montants exacts, arrondi seulement à la fin ; gain en € au centime.
+		BigDecimal investiExact = position.montant();
+		BigDecimal gainPct = investiExact.signum() > 0
+				? pourcentage(parts.multiply(vl.valeur()).subtract(investiExact), investiExact)
+				: null;
 		Optional<ValeurLiquidative> precedente = catalogue.derniereValeurLiquidative(isin, vl.dateVl().minusDays(1));
 		BigDecimal variation = precedente.map(p -> pourcentage(vl.valeur().subtract(p.valeur()), p.valeur()))
 				.orElse(null);
@@ -216,7 +241,7 @@ public class SuiviEpargne {
 				.multiply(vl.valeur().subtract(p.valeur())))).orElse(null);
 		return new LigneSupport(isin, support.map(SupportUc::nom).orElse(isin), false,
 				support.map(SupportUc::retire).orElse(false), parts, Arrondi.euros(position.prixMoyen()), investi,
-				vl.valeur(), vl.dateVl(), valeur, gain, investi.signum() > 0 ? pourcentage(gain, investi) : null,
+				vl.valeur(), vl.dateVl(), valeur, gain, gainPct,
 				variation, precedente.map(ValeurLiquidative::dateVl).orElse(null), gainDuJour, null);
 	}
 
