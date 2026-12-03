@@ -179,6 +179,9 @@ app:
     capital-garanti-fonds-euros: "${MENTION_CAPITAL_GARANTI_FONDS_EUROS:Le capital net investi sur le fonds en euros est garanti par l'assureur.}"
     # PO (30/11/2026) : étiquette affichée à la place du niveau de risque du fonds en euros ; vide : rien d'affiché.
     etiquette-fonds-euros: "${MENTION_ETIQUETTE_FONDS_EUROS:Capital garanti}"
+    # AV-09 / PER-10 (PO, 02/12/2026, S5 et S9) : crédit des intérêts du fonds en euros, gains du PER capitalisés.
+    interets-fonds-euros: "${MENTION_INTERETS_FONDS_EUROS:Les intérêts du fonds en euros sont calculés au 31 décembre et crédités entre mi-janvier et mi-février. Une fois crédités, ils sont définitivement acquis.}"
+    gains-per: "${MENTION_GAINS_PER:Vos gains restent dans votre PER jusqu'à la retraite, sauf cas de déblocage anticipé prévus par la loi.}"
     non-cote: "${MENTION_NON_COTE:Ce support non coté peut être difficile à revendre : le délai de sortie peut être long et sa valeur peut baisser. Le capital investi n'est pas garanti.}"
   # Lot 7 (PO, 29/11/2026) : info-bulles d'une phrase, textes proposés pour relecture du PO puis validation de la
   # conformité ; modifiables sans toucher au code (variables INFOBULLE_* de helm.yaml) ; vide : pas d'info-bulle.

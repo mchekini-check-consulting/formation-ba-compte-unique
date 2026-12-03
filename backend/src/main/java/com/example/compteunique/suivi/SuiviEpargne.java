@@ -1,0 +1,252 @@
+package com.example.compteunique.suivi;
+
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.example.compteunique.arrondi.Arrondi;
+import com.example.compteunique.catalogue.CatalogueService;
+import com.example.compteunique.catalogue.CatalogueService.Produit;
+import com.example.compteunique.catalogue.CatalogueService.SupportUc;
+import com.example.compteunique.catalogue.CatalogueService.ValeurLiquidative;
+import com.example.compteunique.catalogue.FondsEuros;
+import com.example.compteunique.datemetier.DateMetier;
+import com.example.compteunique.gestion.ModeDeGestion;
+import com.example.compteunique.gestion.ModeDeGestion.LigneContrat;
+import com.example.compteunique.gestion.ModeGestion;
+import com.example.compteunique.gestion.ProfilGestion;
+import com.example.compteunique.logging.Loggable;
+import com.example.compteunique.ordres.OrdresService;
+import com.example.compteunique.registre.Registre;
+import com.example.compteunique.registre.Registre.PositionContrat;
+import com.example.compteunique.tarifs.TauxContrat;
+import com.example.compteunique.tarifs.TauxDuContrat;
+import com.example.compteunique.tarifs.TypeFrais;
+
+/**
+ * AV-09 (CU-334) et PER-10 (CU-317) : suivi de l'épargne d'un contrat de la cliente connectée, en lecture seule (aucune
+ * écriture en base). Les positions viennent du registre (TECH-10), les valeurs liquidatives du catalogue ; tout est
+ * calculé ici, jamais enregistré ni recalculé par l'écran (décisions PO du 02/12/2026, S1 à S10).
+ * <ul>
+ * <li>Unité de compte : somme investie = coût exact des parts détenues (montant du registre,
+ * jamais parts × PMP arrondi, CU-538), valeur actuelle = parts × dernière VL connue, gain = valeur − somme
+ * investie ; variation entre les deux dernières VL connues (S2) ; gain du jour sur les parts détenues à la date de la
+ * VL précédente (S3).</li>
+ * <li>Fonds en euros : son solde, sans variation ni gain du jour.</li>
+ * <li>Versements en cours : affichés à part, hors total et hors somme investie (S7).</li>
+ * <li>Frais : taux enregistrés avec le contrat (CU-529), selon le mode de gestion ; un taux non renseigné n'est pas
+ * affiché (S6). Rien sur les frais prélevés.</li>
+ * </ul>
+ */
+@Service
+@Loggable
+@Transactional(readOnly = true)
+public class SuiviEpargne {
+
+	static final String NOM_FONDS_EUROS = "Fonds en euros";
+	private static final BigDecimal CENT = new BigDecimal("100");
+
+	/** Une ligne du détail. Champs propres aux unités de compte vides pour le fonds en euros. */
+	public record LigneSupport(String codeSupport, String nom, boolean fondsEuros, boolean retire, BigDecimal nombreParts,
+			BigDecimal prixMoyen, BigDecimal sommeInvestie, BigDecimal valeurLiquidative, LocalDate dateVl,
+			BigDecimal valeurActuelle, BigDecimal gain, BigDecimal gainPct, BigDecimal variationPct,
+			LocalDate variationDepuis, BigDecimal gainDuJour, BigDecimal partPct) {
+	}
+
+	public record Versement(LocalDate date, String codeSupport, String support, BigDecimal montant) {
+	}
+
+	public record VersementEnCours(UUID id, String codeSupport, String support, BigDecimal montant,
+			OffsetDateTime demandeLe, LocalDate dateExecutionPrevue) {
+	}
+
+	public record Frais(TypeFrais type, BigDecimal tauxPct) {
+	}
+
+	public record Detail(String numeroContrat, Produit produit, ModeGestion mode, ProfilGestion profil,
+			LocalDate dateValorisation, BigDecimal total, BigDecimal sommeInvestie, List<LigneSupport> supports,
+			List<Versement> versements, List<VersementEnCours> versementsEnCours, List<Frais> frais) {
+	}
+
+	/** Valeur d'un contrat, pour sa ligne dans l'espace. */
+	public record Valorisation(String numeroContrat, Produit produit, BigDecimal total, LocalDate dateValorisation) {
+	}
+
+	/** Contrat inconnu ou d'une autre cliente : même refus dans les deux cas. */
+	public static class ContratRefuse extends RuntimeException {
+
+		ContratRefuse() {
+			super("Ce contrat n'est pas accessible.");
+		}
+
+	}
+
+	private final ModeDeGestion gestion;
+	private final Registre registre;
+	private final CatalogueService catalogue;
+	private final OrdresService ordres;
+	private final TauxDuContrat taux;
+	private final DateMetier dateMetier;
+
+	public SuiviEpargne(ModeDeGestion gestion, Registre registre, CatalogueService catalogue, OrdresService ordres,
+			TauxDuContrat taux, DateMetier dateMetier) {
+		this.gestion = gestion;
+		this.registre = registre;
+		this.catalogue = catalogue;
+		this.ordres = ordres;
+		this.taux = taux;
+		this.dateMetier = dateMetier;
+	}
+
+	/** Valeur de chaque contrat de la cliente connectée. */
+	public List<Valorisation> valorisations(String jetonSession) {
+		LocalDate jour = dateMetier.aujourdhui();
+		return gestion.contrats(jetonSession).stream().map(c -> {
+			List<LigneSupport> lignes = lignes(c.numeroContrat(), jour);
+			return new Valorisation(c.numeroContrat(), c.produit(), total(lignes), dateValorisation(lignes, jour));
+		}).toList();
+	}
+
+	/** Détail d'un contrat de la cliente connectée ; refus pour un autre contrat. */
+	public Detail detail(String jetonSession, String numeroContrat) {
+		LigneContrat contrat = gestion.contrats(jetonSession).stream()
+				.filter(c -> c.numeroContrat().equals(numeroContrat)).findFirst().orElseThrow(ContratRefuse::new);
+		LocalDate jour = dateMetier.aujourdhui();
+		List<LigneSupport> lignes = lignes(contrat.numeroContrat(), jour);
+		BigDecimal sommeInvestie = lignes.stream().map(LigneSupport::sommeInvestie).reduce(BigDecimal.ZERO,
+				BigDecimal::add);
+		List<Versement> versements = registre.versements(contrat.numeroContrat()).stream()
+				.map(v -> new Versement(v.dateValeur(), v.codeSupport(), nom(v.codeSupport()), Arrondi.euros(v.montant())))
+				.toList();
+		List<VersementEnCours> enCours = ordres.versementsEnCours(contrat.numeroContrat()).stream()
+				.map(v -> new VersementEnCours(v.id(), v.codeSupport(), nom(v.codeSupport()), Arrondi.euros(v.montant()),
+						v.demandeLe(), v.dateExecutionPrevue()))
+				.toList();
+		return new Detail(contrat.numeroContrat(), contrat.produit(), contrat.mode(), contrat.profil(),
+				dateValorisation(lignes, jour), total(lignes), Arrondi.euros(sommeInvestie), lignes, versements, enCours,
+				frais(contrat.numeroContrat(), contrat.mode()));
+	}
+
+	/**
+	 * PO 02/12/2026 : « Valeur de mon épargne au » date de la valeur liquidative la plus récente utilisée (chaque ligne
+	 * garde la sienne) ; date métier si aucune unité de compte n'a de valeur liquidative (fonds en euros seul, contrat vide).
+	 */
+	static LocalDate dateValorisation(List<LigneSupport> lignes, LocalDate jour) {
+		return lignes.stream().map(LigneSupport::dateVl).filter(Objects::nonNull).max(Comparator.naturalOrder())
+				.orElse(jour);
+	}
+
+	private static BigDecimal total(List<LigneSupport> lignes) {
+		return Arrondi.euros(lignes.stream().map(LigneSupport::valeurActuelle).reduce(BigDecimal.ZERO, BigDecimal::add));
+	}
+
+	/** Lignes du contrat : le fonds en euros d'abord, puis les unités de compte par nom ; parts du contrat en %. */
+	private List<LigneSupport> lignes(String numeroContrat, LocalDate jour) {
+		Map<LocalDate, Map<String, BigDecimal>> partsAu = new HashMap<>();
+		List<LigneSupport> lignes = new ArrayList<>();
+		for (PositionContrat position : registre.positions(numeroContrat)) {
+			lignes.add(position.nombreParts() == null ? fondsEuros(position)
+					: uniteDeCompte(numeroContrat, position, jour, partsAu));
+		}
+		lignes.sort(Comparator.comparing((LigneSupport l) -> !l.fondsEuros()).thenComparing(LigneSupport::nom));
+		BigDecimal total = total(lignes);
+		return lignes.stream().map(l -> avecPart(l, total)).toList();
+	}
+
+	private static LigneSupport fondsEuros(PositionContrat position) {
+		BigDecimal solde = Arrondi.euros(position.montant());
+		return new LigneSupport(position.codeSupport(), NOM_FONDS_EUROS, true, false, null, null, solde, null, null,
+				solde, null, null, null, null, null, null);
+	}
+
+	private LigneSupport uniteDeCompte(String numeroContrat, PositionContrat position, LocalDate jour,
+			Map<LocalDate, Map<String, BigDecimal>> partsAu) {
+		String isin = position.codeSupport();
+		Optional<SupportUc> support = catalogue.support(isin);
+		BigDecimal parts = position.nombreParts();
+		BigDecimal investi = Arrondi.euros(position.montant());
+		Optional<ValeurLiquidative> derniere = catalogue.derniereValeurLiquidative(isin, jour);
+		if (derniere.isEmpty()) {
+			// Aucune VL connue (support jamais coté depuis l'achat) : la valeur reste la somme investie, sans gain.
+			return new LigneSupport(isin, support.map(SupportUc::nom).orElse(isin), false,
+					support.map(SupportUc::retire).orElse(false), parts, Arrondi.euros(position.prixMoyen()), investi,
+					null, null, investi, null, null, null, null, null, null);
+		}
+		ValeurLiquidative vl = derniere.get();
+		BigDecimal valeur = Arrondi.euros(parts.multiply(vl.valeur()));
+		BigDecimal gain = valeur.subtract(investi);
+		Optional<ValeurLiquidative> precedente = catalogue.derniereValeurLiquidative(isin, vl.dateVl().minusDays(1));
+		BigDecimal variation = precedente.map(p -> pourcentage(vl.valeur().subtract(p.valeur()), p.valeur()))
+				.orElse(null);
+		BigDecimal gainDuJour = precedente.map(p -> Arrondi.euros(partsAu
+				.computeIfAbsent(p.dateVl(), d -> parts(numeroContrat, d)).getOrDefault(isin, BigDecimal.ZERO)
+				.multiply(vl.valeur().subtract(p.valeur())))).orElse(null);
+		return new LigneSupport(isin, support.map(SupportUc::nom).orElse(isin), false,
+				support.map(SupportUc::retire).orElse(false), parts, Arrondi.euros(position.prixMoyen()), investi,
+				vl.valeur(), vl.dateVl(), valeur, gain, investi.signum() > 0 ? pourcentage(gain, investi) : null,
+				variation, precedente.map(ValeurLiquidative::dateVl).orElse(null), gainDuJour, null);
+	}
+
+	/** Parts détenues par support à une date (S3 : les achats postérieurs ne créent pas de gain du jour). */
+	private Map<String, BigDecimal> parts(String numeroContrat, LocalDate date) {
+		Map<String, BigDecimal> parts = new HashMap<>();
+		for (PositionContrat p : registre.positionsAu(numeroContrat, date)) {
+			if (p.nombreParts() != null) {
+				parts.put(p.codeSupport(), p.nombreParts());
+			}
+		}
+		return parts;
+	}
+
+	private static LigneSupport avecPart(LigneSupport l, BigDecimal total) {
+		BigDecimal part = total.signum() > 0 ? pourcentage(l.valeurActuelle(), total) : BigDecimal.ZERO.setScale(2);
+		return new LigneSupport(l.codeSupport(), l.nom(), l.fondsEuros(), l.retire(), l.nombreParts(), l.prixMoyen(),
+				l.sommeInvestie(), l.valeurLiquidative(), l.dateVl(), l.valeurActuelle(), l.gain(), l.gainPct(),
+				l.variationPct(), l.variationDepuis(), l.gainDuJour(), part);
+	}
+
+	/** valeur ÷ base × 100, au centième. */
+	static BigDecimal pourcentage(BigDecimal valeur, BigDecimal base) {
+		return valeur.multiply(CENT).divide(base, MathContext.DECIMAL64).setScale(2, Arrondi.MODE);
+	}
+
+	private String nom(String codeSupport) {
+		return FondsEuros.est(codeSupport) ? NOM_FONDS_EUROS
+				: catalogue.support(codeSupport).map(SupportUc::nom).orElse(codeSupport);
+	}
+
+	/**
+	 * S6 : taux du contrat selon son mode. Libre : unités de compte et fonds en euros ; pilotée : plus le surcoût de
+	 * gestion pilotée ; sous mandat : le taux tout compris. Taux non renseigné, ou contrat sans taux : rien.
+	 */
+	private List<Frais> frais(String numeroContrat, ModeGestion mode) {
+		List<TypeFrais> types = switch (mode) {
+			case LIBRE -> List.of(TypeFrais.UNITES_DE_COMPTE, TypeFrais.FONDS_EUROS);
+			case PILOTEE -> List.of(TypeFrais.UNITES_DE_COMPTE, TypeFrais.FONDS_EUROS, TypeFrais.GESTION_PILOTEE);
+			case MANDAT -> List.of(TypeFrais.MANDAT);
+		};
+		List<TauxContrat> lignes;
+		try {
+			lignes = taux.lire(numeroContrat);
+		} catch (TauxDuContrat.TauxNonEnregistres absents) {
+			return List.of();
+		}
+		return types.stream()
+				.flatMap(t -> lignes.stream().filter(l -> l.getTypeFrais() == t && l.getTauxPct() != null)
+						.map(l -> new Frais(t, l.getTauxPct())))
+				.toList();
+	}
+
+}

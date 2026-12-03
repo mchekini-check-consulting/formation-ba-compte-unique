@@ -89,6 +89,8 @@ public final class OrdresEnMemoire {
 			return trouvee == null ? Optional.empty()
 					: Optional.of(new ValeurLiquidative(trouvee.getKey(), trouvee.getValue(), "test"));
 		});
+		when(depot.findByNumeroContrat(anyString())).thenAnswer(
+				appel -> base.stream().filter(o -> o.getNumeroContrat().equals(appel.getArgument(0))).toList());
 	}
 
 	private BigDecimal somme(String contrat, String support, Collection<StatutOrdre> statuts,

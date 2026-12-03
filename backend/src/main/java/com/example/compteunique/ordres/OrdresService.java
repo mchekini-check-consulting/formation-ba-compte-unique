@@ -7,8 +7,10 @@ import java.text.DecimalFormatSymbols;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
@@ -178,6 +180,23 @@ public class OrdresService {
 	private Optional<BigDecimal> valoriser(BigDecimal parts, String codeIsin) {
 		return catalogue.support(codeIsin).map(SupportUc::valeurLiquidative)
 				.map(vl -> parts.multiply(vl).setScale(2, Arrondi.MODE));
+	}
+
+	/** AV-09 (CU-334) / PER-10 (CU-317) : versement demandé et pas encore exécuté (« demandé » ou « en cours »). */
+	public record VersementEnCours(UUID id, String codeSupport, BigDecimal montant, OffsetDateTime demandeLe,
+			LocalDate dateExecutionPrevue) {
+	}
+
+	/** AV-09 / PER-10 : versements du contrat pas encore exécutés, du plus ancien au plus récent (lecture seule). */
+	@Transactional(readOnly = true)
+	public List<VersementEnCours> versementsEnCours(String numeroContrat) {
+		return ordres.findByNumeroContrat(numeroContrat).stream()
+				.filter(o -> o.getType() == TypeOrdre.VERSEMENT
+						&& StatutOrdre.EN_COURS_D_EXECUTION.contains(o.getStatut()))
+				.sorted(Comparator.comparing(Ordre::getDemandeLe))
+				.map(o -> new VersementEnCours(o.getId(), o.getSupportArrivee(), o.getMontant(), o.getDemandeLe(),
+						o.getDateExecutionPrevue()))
+				.toList();
 	}
 
 	/** Les 50 derniers ordres (page de test). */

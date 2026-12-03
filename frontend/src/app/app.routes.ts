@@ -142,6 +142,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     loadComponent: () => import('./gestion/gestion-page').then((m) => m.GestionPage),
     data: ariane({ rubrique: 'Épargne et placements', page: 'Mon mode de gestion', retour: EPARGNE }),
   },
+  // AV-09 (CU-334) / PER-10 (CU-317) : suivre son contrat (?contrat=<numéro>), bouton « Suivre mon contrat » de l'espace.
+  {
+    path: 'suivi',
+    loadComponent: () => import('./suivi/suivi-page').then((m) => m.SuiviPage),
+    data: ariane({ rubrique: 'Mes comptes et contrats', page: 'Suivre mon contrat', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }),
+  },
 ];
 
 const protegee = (route: Route): Route => ({ ...route, canActivate: [espaceProtege, ...(route.canActivate ?? [])] });

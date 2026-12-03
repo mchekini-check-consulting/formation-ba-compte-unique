@@ -34,7 +34,8 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
   it('chaque page de la cliente est reliée au menu (sauf le détail d’un compte, ouvert depuis Mes comptes, et le parcours de souscription)', () => {
     const relies = new Set(MENU.flatMap((r) => (r.lien ? [r.lien] : (r.entrees ?? []))).map((e) => e.lien.replace(/^\//, '')));
     // Parcours : Découvrir puis Souscrire s'ouvrent depuis les cartes « Souscrire » de Produits à souscrire.
-    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire'];
+    // AV-09 / PER-10 : « Suivre mon contrat » s'ouvre depuis la ligne du contrat (Mes contrats).
+    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi'];
     for (const page of PAGES_CLIENTE.filter((p) => !horsMenu.includes(p))) {
       expect(relies.has(page), `/${page}`).toBe(true);
     }
@@ -46,7 +47,7 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
         expect(pageDefinie(f.lien), cle).toBe(true);
       }
     }
-    expect(SANS_PAGE).toHaveLength(24);
+    expect(SANS_PAGE).toHaveLength(23);
   });
 
   describe('accueil de l’espace', () => {
@@ -63,6 +64,7 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
       http.expectOne('/api/backend/catalogue/parametres-publics').flush({ fraisUcPct: {}, fondsEurosAv: { tauxBrutVisePct: null, dateMiseAJour: null, fraisGestionPct: null } });
       http.expectOne('/api/backend/gestion/contrats').flush([{ produit: 'PER', numeroContrat: 'PER-1', ouvertLe: '2026-11-27T10:00:00Z', mode: 'PILOTEE', profil: 'PRUDENT' }]);
       http.expectOne('/api/backend/livret-a/demande').flush({ demande: null });
+      http.expectOne('/api/backend/suivi/contrats').flush([]);
       fixture.detectChanges();
       await fixture.whenStable();
       http.expectOne('/api/backend/fonctionnalites').flush(etats);

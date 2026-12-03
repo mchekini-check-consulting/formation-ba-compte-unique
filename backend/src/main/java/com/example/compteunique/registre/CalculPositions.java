@@ -90,7 +90,7 @@ final class CalculPositions {
 		return total;
 	}
 
-	private static List<MouvementRegistre> effectifs(List<MouvementRegistre> mouvements) {
+	static List<MouvementRegistre> effectifs(List<MouvementRegistre> mouvements) {
 		Set<UUID> annules = mouvements.stream().map(MouvementRegistre::getMouvementAnnule).filter(id -> id != null)
 				.collect(Collectors.toSet());
 		return mouvements.stream()

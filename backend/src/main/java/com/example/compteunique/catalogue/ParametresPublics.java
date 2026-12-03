@@ -51,7 +51,8 @@ public class ParametresPublics {
 			"fonds-euros", "gestion-pilotee", "gestion-libre", "plafond-retraite");
 
 	static final List<String> MENTIONS = List.of("taux-non-garanti", "capital-garanti-fonds-euros",
-			"etiquette-fonds-euros", "perte-capital-uc", "performances-passees", "non-cote");
+			"etiquette-fonds-euros", "perte-capital-uc", "performances-passees", "non-cote", "interets-fonds-euros",
+			"gains-per");
 
 	private final SupportsEligibles eligibles;
 	private final ParametresTarifaires tarifs;

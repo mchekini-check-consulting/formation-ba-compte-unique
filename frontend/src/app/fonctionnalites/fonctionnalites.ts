@@ -39,7 +39,8 @@ export const FONCTIONNALITES = {
   // 30/11/2026). Rapprochement : PER-05 (CU-350) et AV-03 (CU-332).
   'versement-libre': { phrase: 'Versez sur votre PER ou votre assurance vie : disponible prochainement.' },
   'operations-contrat': { phrase: 'Suivez les opérations de votre contrat : disponible prochainement.' },
-  'suivi-contrat': { phrase: 'Suivez la valeur, les gains et les frais de votre contrat : disponible prochainement.' },
+  // AV-09 (CU-334) / PER-10 (CU-317) : page /suivi?contrat=<numéro> (PO, 02/12/2026).
+  'suivi-contrat': { lien: '/suivi', phrase: 'Suivez la valeur, les gains et les frais de votre contrat : disponible prochainement.' },
   // Lot 5 : versements programmés sur un PER ou une assurance vie (PER-13, AV-04), proposés à l'étape du versement.
   'versements-programmes': { phrase: 'Programmez vos versements sur votre contrat : disponible prochainement.' },
   // Lot 6 (D7) : document d'informations par support, sur la fiche d'un support.

@@ -1,0 +1,214 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { SuiviPage } from './suivi-page';
+import { DetailContrat, LigneSupport, gainSigne, jourMois, montant, pourcentageSigne, sens } from './suivi';
+
+// AV-09 (CU-334) et PER-10 (CU-317) : page « Suivre mon contrat ». L'écran met en forme ce que calcule le backend.
+const PARAMETRES = '/api/backend/catalogue/parametres-publics';
+const MENTIONS = {
+  'taux-non-garanti': 'Taux non garanti.',
+  'capital-garanti-fonds-euros': 'Le capital net investi sur le fonds en euros est garanti par l’assureur.',
+  'perte-capital-uc': 'Les unités de compte présentent un risque de perte en capital.',
+  'performances-passees': 'Les performances passées ne préjugent pas des performances futures.',
+  'interets-fonds-euros': 'Les intérêts du fonds en euros sont calculés au 31 décembre et crédités entre mi-janvier et mi-février.',
+  'gains-per': 'Vos gains restent dans votre PER jusqu’à la retraite, sauf cas de déblocage anticipé prévus par la loi.',
+};
+const PARAMETRES_PUBLICS = {
+  fraisUcPct: { PER: 0.5, AV: 0.65 },
+  fondsEurosAv: { tauxBrutVisePct: 2.9, dateMiseAJour: '2026-01-01', fraisGestionPct: null, tauxServiPct: null },
+  fondsEurosPer: { tauxBrutVisePct: 2.9, dateMiseAJour: '2026-01-01', fraisGestionPct: 0.65, tauxServiPct: null },
+  famillesCategories: {},
+  mentions: MENTIONS,
+};
+
+const FONDS: LigneSupport = {
+  codeSupport: 'FONDS_EUROS', nom: 'Fonds en euros', fondsEuros: true, retire: false, nombreParts: null, prixMoyen: null,
+  sommeInvestie: 3000, valeurLiquidative: null, dateVl: null, valeurActuelle: 3000, gain: null, gainPct: null,
+  variationPct: null, variationDepuis: null, gainDuJour: null, partPct: 47.99,
+};
+const UC: LigneSupport = {
+  codeSupport: 'QZ0000000306', nom: 'Patrimoine Dynamique', fondsEuros: false, retire: false, nombreParts: 120,
+  prixMoyen: 25, sommeInvestie: 3000, valeurLiquidative: 27.1, dateVl: '2026-12-02', valeurActuelle: 3252, gain: 252,
+  gainPct: 8.4, variationPct: 0.78, variationDepuis: '2026-12-01', gainDuJour: 25.2, partPct: 52.01,
+};
+const RETIRE: LigneSupport = {
+  ...UC, codeSupport: 'QZ0000000314', nom: 'Multi-actifs Croissance', retire: true, dateVl: '2026-11-28',
+  valeurLiquidative: 19.5, gain: -50, gainPct: -2.5, variationPct: null, variationDepuis: null, gainDuJour: null,
+};
+
+function detail(modif: Partial<DetailContrat> = {}): DetailContrat {
+  return {
+    numeroContrat: 'AV-1A2B3C4D', produit: 'AV', mode: 'LIBRE', profil: 'EQUILIBRE', dateValorisation: '2026-12-02',
+    total: 6252, sommeInvestie: 6000, supports: [FONDS, UC],
+    versements: [
+      { date: '2026-11-27', codeSupport: 'FONDS_EUROS', support: 'Fonds en euros', montant: 3000 },
+      { date: '2026-11-28', codeSupport: 'QZ0000000306', support: 'Patrimoine Dynamique', montant: 1000 },
+      { date: '2026-12-01', codeSupport: 'QZ0000000306', support: 'Patrimoine Dynamique', montant: 2000 },
+    ],
+    versementsEnCours: [],
+    frais: [{ type: 'UNITES_DE_COMPTE', tauxPct: 0.65 }],
+    ...modif,
+  };
+}
+
+describe('SuiviPage', () => {
+  let http: HttpTestingController;
+
+  async function ouvrir(contrat: string | null, reponse?: unknown, statut?: number) {
+    TestBed.configureTestingModule({
+      imports: [SuiviPage],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(contrat ? { contrat } : {}) } } },
+      ],
+    });
+    http = TestBed.inject(HttpTestingController);
+    const fixture = TestBed.createComponent(SuiviPage);
+    if (contrat) {
+      const appel = http.expectOne(`/api/backend/suivi/contrats/${contrat}`);
+      expect(appel.request.withCredentials).toBe(true);
+      if (statut) {
+        appel.flush({ message: 'refus' }, { status: statut, statusText: 'Erreur' });
+      } else {
+        appel.flush(reponse as never);
+      }
+    }
+    fixture.detectChanges();
+    await fixture.whenStable();
+    http.match(PARAMETRES).forEach((r) => r.flush(PARAMETRES_PUBLICS as never));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  afterEach(() => http.verify());
+
+  function cellules(page: HTMLElement, support: string): string[] {
+    return [...page.querySelectorAll(`[data-support="${support}"] th, [data-support="${support}"] td`)].map((c) => c.textContent!.trim());
+  }
+
+  it('AV-09 critères 1, 2, 6 et 9 : somme investie, valeur actuelle, gain, variation « du 01/12 au 02/12 », part et total', async () => {
+    const page = await ouvrir('AV-1A2B3C4D', detail());
+    expect(page.querySelector('h1')?.textContent).toContain('Mon assurance vie');
+    expect(page.querySelector('[data-test="total"]')?.textContent).toBe('6\u00A0252,00\u00A0€');
+    expect(page.querySelector('[data-test="somme-investie"]')?.textContent).toBe('6\u00A0000,00\u00A0€');
+    expect(cellules(page, 'QZ0000000306')).toEqual([
+      'Patrimoine Dynamique', '120', '25,00\u00A0€', '3\u00A0000,00\u00A0€', '27,10\u00A0€ au 02/12/2026', '3\u00A0252,00\u00A0€', '+252,00\u00A0€ (+8,40 %)',
+      '+0,78 % (Variation du 01/12 au 02/12) · +25,20\u00A0€', '52,01 %',
+    ]);
+    expect(page.querySelector('[data-support="QZ0000000306"] [data-test="variation"]')?.className).toBe('hausse');
+    expect(cellules(page, 'FONDS_EUROS')).toEqual(['Fonds en euros', '—', '—', '3\u00A0000,00\u00A0€', '—', '3\u00A0000,00\u00A0€', '—', '—', '47,99 %']);
+  });
+
+  it('AV-09 critère 7-8, PER-10 critères 3 et 8, S2 : support retiré → dernière VL datée et « retiré du catalogue », baisse en rouge, « — » sans VL précédente', async () => {
+    const page = await ouvrir('AV-1A2B3C4D', detail({ supports: [RETIRE] }));
+    const ligne = cellules(page, 'QZ0000000314');
+    expect(ligne[0]).toContain('Multi-actifs Croissance');
+    expect(page.querySelector('[data-test="retire"]')?.textContent).toBe('retiré du catalogue');
+    expect(ligne[4]).toBe('19,50\u00A0€ au 28/11/2026');
+    expect(ligne[6]).toBe('−50,00\u00A0€ (−2,50 %)');
+    expect(page.querySelector('[data-support="QZ0000000314"] [data-test="gain"]')?.className).toBe('baisse');
+    expect(ligne[7]).toBe('—');
+  });
+
+  it('S4, S5 et mentions UC (assurance vie) : taux brut visé seul, « Taux non garanti. », capital garanti, crédit des intérêts ; pas de mention PER', async () => {
+    const page = await ouvrir('AV-1A2B3C4D', detail());
+    const taux = page.querySelector('[data-test="taux-fonds-euros-AV"]')!.textContent!;
+    expect(taux).toContain('Taux brut visé en 2026 : 2,90 %');
+    expect(taux).not.toContain('net de frais');
+    expect(taux).toContain('Taux non garanti.');
+    expect(taux).toContain(MENTIONS['capital-garanti-fonds-euros']);
+    for (const cle of ['interets-fonds-euros', 'perte-capital-uc', 'performances-passees']) {
+      expect(page.querySelector(`[data-mention="${cle}"]`)?.textContent, cle).toBe(MENTIONS[cle as keyof typeof MENTIONS]);
+    }
+    expect(page.querySelector('[data-mention="gains-per"]')).toBeNull();
+  });
+
+  it('PER-10 critères 5 et 7, S4 et S9 : PER → 2,90 % brut et 2,25 % net, mention des gains capitalisés, aucun bouton de versement des gains', async () => {
+    const page = await ouvrir('AV-1A2B3C4D', detail({ produit: 'PER' }));
+    expect(page.querySelector('h1')?.textContent).toContain('Mon PER');
+    expect(page.querySelector('[data-test="taux-fonds-euros-PER"]')?.textContent).toContain('soit 2,25 % net de frais de gestion');
+    expect(page.querySelector('[data-mention="gains-per"]')?.textContent).toBe(MENTIONS['gains-per']);
+    expect(page.querySelectorAll('button')).toHaveLength(0);
+  });
+
+  it('S6 : taux de frais du contrat (CU-529) par an ; sans taux → pas de rubrique', async () => {
+    let page = await ouvrir('AV-1A2B3C4D', detail({ mode: 'PILOTEE', frais: [{ type: 'UNITES_DE_COMPTE', tauxPct: 0.65 }, { type: 'GESTION_PILOTEE', tauxPct: 0.2 }] }));
+    expect([...page.querySelectorAll('[data-test="frais"] li')].map((li) => li.textContent!.trim())).toEqual([
+      'Frais de gestion sur les unités de compte : 0,65 % par an', 'Surcoût de la gestion pilotée : 0,20 % par an',
+    ]);
+    expect(page.querySelector('.lead')?.textContent).toBe('Gestion pilotée · profil Équilibré');
+    TestBed.resetTestingModule();
+    page = await ouvrir('AV-1A2B3C4D', detail({ frais: [] }));
+    expect(page.querySelector('[data-test="frais"]')).toBeNull();
+  });
+
+  it('AV-09 critère 11 et S7 : versements exécutés par date avec montant et support ; versements en cours à part (montant, dates), exclus du total', async () => {
+    const enCours = [{ id: 'o1', codeSupport: 'QZ0000000306', support: 'Patrimoine Dynamique', montant: 500, demandeLe: '2026-12-02T09:15:00Z', dateExecutionPrevue: '2026-12-03' }];
+    const page = await ouvrir('AV-1A2B3C4D', detail({ versementsEnCours: enCours }));
+    // Espaces ordinaires seulement : les espaces insécables des montants restent vérifiés.
+    const lignes = [...page.querySelectorAll('[data-test="versements"] tbody tr')].map((tr) => tr.textContent!.replace(/[ \t\n]+/g, ' ').trim());
+    expect(lignes).toEqual(['27/11/2026Fonds en euros3\u00A0000,00\u00A0€', '28/11/2026Patrimoine Dynamique1\u00A0000,00\u00A0€', '01/12/2026Patrimoine Dynamique2\u00A0000,00\u00A0€']);
+    const encours = [...page.querySelectorAll('[data-test="versements-en-cours"] tbody td')].map((td) => td.textContent!.trim());
+    expect(encours).toEqual(['Patrimoine Dynamique', '500,00\u00A0€', '02/12/2026', '03/12/2026']);
+    expect(page.textContent).toContain('ne sont comptés ni dans la valeur de l\'épargne ni dans la somme investie');
+  });
+
+  it('PO : contrat sans versement exécuté → total 0 €, message, versements en cours affichés', async () => {
+    const enCours = [{ id: 'o1', codeSupport: 'FONDS_EUROS', support: 'Fonds en euros', montant: 500, demandeLe: '2026-12-02T09:15:00Z', dateExecutionPrevue: '2026-12-02' }];
+    const page = await ouvrir('AV-1A2B3C4D', detail({ total: 0, sommeInvestie: 0, supports: [], versements: [], versementsEnCours: enCours }));
+    expect(page.querySelector('[data-test="total"]')?.textContent).toBe('0,00\u00A0€');
+    expect(page.querySelector('[data-test="sans-epargne"]')).not.toBeNull();
+    expect(page.querySelectorAll('[data-test="versements-en-cours"] tbody tr')).toHaveLength(1);
+  });
+
+  it('PO 02/12/2026 : versement en cours sans versement exécuté → tableau « En cours » et « Vos versements apparaîtront ici une fois investis. », sans « Aucun versement pour le moment »', async () => {
+    const enCours = [{ id: 'o1', codeSupport: 'FONDS_EUROS', support: 'Fonds en euros', montant: 500, demandeLe: '2026-12-02T09:15:00Z', dateExecutionPrevue: '2026-12-03' }];
+    const page = await ouvrir('AV-1A2B3C4D', detail({ versements: [], versementsEnCours: enCours }));
+    expect(page.querySelectorAll('[data-test="versements-en-cours"] tbody tr')).toHaveLength(1);
+    expect(page.querySelector('[data-test="versements-a-venir"]')?.textContent).toBe('Vos versements apparaîtront ici une fois investis.');
+    expect(page.querySelector('[data-test="aucun-versement"]')).toBeNull();
+    expect(page.textContent).not.toContain('Aucun versement pour le moment');
+  });
+
+  it('PO 02/12/2026 : ni versement exécuté ni versement en cours → « Aucun versement pour le moment. » seul', async () => {
+    const page = await ouvrir('AV-1A2B3C4D', detail({ versements: [], versementsEnCours: [] }));
+    expect(page.querySelector('[data-test="aucun-versement"]')?.textContent).toBe('Aucun versement pour le moment.');
+    expect(page.querySelector('[data-test="versements-a-venir"]')).toBeNull();
+    expect(page.querySelector('[data-test="versements-en-cours"]')).toBeNull();
+  });
+
+  it('PO 02/12/2026 : versement exécuté → tableau des versements, aucun des deux messages', async () => {
+    const page = await ouvrir('AV-1A2B3C4D', detail());
+    expect(page.querySelector('[data-test="versements"]')).not.toBeNull();
+    expect(page.querySelector('[data-test="aucun-versement"]')).toBeNull();
+    expect(page.querySelector('[data-test="versements-a-venir"]')).toBeNull();
+  });
+
+  it('PO (sécurité) : contrat d’une autre cliente (403) ou sans numéro → « Ce contrat n’est pas accessible. » ; autre erreur → indisponible', async () => {
+    let page = await ouvrir('AV-1A2B3C4D', undefined, 403);
+    expect(page.querySelector('[data-test="refus"]')?.textContent).toBe('Ce contrat n\'est pas accessible.');
+    TestBed.resetTestingModule();
+    page = await ouvrir(null);
+    expect(page.querySelector('[data-test="refus"]')).not.toBeNull();
+    TestBed.resetTestingModule();
+    page = await ouvrir('AV-1A2B3C4D', undefined, 503);
+    expect(page.textContent).toContain('momentanément indisponible');
+  });
+
+  it('mise en forme seulement : montants, signes, dates et couleurs', () => {
+    // PO 02/12/2026 : espaces insécables (milliers et avant « € ») : un montant ne se coupe jamais en fin de ligne.
+    expect(montant(1234567.5)).toBe('1\u00A0234\u00A0567,50\u00A0€');
+    expect(montant(1234567.5)).not.toContain(' ');
+    expect(montant(-12.4)).toBe('−12,40\u00A0€');
+    expect(gainSigne(0)).toBe('0,00\u00A0€');
+    expect(pourcentageSigne(0)).toBe('0,00 %');
+    expect(jourMois('2026-12-02', false)).toBe('02/12');
+    expect(sens(null)).toBe('');
+    expect(sens(0)).toBe('');
+  });
+});
