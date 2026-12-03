@@ -667,6 +667,24 @@ class ModeDeGestionTest {
 	}
 
 	@Test
+	@DisplayName("CU-542 (PO 03/12/2026) : contrat en profil Prudent, versement libre de 100 € → part non cotée égale au "
+			+ "taux de la grille Prudent (0 %) ; même répartition que le versement de souscription au même profil")
+	void versementLibreProfilPrudentCommeLaSouscription() {
+		String numero = contratVersement(Produit.AV, ModeGestion.PILOTEE, "PRUDENT");
+
+		List<LigneVersementLibre> libre = service.repartirVersementLibre(numero, new BigDecimal("100.00"));
+		Versement souscription = service.verser(JETON, Produit.AV, UUID.randomUUID(), new BigDecimal("100.00"));
+
+		assertThat(nonCote(libre)).isEqualByComparingTo(new BigDecimal("100.00")
+				.multiply(quotas.findById(ProfilGestion.PRUDENT).orElseThrow().getPartMinNonCotePct())
+				.movePointLeft(2));
+		assertThat(nonCote(libre)).isEqualByComparingTo("0");
+		assertThat(libre).extracting(LigneVersementLibre::codeIsin, LigneVersementLibre::montant)
+				.containsExactlyElementsOf(souscription.repartition().stream()
+						.map(m -> org.assertj.core.groups.Tuple.tuple(m.codeIsin(), m.montant())).toList());
+	}
+
+	@Test
 	@DisplayName("V4 : gestion pilotée PER : grille du profil, aucune part non cotée imposée")
 	void versementLibrePiloteePer() {
 		String numero = contratVersement(Produit.PER, ModeGestion.PILOTEE, "DYNAMIQUE");

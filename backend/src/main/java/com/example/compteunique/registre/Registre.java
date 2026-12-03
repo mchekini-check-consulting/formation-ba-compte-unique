@@ -46,8 +46,9 @@ public class Registre {
 	public record PositionContrat(String codeSupport, BigDecimal nombreParts, BigDecimal montant, BigDecimal prixMoyen) {
 	}
 
-	/** AV-09 (CU-334) / PER-10 (CU-317) : un versement exécuté, une ligne par support. */
-	public record VersementExecute(LocalDate dateValeur, String codeSupport, BigDecimal montant) {
+	/** AV-09 (CU-334) / PER-10 (CU-317) : un versement exécuté, une ligne par support, avec son événement d'origine. */
+	public record VersementExecute(LocalDate dateValeur, String codeSupport, BigDecimal montant,
+			UUID evenementOrigine) {
 	}
 
 	/** Comparaison d'un recalcul complet avec l'instantané du jour ; vrai s'ils sont identiques. */
@@ -120,7 +121,9 @@ public class Registre {
 	public List<VersementExecute> versements(String numeroContrat) {
 		return CalculPositions.effectifs(auPlusTard(mouvements(numeroContrat), dateMetier.aujourdhui())).stream()
 				.filter(m -> m.getType() == Type.VERSEMENT)
-				.map(m -> new VersementExecute(m.getDateValeur(), m.getCodeSupport(), m.getMontant())).toList();
+				.map(m -> new VersementExecute(m.getDateValeur(), m.getCodeSupport(), m.getMontant(),
+						m.getEvenementOrigine()))
+				.toList();
 	}
 
 	/** Primes nettes du contrat (AV-11) : versements moins la part de primes des rachats, au prorata. */

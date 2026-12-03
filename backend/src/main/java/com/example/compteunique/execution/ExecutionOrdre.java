@@ -83,6 +83,10 @@ class ExecutionOrdre {
 		return ordreId;
 	}
 
+	UUID getEvenementId() {
+		return evenementId;
+	}
+
 	String getNumeroContrat() {
 		return numeroContrat;
 	}

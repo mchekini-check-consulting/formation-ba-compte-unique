@@ -81,6 +81,9 @@ class VersementsLibresIT {
 	@Autowired
 	private OrdresService ordresEnBase;
 
+	@Autowired
+	private EncaissementsVersementsLibres encaissements;
+
 	@MockitoSpyBean
 	private ModeDeGestion gestion;
 
@@ -157,6 +160,10 @@ class VersementsLibresIT {
 				OrdresService.idOrdre(id, 0))).isEqualTo(1);
 		assertThat(sql.queryForList("select resultat from versement.signature_versement where versement_id = ? "
 				+ "order by id", String.class, id)).containsExactly("CODE_ENVOYE", "CORRECT");
+		// Suivi (PO 03/12/2026, « Versé le … ») : date d'encaissement de la fiche, retrouvée par l'ordre créé.
+		assertThat(encaissements.parOrdre(contrat)).containsEntry(OrdresService.idOrdre(id, 0),
+				sql.queryForObject("select date_encaissement from versement.versement_libre where id = ?",
+						java.sql.Date.class, id).toLocalDate());
 	}
 
 	@Test

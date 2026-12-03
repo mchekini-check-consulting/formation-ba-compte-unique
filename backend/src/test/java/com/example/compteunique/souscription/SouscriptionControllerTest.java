@@ -34,12 +34,12 @@ class SouscriptionControllerTest {
 		when(service.etat("j", Produit.AV)).thenReturn(etat);
 		when(service.choisirVersement("j", Produit.PER, demande)).thenReturn(etat);
 		when(controlee.envoyerCode("j", Produit.AV)).thenReturn(etat);
-		when(service.signer("j", Produit.PER, "123456")).thenReturn(etat);
+		when(service.signer("j", Produit.PER, "123456", "PER-V")).thenReturn(etat);
 
 		assertThat(routes.etat("j", "av")).isSameAs(etat);
 		assertThat(routes.versement("j", "per", demande)).isSameAs(etat);
 		assertThat(routes.code("j", "av")).isSameAs(etat);
-		assertThat(routes.signature("j", "per", new DemandeSignature("123456"))).isSameAs(etat);
+		assertThat(routes.signature("j", "per", new DemandeSignature("123456", "PER-V"))).isSameAs(etat);
 	}
 
 	@Test
@@ -49,7 +49,7 @@ class SouscriptionControllerTest {
 		routes.signature("j", "per", null);
 
 		verify(service).choisirVersement("j", Produit.AV, new DemandeVersement(null, null, null, null));
-		verify(service).signer("j", Produit.PER, null);
+		verify(service).signer("j", Produit.PER, null, null);
 		try {
 			routes.etat("j", "livret");
 		} catch (DemandeRefusee refus) {

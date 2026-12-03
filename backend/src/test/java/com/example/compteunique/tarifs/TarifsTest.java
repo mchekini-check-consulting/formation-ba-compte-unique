@@ -2,6 +2,7 @@ package com.example.compteunique.tarifs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -190,6 +191,33 @@ class TarifsTest {
 		});
 		assertThat(contrats.lire("PER-ANCIEN").getFirst().getVersion()).isEqualTo("PER-2026-11-25");
 		assertThat(contrats.contratsRenseignes()).containsExactlyInAnyOrder(AV, "PER-ANCIEN");
+	}
+
+	@Test
+	@DisplayName("CU-539 : les taux affichés au récapitulatif avant signature sont exactement ceux enregistrés dans le "
+			+ "contrat après la signature (AV après passage à 0,70 % : fonds en euros non renseigné, donc non affiché ; "
+			+ "PER : fonds en euros affiché) ; le mandat n'est pas affiché")
+	void cu539FraisAffichesEgauxAuContrat() {
+		dateMetier(LocalDate.of(2026, 12, 4), 9);
+		produits.modifier(Produit.AV, TypeFrais.UNITES_DE_COMPTE, new BigDecimal("0.70"));
+		dateMetier(LocalDate.of(2026, 12, 4), 10);
+
+		for (Produit produit : Produit.values()) {
+			List<TauxDuContrat.FraisAffiche> affiches = contrats.fraisASouscrire(produit);
+			String numero = produit + "-SIGNE";
+			contrats.enregistrer(numero, produit, maintenant());
+
+			assertThat(affiches).extracting(TauxDuContrat.FraisAffiche::type).doesNotContain(TypeFrais.MANDAT);
+			assertThat(affiches).allSatisfy(f -> assertThat(f.tauxPct()).isEqualByComparingTo(taux(numero, f.type())));
+			assertThat(contrats.lire(numero)).filteredOn(t -> t.getTypeFrais() != TypeFrais.MANDAT
+					&& t.getTauxPct() != null).extracting(TauxContrat::getTypeFrais)
+					.containsExactlyInAnyOrderElementsOf(affiches.stream().map(TauxDuContrat.FraisAffiche::type).toList());
+		}
+		assertThat(contrats.fraisASouscrire(Produit.AV)).extracting(TauxDuContrat.FraisAffiche::type, f -> f.tauxPct()
+				.toPlainString()).containsExactly(tuple(TypeFrais.UNITES_DE_COMPTE, "0.70"),
+						tuple(TypeFrais.GESTION_PILOTEE, "0.20"));
+		assertThat(contrats.fraisASouscrire(Produit.PER)).extracting(TauxDuContrat.FraisAffiche::type)
+				.containsExactly(TypeFrais.UNITES_DE_COMPTE, TypeFrais.FONDS_EUROS, TypeFrais.GESTION_PILOTEE);
 	}
 
 	@Test

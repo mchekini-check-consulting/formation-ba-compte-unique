@@ -2,11 +2,14 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
+import { TypeFrais } from '../suivi/suivi';
 
 export type Produit = 'PER' | 'AV';
 export type OrigineFonds = 'REVENUS' | 'EPARGNE' | 'HERITAGE_DONATION' | 'VENTE_BIEN' | 'AUTRE';
 
 /** PER-02 / AV-02 : refus du serveur quand les documents n'ont pas été lus (libellé du PO, 28/11/2026). */
+/** CU-539 (PO 03/12/2026) : refus du serveur quand les conditions ont changé depuis l'affichage du récapitulatif. */
+export const FRAIS_MIS_A_JOUR = 'Les frais de votre contrat ont été mis à jour. Vérifiez-les avant de signer.';
 export const DOCUMENTS_NON_LUS = "Vous devez ouvrir et lire les documents d'information avant de souscrire.";
 
 export const ORIGINES: { code: OrigineFonds; libelle: string }[] = [
@@ -44,6 +47,15 @@ export interface EtatSouscription {
   statutControle?: string | null;
   messageControle?: string | null;
   profilGestionParDefaut: 'PRUDENT' | 'EQUILIBRE' | 'DYNAMIQUE' | null;
+  /** CU-539 : frais du contrat (conditions en vigueur, copiées dans le contrat à la signature). */
+  frais?: FraisContrat[];
+  /** CU-539 : version des conditions affichée, renvoyée à la signature. */
+  versionConditions?: string;
+}
+
+export interface FraisContrat {
+  type: TypeFrais;
+  tauxPct: number;
 }
 
 export interface DemandeVersement {
@@ -74,8 +86,8 @@ export class SouscriptionService {
     return this.http.post<EtatSouscription>(`${this.adresse(produit)}/code`, {}, { withCredentials: true });
   }
 
-  signer(produit: Produit, code: string): Observable<EtatSouscription> {
-    return this.http.post<EtatSouscription>(`${this.adresse(produit)}/signature`, { code }, { withCredentials: true });
+  signer(produit: Produit, code: string, versionConditions: string | undefined): Observable<EtatSouscription> {
+    return this.http.post<EtatSouscription>(`${this.adresse(produit)}/signature`, { code, versionConditions }, { withCredentials: true });
   }
 
   private adresse(produit: Produit): string {

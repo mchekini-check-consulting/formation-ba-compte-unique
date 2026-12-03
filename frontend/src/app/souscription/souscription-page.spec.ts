@@ -200,6 +200,30 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
       .toContain('Aucun bénéficiaire désigné');
   });
 
+  it('CU-539 : récapitulatif avant le code SMS : frais du contrat reçus du serveur, sans fonds en euros s’il n’est pas renseigné (AV) ; PER : fonds en euros affiché', async () => {
+    const av = await ouvrirPage(enSignature({ produit: 'AV', frais: [
+      { type: 'UNITES_DE_COMPTE', tauxPct: 0.7 }, { type: 'GESTION_PILOTEE', tauxPct: 0.2 },
+    ] }), 'AV');
+    const lignesAv = [...av.page.querySelectorAll('[data-test="recap-frais"] li')].map((li) => li.textContent!.replace(/\s+/g, ' ').trim());
+    expect(lignesAv).toEqual([
+      'Frais de gestion sur les unités de compte : 0,70 % par an',
+      'Surcoût de la gestion pilotée : 0,20 % par an',
+    ]);
+    expect(av.page.querySelector('[data-test="recap-frais"]')!.compareDocumentPosition(
+      av.page.querySelector('app-signature-sms')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    TestBed.resetTestingModule();
+
+    const per = await ouvrirPage(enSignature({ frais: [
+      { type: 'UNITES_DE_COMPTE', tauxPct: 0.5 }, { type: 'FONDS_EUROS', tauxPct: 0.65 }, { type: 'GESTION_PILOTEE', tauxPct: 0.2 },
+    ] }));
+    expect(per.page.querySelectorAll('[data-test="recap-frais"] li')).toHaveLength(3);
+    expect(per.page.querySelector('[data-test="recap-frais"]')?.textContent).toContain('Frais de gestion sur le fonds en euros : 0,65 % par an');
+    TestBed.resetTestingModule();
+
+    const sansFrais = await ouvrirPage(enSignature());
+    expect(sansFrais.page.querySelector('[data-test="recap-frais"]')).toBeNull();
+  });
+
   it('code reçu puis signé : le contrat est ouvert, avec un lien vers la gestion du produit', async () => {
     const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ produit: 'AV' }), 'AV');
     expect(page.querySelector('[data-test="formulaire-code"]')).toBeNull();
@@ -213,14 +237,41 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
     await rafraichir();
     page.querySelector<HTMLFormElement>('[data-test="formulaire-code"]')!.dispatchEvent(new Event('submit'));
     const signature = http.expectOne(`${base}/signature`);
-    expect(signature.request.body).toEqual({ code: '123456' });
+    expect(signature.request.body).toEqual({ code: '123456', versionConditions: undefined });
     signature.flush(etat({ produit: 'AV', etape: 'SIGNEE', numeroContrat: 'AV-1A2B3C4D' }));
     await rafraichir();
     expect(page.querySelector('[data-test="signee"]')?.textContent).toContain('AV-1A2B3C4D');
     // Lot 5, étape 5 : confirmation, puis « Choisir mon mode de gestion » (étape 6) et « Voir mon contrat ».
     expect(page.querySelector('[data-test="choisir-gestion"]')?.getAttribute('href')).toBe('/gestion?produit=AV&tunnel=1');
-    expect(page.querySelector('[data-test="voir-contrat"]')?.getAttribute('href')).toBe('/espace#synthese');
+    // CU-540 : « Voir mon contrat » ouvre le suivi du contrat souscrit.
+    expect(page.querySelector('[data-test="voir-contrat"]')?.getAttribute('href')).toBe('/suivi?contrat=AV-1A2B3C4D');
     expect(page.querySelector('[data-test="etape"]')?.textContent).toContain('Étape 5 sur 6 : Confirmation');
+  });
+
+  it('CU-539 (PO 03/12/2026) : frais changés depuis l’affichage → refus, message au-dessus des nouveaux taux relus, pas de contrat ; la signature suivante envoie la nouvelle version', async () => {
+    const affichee = { produit: 'AV' as const, codeEnvoyeLe: '2026-12-03T16:00:00+01:00', versionConditions: 'AV-2026-12-03-2',
+      frais: [{ type: 'UNITES_DE_COMPTE' as const, tauxPct: 0.65 }, { type: 'GESTION_PILOTEE' as const, tauxPct: 0.2 }] };
+    const { http, page, rafraichir, base } = await ouvrirPage(enSignature(affichee), 'AV');
+    saisir(page.querySelector<HTMLInputElement>('[data-test="formulaire-code"] input')!, '123456');
+    await rafraichir();
+    page.querySelector<HTMLFormElement>('[data-test="formulaire-code"]')!.dispatchEvent(new Event('submit'));
+    const refus = http.expectOne(`${base}/signature`);
+    expect(refus.request.body).toEqual({ code: '123456', versionConditions: 'AV-2026-12-03-2' });
+    refus.flush({ message: 'Les frais de votre contrat ont été mis à jour. Vérifiez-les avant de signer.' }, { status: 409, statusText: 'Conflict' });
+    http.expectOne(base).flush(enSignature({ ...affichee, versionConditions: 'AV-2026-12-04',
+      frais: [{ type: 'UNITES_DE_COMPTE', tauxPct: 0.7 }, { type: 'GESTION_PILOTEE', tauxPct: 0.2 }] }));
+    await rafraichir();
+
+    expect(page.querySelector('[data-test="frais-mis-a-jour"]')?.textContent).toBe('Les frais de votre contrat ont été mis à jour. Vérifiez-les avant de signer.');
+    expect(page.querySelector('[data-test="recap-frais"]')?.textContent).toContain('0,70 % par an');
+    expect(page.querySelector('[data-test="signee"]')).toBeNull();
+
+    saisir(page.querySelector<HTMLInputElement>('[data-test="formulaire-code"] input')!, '123456');
+    await rafraichir();
+    page.querySelector<HTMLFormElement>('[data-test="formulaire-code"]')!.dispatchEvent(new Event('submit'));
+    expect(http.expectOne(`${base}/signature`).request.body).toEqual({ code: '123456', versionConditions: 'AV-2026-12-04' });
+    await rafraichir();
+    expect(page.querySelector('[data-test="frais-mis-a-jour"]')).toBeNull();
   });
 
   it('code erroné, expiré ou signature bloquée : le message du backend est affiché', async () => {

@@ -43,9 +43,9 @@ function detail(modif: Partial<DetailContrat> = {}): DetailContrat {
     numeroContrat: 'AV-1A2B3C4D', produit: 'AV', mode: 'LIBRE', profil: 'EQUILIBRE', dateValorisation: '2026-12-02',
     total: 6252, sommeInvestie: 6000, supports: [FONDS, UC],
     versements: [
-      { date: '2026-11-27', codeSupport: 'FONDS_EUROS', support: 'Fonds en euros', montant: 3000 },
-      { date: '2026-11-28', codeSupport: 'QZ0000000306', support: 'Patrimoine Dynamique', montant: 1000 },
-      { date: '2026-12-01', codeSupport: 'QZ0000000306', support: 'Patrimoine Dynamique', montant: 2000 },
+      { date: '2026-11-27', verseLe: '2026-11-27', codeSupport: 'FONDS_EUROS', support: 'Fonds en euros', montant: 3000 },
+      { date: '2026-11-28', verseLe: null, codeSupport: 'QZ0000000306', support: 'Patrimoine Dynamique', montant: 1000 },
+      { date: '2026-12-01', verseLe: '2026-11-30', codeSupport: 'QZ0000000306', support: 'Patrimoine Dynamique', montant: 2000 },
     ],
     versementsEnCours: [],
     frais: [{ type: 'UNITES_DE_COMPTE', tauxPct: 0.65 }],
@@ -148,15 +148,27 @@ describe('SuiviPage', () => {
     expect(page.querySelector('[data-test="frais"]')).toBeNull();
   });
 
-  it('AV-09 critère 11 et S7 : versements exécutés par date avec montant et support ; versements en cours à part (montant, dates), exclus du total', async () => {
+  it('AV-09 critère 11, S7 et PO 04/12/2026 : « Versé le … · investi le … » (deux dates différentes), « Investi le … » sans date de versement ; en cours : « Versé le … · investissement prévu le … », exclus du total', async () => {
     const enCours = [{ id: 'o1', codeSupport: 'QZ0000000306', support: 'Patrimoine Dynamique', montant: 500, demandeLe: '2026-12-02T09:15:00Z', dateExecutionPrevue: '2026-12-03' }];
     const page = await ouvrir('AV-1A2B3C4D', detail({ versementsEnCours: enCours }));
     // Espaces ordinaires seulement : les espaces insécables des montants restent vérifiés.
     const lignes = [...page.querySelectorAll('[data-test="versements"] tbody tr')].map((tr) => tr.textContent!.replace(/[ \t\n]+/g, ' ').trim());
-    expect(lignes).toEqual(['27/11/2026Fonds en euros3\u00A0000,00\u00A0€', '28/11/2026Patrimoine Dynamique1\u00A0000,00\u00A0€', '01/12/2026Patrimoine Dynamique2\u00A0000,00\u00A0€']);
+    expect(lignes).toEqual([
+      'Versé le 27/11/2026 · investi le 27/11/2026Fonds en euros3\u00A0000,00\u00A0€',
+      'Investi le 28/11/2026Patrimoine Dynamique1\u00A0000,00\u00A0€',
+      'Versé le 30/11/2026 · investi le 01/12/2026Patrimoine Dynamique2\u00A0000,00\u00A0€',
+    ]);
     const encours = [...page.querySelectorAll('[data-test="versements-en-cours"] tbody td')].map((td) => td.textContent!.trim());
-    expect(encours).toEqual(['Patrimoine Dynamique', '500,00\u00A0€', '02/12/2026', '03/12/2026']);
+    expect(encours).toEqual(['Patrimoine Dynamique', '500,00\u00A0€', 'Versé le 02/12/2026 · investissement prévu le 03/12/2026']);
     expect(page.textContent).toContain('ne sont comptés ni dans la valeur de l\'épargne ni dans la somme investie');
+  });
+
+  it('PO 03/12/2026 : versement en cours avec sa date d’encaissement lue à la source → « Versé le » cette date, pas celle de la demande', async () => {
+    const enCours = [{ id: 'o2', codeSupport: 'QZ0000000306', support: 'Patrimoine Dynamique', montant: 60,
+      demandeLe: '2026-12-02T09:15:00Z', dateExecutionPrevue: '2026-12-03', verseLe: '2026-12-01' }];
+    const page = await ouvrir('AV-1A2B3C4D', detail({ versementsEnCours: enCours }));
+    const cellules = [...page.querySelectorAll('[data-test="versements-en-cours"] tbody td')].map((td) => td.textContent!.trim());
+    expect(cellules[2]).toBe('Versé le 01/12/2026 · investissement prévu le 03/12/2026');
   });
 
   it('PO : contrat sans versement exécuté → total 0 €, message, versements en cours affichés', async () => {

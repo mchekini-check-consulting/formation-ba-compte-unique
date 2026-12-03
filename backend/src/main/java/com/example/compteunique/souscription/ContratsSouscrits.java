@@ -2,6 +2,7 @@ package com.example.compteunique.souscription;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -9,6 +10,7 @@ import java.util.stream.IntStream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.ordres.OrdresService;
 
@@ -55,6 +57,17 @@ public class ContratsSouscrits {
 		return premierVersement(numeroContrat).map(PremierVersement::id)
 				.map(id -> IntStream.range(0, LIGNES_MAX).anyMatch(i -> OrdresService.idOrdre(id, i).equals(ordreId)))
 				.orElse(false);
+	}
+
+	/**
+	 * Suivi (PO 03/12/2026, « Versé le … ») : date d'encaissement du premier versement (débit du compte courant à la
+	 * signature de la souscription), si cet ordre en fait partie ; vide sinon.
+	 */
+	@Transactional(readOnly = true)
+	public Optional<LocalDate> encaissementDuPremierVersement(String numeroContrat, UUID ordreId) {
+		return souscriptions.findByNumeroContrat(numeroContrat).filter(s -> s.getSigneeLe() != null)
+				.filter(s -> estDuPremierVersement(numeroContrat, ordreId))
+				.map(s -> DateMetier.heureDeParis(s.getSigneeLe()).toLocalDate());
 	}
 
 	/** Vrai si ce contrat vient d'une souscription signée par une cliente. */
