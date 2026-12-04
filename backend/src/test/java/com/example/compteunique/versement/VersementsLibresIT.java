@@ -273,7 +273,7 @@ class VersementsLibresIT {
 
 
 	/**
-	 * GL-01 (CU-525) contre un vrai PostgreSQL : migration V49 conforme aux entités ; « Nouvelle répartition » 60 % fonds
+	 * GL-01 (CU-525) contre un vrai PostgreSQL : migration V50 conforme aux entités ; « Nouvelle répartition » 60 % fonds
 	 * en euros / 40 % sur une unité de compte cotée : deux ordres de 600 € et 400 €, parts gardées dans la fiche, la
 	 * répartition devient la dernière validée ; puis « Selon ma répartition actuelle » sur 500 € : 300 € et 200 €.
 	 */
