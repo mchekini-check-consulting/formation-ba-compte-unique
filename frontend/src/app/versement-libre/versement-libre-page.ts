@@ -120,7 +120,7 @@ interface LigneSaisie {
                                   <span class="calcule" [attr.data-test]="'calcule-' + i">{{ saisieRepartition() === 'POURCENTAGE' ? euros(c.montant) : pourcent(c.partPct) }}</span>
                                 }
                                 @if (lignes().length > 1) {
-                                  <button type="button" class="lien" [attr.data-test]="'retirer-' + i" (click)="retirerLigne(i)">Retirer</button>
+                                  <button type="button" class="lien" [attr.data-test]="'retirer-' + i" [attr.aria-label]="libelleRetirer(i, l.codeSupport)" (click)="retirerLigne(i)">Retirer</button>
                                 }
                               </li>
                             }
@@ -379,6 +379,12 @@ export class VersementLibrePage {
 
   protected avecParts(v: VersementLibre): boolean {
     return v.repartition.some((l) => l.partPct !== null && l.partPct !== undefined);
+  }
+
+  /** Nom accessible de « Retirer » : la ligne et son support (recette PO du 04/12/2026). */
+  protected libelleRetirer(index: number, code: string): string {
+    const nom = code === FONDS_EUROS ? 'Fonds en euros' : this.supports().find((s) => s.codeIsin === code)?.nom;
+    return `Retirer la ligne ${index + 1}${nom ? ', ' + nom : ''}`;
   }
 
   protected nonCote(code: string): boolean {

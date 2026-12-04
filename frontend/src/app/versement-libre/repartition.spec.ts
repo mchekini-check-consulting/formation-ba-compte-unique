@@ -47,6 +47,10 @@ describe('Répartition en gestion libre', () => {
     expect(convertir(100, 'MONTANT', ['QZ1', 'FONDS_EUROS', 'QZ2'], [33.33, 33.33, 33.34])).toEqual([33.33, 33.33, 33.34]);
     expect(convertir(1000, 'POURCENTAGE', ['FONDS_EUROS', 'QZ1'], [600, 400])).toEqual([60, 40]);
     expect(convertir(Number.NaN, 'MONTANT', ['QZ1'], [100])).toEqual([Number.NaN]);
+    // Recette PO du 04/12 : une répartition incomplète n'est jamais complétée par la bascule.
+    expect(convertir(500, 'MONTANT', ['FONDS_EUROS', 'QZ1'], [60, 30])).toEqual([300, 150]);
+    expect(convertir(1000, 'POURCENTAGE', ['FONDS_EUROS', 'QZ1'], [470, 30])).toEqual([47, 3]);
+    expect(convertir(300, 'POURCENTAGE', ['QZ1', 'QZ2'], [100, 100])).toEqual([33.33, 33.33]);
     expect(convertir(100, 'MONTANT', ['QZ1'], [Number.NaN])).toEqual([Number.NaN]);
   });
 });

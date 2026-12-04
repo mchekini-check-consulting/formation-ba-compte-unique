@@ -1,6 +1,8 @@
 package com.example.compteunique.versement;
 
 import java.math.BigDecimal;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -487,8 +489,12 @@ public class VersementsLibres {
 		return montant.movePointRight(2).longValueExact();
 	}
 
-	private static String euros(BigDecimal montant) {
-		return montant.setScale(2).toPlainString().replace('.', ',');
+	/** Montant du SMS avec espace des milliers, comme ailleurs (« 1 000,00 », recette PO du 04/12/2026). */
+	static String euros(BigDecimal montant) {
+		DecimalFormatSymbols symboles = new DecimalFormatSymbols();
+		symboles.setGroupingSeparator(' ');
+		symboles.setDecimalSeparator(',');
+		return new DecimalFormat("#,##0.00", symboles).format(montant);
 	}
 
 }

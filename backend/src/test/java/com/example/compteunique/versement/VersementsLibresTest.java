@@ -809,4 +809,19 @@ class VersementsLibresTest {
 		assertThat(service.preparer(JETON, AV).repartitionLibre()).isNull();
 	}
 
+	@Test
+	@DisplayName("Recette PO 04/12/2026 : SMS du versement avec l'espace des milliers (« 1 000,00 € »), comme ailleurs")
+	void smsAvecEspaceDesMilliers() {
+		UUID id = UUID.randomUUID();
+		saisir(id, AV, "1000");
+		service.envoyerCode(JETON, id);
+
+		ArgumentCaptor<java.util.function.UnaryOperator<String>> texte = ArgumentCaptor.captor();
+		verify(codes).envoyer(eq(compte), texte.capture());
+		assertThat(texte.getValue().apply("123456")).contains("votre versement de 1 000,00 € sur ")
+				.contains(" est 123456. Il est valable 5 minutes.");
+		assertThat(VersementsLibres.euros(new BigDecimal("1234567.5"))).isEqualTo("1 234 567,50");
+		assertThat(VersementsLibres.euros(new BigDecimal("60"))).isEqualTo("60,00");
+	}
+
 }

@@ -387,6 +387,36 @@ describe('VersementLibrePage', () => {
       expect(texte(o.page, 'calcule-2')).toBe('33,34\u00A0€');
     });
 
+    it('recette PO 04/12 : la bascule ne complète jamais une répartition ; « Retirer » nommé avec la ligne et le support', async () => {
+      const o = await enLibre();
+      await choisir(o, 'montant', '500');
+      (element(o.page, 'choix-NOUVELLE') as HTMLInputElement).dispatchEvent(new Event('change'));
+      await o.rafraichir();
+      element(o.page, 'ajouter-ligne')!.click();
+      await o.rafraichir();
+      await choisir(o, 'support-1', 'QZ0000000990');
+      expect(element(o.page, 'retirer-0')!.getAttribute('aria-label')).toBe('Retirer la ligne 1, Fonds en euros');
+      expect(element(o.page, 'retirer-1')!.getAttribute('aria-label')).toBe('Retirer la ligne 2, Private Equity');
+      await choisir(o, 'valeur-0', '60');
+      await choisir(o, 'valeur-1', '30');
+      element(o.page, 'saisie-montant')!.click();
+      await o.rafraichir();
+      expect([0, 1].map((i) => (element(o.page, `valeur-${i}`) as HTMLInputElement).value)).toEqual(['300,00', '150,00']);
+      expect(texte(o.page, 'erreur-repartition')).toBe('La répartition doit totaliser 100 %');
+      expect(continuer(o.page).disabled).toBe(true);
+      await choisir(o, 'montant', '1000');
+      await choisir(o, 'valeur-0', '470');
+      await choisir(o, 'valeur-1', '30');
+      element(o.page, 'saisie-pourcentage')!.click();
+      await o.rafraichir();
+      expect([0, 1].map((i) => (element(o.page, `valeur-${i}`) as HTMLInputElement).value)).toEqual(['47,00', '3,00']);
+      expect(texte(o.page, 'erreur-repartition')).toBe('La répartition doit totaliser 100 %');
+      expect(continuer(o.page).disabled).toBe(true);
+      element(o.page, 'ajouter-ligne')!.click();
+      await o.rafraichir();
+      expect(element(o.page, 'retirer-2')!.getAttribute('aria-label')).toBe('Retirer la ligne 3');
+    });
+
     it('critères 5 et 6 : répartition actuelle proposée par défaut avec ses montants ; sous le minimum : non proposée', async () => {
       const actuelle = [
         { codeSupport: 'FONDS_EUROS', nom: 'Fonds en euros', partPct: 60, nonCote: false },

@@ -85,10 +85,21 @@ export function calculer(montant: number, saisie: Saisie, codes: string[], valeu
   return { lignes, erreur: '' };
 }
 
-/** Bascule % ↔ € : les valeurs saisies sont converties pour le même montant versé (lignes illisibles vidées). */
+/**
+ * Bascule % ↔ € (PO, recette du 04/12/2026) : chaque ligne est convertie telle quelle, sans jamais compléter la
+ * répartition. La règle des centimes ne s'applique qu'à une répartition qui totalise déjà 100 % (ou le montant versé) ;
+ * sinon chaque ligne est arrondie au centime le plus proche et le total reste faux (message affiché). Lignes
+ * illisibles ou montant manquant : lignes vidées.
+ */
 export function convertir(montant: number, vers: Saisie, codes: string[], valeurs: number[]): number[] {
   if (valeurs.some((v) => Number.isNaN(v) || v < 0) || !(montant > 0)) {
     return valeurs.map(() => NaN);
+  }
+  const base = vers === 'MONTANT' ? 100 : montant;
+  const complete = Math.round(valeurs.reduce((a, b) => a + b, 0) * 100) === Math.round(base * 100);
+  if (!complete) {
+    const cible = vers === 'MONTANT' ? montant : 100;
+    return valeurs.map((v) => Math.round((Math.round(v * 100) * Math.round(cible * 100)) / Math.round(base * 100)) / 100);
   }
   return vers === 'MONTANT'
     ? selonParts(montant, codes, valeurs).map((l) => l.montant)
