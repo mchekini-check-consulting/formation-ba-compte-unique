@@ -314,14 +314,7 @@ public class VersementsLibres {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, REPARTITION_CHANGEE);
 		}
 		LocalDate encaissement = encaissement(maintenant);
-		boolean per = fiche.getProduit() == Produit.PER;
-		// PER-08 (CU-315, décision F) : estimation fiscale changée depuis le récapitulatif (plafond, TMI, autre versement
-		// signé) : refus, nouveau récapitulatif, rien n'est débité.
-		if (per && !fiscalite.confirmer(compte.getCustomerId(), naissance(compte), Origine.VERSEMENT_LIBRE,
-				fiche.getId().toString(), fiche.getNumeroContrat(), fiche.getMontant(), encaissement)) {
-			fiche.codeExpire();
-			throw new DemandeRefusee(HttpStatus.CONFLICT, ESTIMATION_CHANGEE);
-		}
+		exigerEstimationInchangee(fiche, compte, encaissement);
 		Compte aDebiter = comptesVerrouilles.verrouiller(compte.getId()).orElseThrow(CompteInaccessibleException::new);
 		long centimes = centimes(fiche.getMontant());
 		if (!aDebiter.isActif() || centimes > aDebiter.getSoldeCentimes()) {
@@ -332,9 +325,7 @@ public class VersementsLibres {
 		mouvements.save(Mouvement.versementEpargne(aDebiter.getId(), centimes, "Versement libre " + nom,
 				nom + " Hi-Tech Bank " + fiche.getNumeroContrat(), maintenant));
 		List<UUID> ids = gestion.passerVersementLibre(fiche.getNumeroContrat(), fiche.getId(), lignes);
-		if (per) {
-			fiscalite.signer(Origine.VERSEMENT_LIBRE, fiche.getId().toString(), fiche.getNumeroContrat());
-		}
+		signerEstimation(fiche);
 		if (Choix.NOUVELLE.name().equals(fiche.getChoixRepartition())) {
 			libre.valider(fiche.getNumeroContrat(), lignes);
 		}
@@ -347,6 +338,25 @@ public class VersementsLibres {
 		}
 		fiche.signer(maintenant, encaissement, ordres.dateExecutionPrevue(), ids, age, apres70);
 		return vue(fiche, compte);
+	}
+
+	/**
+	 * PER-08 (CU-315, décision F) : estimation fiscale changée depuis le récapitulatif (plafond, TMI, autre versement
+	 * signé) : refus, nouveau code à demander, rien n'est débité. Sans objet pour l'assurance vie.
+	 */
+	/** PER-08 (CU-315) : l'estimation du récapitulatif devient celle du versement signé (PER seulement). */
+	private void signerEstimation(VersementLibre fiche) {
+		if (fiche.getProduit() == Produit.PER) {
+			fiscalite.signer(Origine.VERSEMENT_LIBRE, fiche.getId().toString(), fiche.getNumeroContrat());
+		}
+	}
+
+	private void exigerEstimationInchangee(VersementLibre fiche, Compte compte, LocalDate encaissement) {
+		if (fiche.getProduit() == Produit.PER && !fiscalite.confirmer(compte.getCustomerId(), naissance(compte), Origine.VERSEMENT_LIBRE,
+				fiche.getId().toString(), fiche.getNumeroContrat(), fiche.getMontant(), encaissement)) {
+			fiche.codeExpire();
+			throw new DemandeRefusee(HttpStatus.CONFLICT, ESTIMATION_CHANGEE);
+		}
 	}
 
 	/**

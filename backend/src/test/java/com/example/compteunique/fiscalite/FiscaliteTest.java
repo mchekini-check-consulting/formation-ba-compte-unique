@@ -59,6 +59,23 @@ class FiscaliteTest {
 		return new Situation(BigDecimal.valueOf(plafond), annee, tmi, null, Fiscalite.SAISIE);
 	}
 
+	@Test
+	@DisplayName("Décision 2 : texte d'information du PO, joint à chaque estimation, quel que soit le cas")
+	void informationJointeATouteEstimation() {
+		String attendu = "Ces montants sont une estimation. La déduction n'est pas automatique : c'est vous qui la déclarez "
+				+ "sur votre déclaration de revenus. Le plafond restant ne tient compte que de vos versements chez "
+				+ "Hi-Tech Bank.";
+
+		assertThat(List.of(
+				Fiscalite.calculer(BigDecimal.valueOf(1000), AUJOURDHUI, NEE_EN_1980, situation(5_000, 2026, 30),
+						BigDecimal.ZERO),
+				Fiscalite.calculer(BigDecimal.valueOf(1000), AUJOURDHUI, NEE_EN_1980, null, BigDecimal.ZERO),
+				Fiscalite.calculer(BigDecimal.valueOf(1000), AUJOURDHUI, LocalDate.of(1950, 1, 1),
+						situation(5_000, 2026, 30), BigDecimal.ZERO)))
+				.extracting(Estimation::information)
+				.containsOnly(attendu);
+	}
+
 	private static BigDecimal euros(String montant) {
 		return new BigDecimal(montant);
 	}
