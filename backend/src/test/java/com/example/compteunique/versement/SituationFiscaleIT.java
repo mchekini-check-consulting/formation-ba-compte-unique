@@ -161,7 +161,8 @@ class SituationFiscaleIT {
 		assertThat(second.estimationFiscale().economieEstimee()).isEqualByComparingTo("60");
 		Map<String, Object> ligne = enregistrement(second.id());
 		assertThat(ligne).containsEntry("statut", "SIGNE").containsEntry("numero_contrat", per())
-				.containsEntry("annee", annee).containsEntry("compartiment", (short) 1);
+				.containsEntry("annee", annee);
+		assertThat(((Number) ligne.get("compartiment")).intValue()).isEqualTo(1);
 		assertThat((BigDecimal) ligne.get("part_deductible")).isEqualByComparingTo("200");
 		assertThat((BigDecimal) ligne.get("part_non_deductible")).isEqualByComparingTo("200");
 		assertThat(((java.sql.Date) ligne.get("date_encaissement")).toLocalDate()).isEqualTo(second.dateEncaissement());
