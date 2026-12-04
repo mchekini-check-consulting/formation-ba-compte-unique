@@ -1,10 +1,14 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
+import { lireMontant } from '../souscription/souscription-page';
 import { jourMois, montant } from '../suivi/suivi';
 import { FiscaliteService, SituationFiscale, TMI } from './fiscalite';
 
 const CHARGEMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être chargée. Réessayez.';
+/** Recette PO du 04/12/2026 : avertissement non bloquant au-dessus de ce montant. */
+export const SEUIL_PLAFOND_ELEVE = 100_000;
+export const PLAFOND_ELEVE = "Ce montant semble élevé. Vérifiez le plafond indiqué sur votre avis d'imposition.";
 const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être enregistrée. Réessayez.';
 
 // PER-08 (CU-315), décision A (PO, 04/12/2026) : page « Ma situation fiscale ». Plafond et TMI en vigueur avec leur date,
@@ -77,6 +81,10 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
                 [attr.aria-invalid]="!!erreurs()['plafondEuros']" [attr.aria-describedby]="erreurs()['plafondEuros'] ? id('plafond') : null" />
             </label>
             <app-erreur-champ pour="plafond" data-test="erreur-plafond" [message]="erreurs()['plafondEuros']" />
+            @if (plafondEleve()) {
+              <!-- Recette PO du 04/12/2026 : avertissement seulement, l'enregistrement reste possible. -->
+              <p class="info" role="status" id="plafond-eleve" data-test="avertissement-plafond">{{ messagePlafondEleve }}</p>
+            }
             <label for="annee">Année des versements concernés (sur votre avis : « plafond pour les cotisations versées en … »)
               <select id="annee" name="annee" data-test="saisie-annee" (change)="annee.set(nombre($event))"
                 [attr.aria-invalid]="!!erreurs()['anneePlafond']" [attr.aria-describedby]="erreurs()['anneePlafond'] ? id('annee') : null">
@@ -158,6 +166,9 @@ export class SituationFiscalePage implements OnInit {
   protected readonly envoi = signal(false);
   protected readonly euros = montant;
   protected readonly id = idErreur;
+  protected readonly messagePlafondEleve = PLAFOND_ELEVE;
+  /** Plafond saisi lisible et supérieur à 100 000 € : avertissement non bloquant. */
+  protected readonly plafondEleve = computed(() => lireMontant(this.plafond()) > SEUIL_PLAFOND_ELEVE);
 
   ngOnInit(): void {
     this.charger();

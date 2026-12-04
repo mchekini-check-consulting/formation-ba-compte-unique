@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { SituationFiscale } from './fiscalite';
-import { SituationFiscalePage } from './situation-fiscale-page';
+import { PLAFOND_ELEVE, SituationFiscalePage } from './situation-fiscale-page';
 
 const URL = '/api/backend/situation-fiscale';
 const INFORMATION = 'Ces montants sont une estimation. La déduction n’est pas automatique : c’est vous qui la déclarez sur votre déclaration de revenus. Le plafond restant ne tient compte que de vos versements chez Hi-Tech Bank.';
@@ -116,6 +116,30 @@ describe('SituationFiscalePage (PER-08, CU-315)', () => {
     envoi.flush(situation({ enVigueur: { plafondEuros: 52000, anneePlafond: 2026, tmi: 11, saisieLe: '2026-12-04T15:00:00+01:00', origine: 'SAISIE' } }));
     await rafraichir();
     expect(texte(page, 'plafond')).toBe('52 000,00 €');
+  });
+
+  it('recette PO 04/12 : au-dessus de 100 000 €, avertissement non bloquant ; 100 000 € ou moins, aucun message', async () => {
+    const { page, http, rafraichir } = await chargee();
+    expect(element(page, 'avertissement-plafond')).toBeNull();
+    saisir(page.querySelector<HTMLInputElement>('#plafond')!, '100 000');
+    await rafraichir();
+    expect(element(page, 'avertissement-plafond')).toBeNull();
+    saisir(page.querySelector<HTMLInputElement>('#plafond')!, '150 000');
+    await rafraichir();
+    expect(texte(page, 'avertissement-plafond')).toBe("Ce montant semble élevé. Vérifiez le plafond indiqué sur votre avis d'imposition.");
+    expect(PLAFOND_ELEVE).toBe("Ce montant semble élevé. Vérifiez le plafond indiqué sur votre avis d'imposition.");
+    // Non bloquant : l'enregistrement part et réussit.
+    expect((element(page, 'enregistrer') as HTMLButtonElement).disabled).toBe(false);
+    element(page, 'formulaire')!.dispatchEvent(new Event('submit'));
+    const envoi = http.expectOne({ method: 'POST', url: URL });
+    expect(envoi.request.body.plafondEuros).toBe('150 000');
+    envoi.flush(situation({ enVigueur: { plafondEuros: 150000, anneePlafond: 2026, tmi: 11, saisieLe: '2026-12-04T17:00:00+01:00', origine: 'SAISIE' } }));
+    await rafraichir();
+    expect(texte(page, 'plafond')).toBe('150 000,00 €');
+    expect(texte(page, 'avertissement-plafond')).toContain('Ce montant semble élevé.');
+    saisir(page.querySelector<HTMLInputElement>('#plafond')!, 'abc');
+    await rafraichir();
+    expect(element(page, 'avertissement-plafond')).toBeNull();
   });
 
   it('critère 6 : plafond négatif ou non numérique → message du serveur sous le champ, champ signalé invalide', async () => {
