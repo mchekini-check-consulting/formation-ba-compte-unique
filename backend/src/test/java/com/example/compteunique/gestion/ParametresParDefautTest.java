@@ -1,6 +1,7 @@
 package com.example.compteunique.gestion;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -45,9 +46,12 @@ class ParametresParDefautTest {
 		when(grille.findById(12L)).thenReturn(Optional.of(ligne));
 		when(quotas.findAll()).thenReturn(List.of(quota, quotaInchange));
 		when(quotas.findById(ProfilGestion.DYNAMIQUE)).thenReturn(Optional.of(quota));
+		ParametreGestionLibreRepository gestionLibre = mock(ParametreGestionLibreRepository.class);
+		ParametreGestionLibre minimum = new ParametreGestionLibre(new BigDecimal("50.00"), avant);
+		when(gestionLibre.findById(ParametreGestionLibre.UNIQUE)).thenReturn(Optional.of(minimum));
 		ParametresGestion parametres = new ParametresGestion(grille, quotas, mock(ParametreMandatRepository.class),
 				mock(ContratGestionRepository.class), dateMetier, journal,
-				mock(ParametresTarifaires.class));
+				mock(ParametresTarifaires.class), gestionLibre);
 
 		parametres.modifierGrille(12L, new BigDecimal("25.00"), new BigDecimal("12.00"), null);
 		parametres.modifierQuota(ProfilGestion.DYNAMIQUE, new BigDecimal("15.00"), null);
@@ -56,15 +60,23 @@ class ParametresParDefautTest {
 				"faible risque 25.00 %, non coté 12.00 %, fonds en euros 0 %");
 		verify(journal).enregistrer("/test/parametres", "Quota de non coté AV, DYNAMIQUE",
 				"non coté 8.00 %, fonds en euros 0 %", "non coté 15.00 %, fonds en euros 0 %");
+		// GL-01 (CU-525) : minimum par support de la gestion libre, modifiable sans changer le code.
+		parametres.modifierMinimumParSupport(new BigDecimal("75"));
+		assertThat(minimum.getMinimumParSupport()).isEqualByComparingTo("75");
+		verify(journal).enregistrer("/test/parametres", "Gestion libre, minimum par support",
+				"minimum par support 50.00 €", "minimum par support 75.00 €");
+		assertThatThrownBy(() -> parametres.modifierMinimumParSupport(new BigDecimal("-1")))
+				.hasMessage("Le minimum par support doit être positif, en euros et centimes.");
 
 		parametres.revenirAuxValeursParDefaut();
 
 		assertThat(ligne.getPartMinFaibleRisquePct()).isEqualByComparingTo("10");
 		assertThat(ligne.getPartMinNonCotePct()).isEqualByComparingTo("8");
 		assertThat(quota.getPartMinNonCotePct()).isEqualByComparingTo("8");
+		assertThat(minimum.getMinimumParSupport()).isEqualByComparingTo("50");
 		// Déjà aux valeurs par défaut : rien de plus à modifier ni à journaliser.
 		parametres.revenirAuxValeursParDefaut();
-		verify(journal, times(4)).enregistrer(eq("/test/parametres"), any(), any(), any());
+		verify(journal, times(6)).enregistrer(eq("/test/parametres"), any(), any(), any());
 	}
 
 }

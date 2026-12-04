@@ -95,7 +95,15 @@ public class GestionTestController {
 	}
 
 	public record Parametres(List<LigneGrille> grille, List<Quota> quotas, List<Mandat> mandats,
-			List<Contrat> contrats, List<Frais> frais) {
+			List<Contrat> contrats, List<Frais> frais, GestionLibre gestionLibre) {
+	}
+
+	/** GL-01 (CU-525) : minimum par support d'une répartition en gestion libre. */
+	public record GestionLibre(BigDecimal minimumParSupport, BigDecimal defautMinimumParSupport,
+			OffsetDateTime modifieLe) {
+	}
+
+	public record ModificationGestionLibre(BigDecimal minimumParSupport) {
 	}
 
 	/** Part du fonds en euros vide : inchangée. */
@@ -135,7 +143,7 @@ public class GestionTestController {
 				parametres.quotas().stream().map(GestionTestController::quota).toList(),
 				parametres.mandats().stream().map(this::mandat).toList(),
 				parametres.contrats().stream().map(GestionTestController::contrat).toList(),
-				frais.derniers().stream().map(GestionTestController::frais).toList());
+				frais.derniers().stream().map(GestionTestController::frais).toList(), gestionLibre(parametres.gestionLibre()));
 	}
 
 	@PutMapping("/grille/{id}")
@@ -148,6 +156,11 @@ public class GestionTestController {
 	public Quota modifierQuota(@PathVariable("profil") ProfilGestion profil,
 			@RequestBody ModificationQuota modification) {
 		return quota(parametres.modifierQuota(profil, modification.partMinNonCotePct(), modification.partFondsEurosPct()));
+	}
+
+	@PutMapping("/gestion-libre")
+	public GestionLibre modifierGestionLibre(@RequestBody ModificationGestionLibre modification) {
+		return gestionLibre(parametres.modifierMinimumParSupport(modification.minimumParSupport()));
 	}
 
 	@PutMapping("/mandats/{produit}")
@@ -263,6 +276,10 @@ public class GestionTestController {
 
 	private static OffsetDateTime paris(OffsetDateTime heure) {
 		return DateMetier.heureDeParis(heure);
+	}
+
+	private static GestionLibre gestionLibre(ParametreGestionLibre p) {
+		return new GestionLibre(p.getMinimumParSupport(), p.getDefautMinimumParSupport(), paris(p.getModifieLe()));
 	}
 
 	private static Quota quota(QuotaNonCoteAv q) {

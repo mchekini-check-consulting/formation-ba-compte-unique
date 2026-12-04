@@ -134,6 +134,25 @@ describe('Outils de recette', () => {
     http.verify();
   });
 
+  it('GL-01 (CU-525) : minimum par support de la gestion libre modifié sans changer le code, saisie invalide refusée', async () => {
+    const donnees = { grille: [], quotas: [], gestionLibre: { minimumParSupport: 50, defautMinimumParSupport: 50 } };
+    const { page, http, repondre, cliquer, alerte } = await ouvrir(ParametresTestPage);
+    await repondre('/tarifs', []);
+    await repondre('/gestion', donnees);
+    expect(page.querySelector('[data-test="minimum-par-support"]')?.textContent).toContain('valeur par défaut : 50 €');
+    const champ = page.querySelector<HTMLInputElement>('[data-test="minimum-par-support"] input')!;
+    champ.value = 'cinquante';
+    await cliquer('[data-test="minimum-par-support"] button');
+    expect(alerte()).toContain('montant en euros');
+    champ.value = '70';
+    await cliquer('[data-test="minimum-par-support"] button');
+    expect((await repondre('/gestion/gestion-libre', {})).body).toEqual({ minimumParSupport: 70 });
+    await repondre('/tarifs', []);
+    await repondre('/gestion', donnees);
+    expect(page.querySelector('[role=status]')?.textContent).toContain('Minimum par support modifié');
+    http.verify();
+  });
+
   it('CU-467 : page indisponible', async () => {
     const { repondre, alerte } = await ouvrir(ParametresTestPage);
     await repondre('/tarifs', {}, 404);

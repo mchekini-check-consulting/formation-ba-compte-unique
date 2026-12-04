@@ -24,7 +24,10 @@ class InterrupteursHelmTest {
 			// AV-09 (CU-334) / PER-10 (CU-317) : page /suivi (PO, 02/12/2026).
 			"FONCTIONNALITE_SUIVI_CONTRAT",
 			// AV-03 (CU-332) / PER-05 (CU-350) : page /versement-libre (PO, 02/12/2026, V14).
-			"FONCTIONNALITE_VERSEMENT_LIBRE");
+			"FONCTIONNALITE_VERSEMENT_LIBRE",
+			// GL-01 (CU-525) : répartition des versements libres en gestion libre, dans la page /versement-libre (PO,
+			// 03/12/2026, point 8). Le panneau « Ma répartition » du tunnel de souscription reste « Bientôt » (SOU-02).
+			"FONCTIONNALITE_REPARTITION_GESTION_LIBRE");
 
 	private static final Pattern INTERRUPTEUR = Pattern
 			.compile("- key: (FONCTIONNALITE_[A-Z_]+)\\s*\\n\\s*value: ([^\\n]+)");
@@ -64,6 +67,13 @@ class InterrupteursHelmTest {
 	@DisplayName("V14 (PO 02/12/2026) : versement libre activé en dev et qualif, désactivé en preprod et prod")
 	void versementLibreHorsPreprodEtProd() throws IOException {
 		assertThat(interrupteurs().get("FONCTIONNALITE_VERSEMENT_LIBRE"))
+				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
+	}
+
+	@Test
+	@DisplayName("GL-01 (PO 03/12/2026, point 8) : répartition en gestion libre activée en dev et qualif seulement")
+	void repartitionGestionLibreHorsPreprodEtProd() throws IOException {
+		assertThat(interrupteurs().get("FONCTIONNALITE_REPARTITION_GESTION_LIBRE"))
 				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
 	}
 

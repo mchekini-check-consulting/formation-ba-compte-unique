@@ -53,7 +53,7 @@ class FraisEtParametresTest {
 	private final FraisDuMandat frais = new FraisDuMandat(contrats, fraisRepo, taux, positions, catalogue,
 			dateMetier, changements, journal);
 	private final ParametresGestion parametres = new ParametresGestion(grille, quotas, mandats, contrats, dateMetier,
-			journal, tarifs);
+			journal, tarifs, mock(ParametreGestionLibreRepository.class));
 
 	private ContratGestion contrat;
 

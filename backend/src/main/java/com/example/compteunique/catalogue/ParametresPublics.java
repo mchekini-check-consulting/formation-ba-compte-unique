@@ -60,7 +60,7 @@ public class ParametresPublics {
 	private final FondsEuros fondsEurosPer;
 	private final Map<String, String> familles;
 	private final Map<Produit, BigDecimal> fraisEntree = new EnumMap<>(Produit.class);
-	private final Map<String, String> mentions = new LinkedHashMap<>();
+	private final Map<String, String> mentionsRenseignees = new LinkedHashMap<>();
 	private final Map<String, String> infoBulles = new LinkedHashMap<>();
 
 	@Autowired
@@ -82,7 +82,7 @@ public class ParametresPublics {
 		for (String cle : MENTIONS) {
 			String texte = configuration.getProperty("app.mentions." + cle, "").strip();
 			if (!texte.isEmpty()) {
-				this.mentions.put(cle, texte);
+				this.mentionsRenseignees.put(cle, texte);
 			}
 		}
 		for (String cle : INFO_BULLES) {
@@ -106,7 +106,7 @@ public class ParametresPublics {
 		}
 		return new Vue(frais, fondsEurosAv.avecFrais(tarifs.taux(Produit.AV, TypeFrais.FONDS_EUROS)),
 				fondsEurosPer.avecFrais(tarifs.taux(Produit.PER, TypeFrais.FONDS_EUROS)), familles, Collections.unmodifiableMap(fraisEntree),
-				Collections.unmodifiableMap(mentions), Collections.unmodifiableMap(infoBulles));
+				Collections.unmodifiableMap(mentionsRenseignees), Collections.unmodifiableMap(infoBulles));
 	}
 
 	private static FondsEuros fonds(String tauxBrutVise, String date, String tauxServi) {

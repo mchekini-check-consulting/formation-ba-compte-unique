@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
-import { PreparationVersement, VersementLibre } from './versement-libre';
+import { PreparationVersement, RepartitionLibre, VersementLibre } from './versement-libre';
 import { VersementLibrePage } from './versement-libre-page';
 
 const URL = '/api/backend/versements-libres';
@@ -110,7 +110,7 @@ describe('VersementLibrePage', () => {
 
   it('V1 : récapitulatif : montant, compte débité, répartition (non coté signalé), date prévue, « Sans frais », « Non déductible du revenu »', async () => {
     const { page, corps } = await auRecapitulatif();
-    expect(corps).toEqual({ id: expect.any(String), numeroContrat: 'AV-1A2B3C4D', montant: 1000 });
+    expect(corps).toEqual({ id: expect.any(String), numeroContrat: 'AV-1A2B3C4D', montant: 1000, repartition: null });
     expect(texte(page, 'recap-montant')).toContain('1\u00A0000,00\u00A0€');
     expect(texte(page, 'recap-compte')).toBe('Compte courant Hi-Tech Bank FR76 **** 1234');
     expect(texte(page, 'recap-date')).toBe('03/12/2026');
@@ -201,7 +201,7 @@ describe('VersementLibrePage', () => {
     await rafraichir();
     element(page, 'etape-montant')!.dispatchEvent(new Event('submit'));
     const saisie = http.expectOne(URL);
-    expect(saisie.request.body).toEqual({ id, numeroContrat: 'AV-1A2B3C4D', montant: 500 });
+    expect(saisie.request.body).toEqual({ id, numeroContrat: 'AV-1A2B3C4D', montant: 500, repartition: null });
   });
 
   it('Solde insuffisant ou profil non validé (409) : message du serveur en haut ; minimum refusé par le serveur : sous le champ', async () => {
@@ -255,6 +255,33 @@ describe('VersementLibrePage', () => {
     erreur.http.expectOne('/api/backend/gestion/contrats').flush(null, { status: 500, statusText: 'Erreur' });
     await erreur.rafraichir();
     expect(texte(erreur.page, 'erreur-page')).toBe('Votre demande n’a pas pu être enregistrée. Réessayez.');
+    // Recette PO du 04/12/2026 : jamais « Vous n'avez pas encore de PER ni d'assurance vie » après une erreur.
+    expect(element(erreur.page, 'aucun-contrat')).toBeNull();
+    expect(element(erreur.page, 'choix-contrat')).toBeNull();
+    element(erreur.page, 'reessayer')!.click();
+    erreur.http.expectOne('/api/backend/gestion/contrats').flush([
+      { produit: 'PER', numeroContrat: 'PER-1E093D88', ouvertLe: '2026-11-27T22:30:00Z', mode: 'LIBRE', profil: 'EQUILIBRE' },
+    ]);
+    await erreur.rafraichir();
+    expect(element(erreur.page, 'erreur-page')).toBeNull();
+    expect(erreur.page.querySelectorAll('[data-test="choix-contrat"] a')).toHaveLength(1);
+  });
+
+  it('Recette PO 04/12 (critère 10) : erreur au chargement du contrat → message et « Réessayer » seulement, puis page chargée', async () => {
+    const { page, http, rafraichir } = await ouvrir({ contrat: 'AV-TEST-7D1F67DA' });
+    http.expectOne(`${URL}?contrat=AV-TEST-7D1F67DA`).flush(null, { status: 500, statusText: 'Erreur' });
+    await rafraichir();
+    expect(texte(page, 'erreur-page')).toBe('Votre demande n’a pas pu être enregistrée. Réessayez.');
+    expect(element(page, 'aucun-contrat')).toBeNull();
+    expect(element(page, 'choix-contrat')).toBeNull();
+    expect(element(page, 'etape-montant')).toBeNull();
+    element(page, 'reessayer')!.click();
+    await rafraichir();
+    expect(texte(page, 'chargement')).toBe('Chargement…');
+    http.expectOne(`${URL}?contrat=AV-TEST-7D1F67DA`).flush(preparation({ numeroContrat: 'AV-TEST-7D1F67DA' }));
+    await rafraichir();
+    expect(element(page, 'echec-chargement')).toBeNull();
+    expect(element(page, 'etape-montant')).not.toBeNull();
   });
 
   it('Gestion libre : récapitulatif « gestion libre », 100 % fonds en euros', async () => {
@@ -263,5 +290,207 @@ describe('VersementLibrePage', () => {
     }));
     expect(texte(page, 'recapitulatif')).toContain('gestion libre');
     expect(page.querySelectorAll('[data-test="repartition"] tbody tr')).toHaveLength(1);
+  });
+
+  // GL-01 (CU-525), décisions PO du 03/12/2026 : répartition d'un versement libre en gestion libre.
+  describe('GL-01 : répartition en gestion libre', () => {
+    const SUPPORTS = '/api/backend/catalogue/supports?produit=PER';
+    const libre = (modif: Partial<RepartitionLibre> = {}): PreparationVersement => preparation({
+      numeroContrat: 'PER-1E093D88', produit: 'PER', mode: 'LIBRE', profil: 'EQUILIBRE', nonDeductible: false,
+      repartitionLibre: { active: true, profilValide: true, minimumParSupport: 50, actuelle: [], actuelleIndisponible: null, ...modif },
+    });
+    const support = (codeIsin: string, nom: string, nonCote = false) => ({
+      codeIsin, nom, categorie: 'Actions', niveauRisque: 3, fraisSupportPct: 0.5, valeurLiquidative: 100, dateVl: '2026-12-03',
+      nonCote, label: null, periodiciteVl: null,
+    });
+
+    async function enLibre(prep: PreparationVersement = libre()) {
+      const ouverte = await surContrat(prep);
+      if (prep.repartitionLibre?.profilValide) {
+        ouverte.http.expectOne(SUPPORTS).flush({
+          produit: 'PER', profilValide: true, profilInvestisseur: 'EQUILIBRE', fraisContratPct: 0.7, message: null,
+          supports: [support('QZ0000000215', 'Crédit Euro ISR'), support('QZ0000000990', 'Private Equity', true)],
+        });
+        await ouverte.rafraichir();
+      }
+      return ouverte;
+    }
+
+    const continuer = (page: HTMLElement) => element(page, 'continuer') as HTMLButtonElement;
+    async function choisir(o: Awaited<ReturnType<typeof enLibre>>, test: string, valeur: string) {
+      const champ = element(o.page, test) as HTMLInputElement | HTMLSelectElement;
+      champ.value = valeur;
+      champ.dispatchEvent(new Event(champ.tagName === 'SELECT' ? 'change' : 'input'));
+      await o.rafraichir();
+    }
+
+    it('critère 9 : aucune répartition (cas PER-1E093D88) : « Fonds en euros » par défaut avec le message de la story', async () => {
+      const o = await enLibre();
+      await choisir(o, 'montant', '500');
+      expect((element(o.page, 'choix-FONDS_EUROS') as HTMLInputElement).checked).toBe(true);
+      expect(element(o.page, 'choix-ACTUELLE')).toBeNull();
+      expect(texte(o.page, 'message-fonds-euros')).toBe('Votre versement est placé sur le fonds en euros. Vous pouvez choisir vos supports à tout moment.');
+      element(o.page, 'etape-montant')!.dispatchEvent(new Event('submit'));
+      expect(o.http.expectOne(URL).request.body.repartition).toEqual({ choix: 'FONDS_EUROS', saisie: null, lignes: null });
+    });
+
+    it('critères 1 et 2 : nouvelle répartition 60 / 40 sur 1 000 € ; total ≠ 100 % → message, « Continuer » désactivé', async () => {
+      const o = await enLibre();
+      await choisir(o, 'montant', '1000');
+      (element(o.page, 'choix-NOUVELLE') as HTMLInputElement).dispatchEvent(new Event('change'));
+      await o.rafraichir();
+      element(o.page, 'ajouter-ligne')!.click();
+      await o.rafraichir();
+      await choisir(o, 'valeur-0', '60');
+      await choisir(o, 'support-1', 'QZ0000000990');
+      expect(element(o.page, 'non-cote-1')?.textContent).toBe('non coté');
+      expect(element(o.page, 'erreur-repartition')).toBeNull();
+      await choisir(o, 'valeur-1', '30');
+      expect(texte(o.page, 'erreur-repartition')).toBe('La répartition doit totaliser 100 %');
+      expect(continuer(o.page).disabled).toBe(true);
+      await choisir(o, 'valeur-1', '40');
+      expect(texte(o.page, 'calcule-0')).toBe('600,00\u00A0€');
+      expect(texte(o.page, 'calcule-1')).toBe('400,00\u00A0€');
+      expect(continuer(o.page).disabled).toBe(false);
+      element(o.page, 'etape-montant')!.dispatchEvent(new Event('submit'));
+      const saisie = o.http.expectOne(URL);
+      expect(saisie.request.body.repartition).toEqual({
+        choix: 'NOUVELLE', saisie: 'POURCENTAGE',
+        lignes: [{ codeSupport: 'FONDS_EUROS', valeur: 60 }, { codeSupport: 'QZ0000000990', valeur: 40 }],
+      });
+      saisie.flush(versement({
+        numeroContrat: 'PER-1E093D88', produit: 'PER', mode: 'LIBRE', choixRepartition: 'NOUVELLE', repartition: [
+          { codeSupport: 'FONDS_EUROS', nom: 'Fonds en euros', montant: 600, nonCote: false, partPct: 60 },
+          { codeSupport: 'QZ0000000990', nom: 'Private Equity', montant: 400, nonCote: true, partPct: 40 },
+        ],
+      }));
+      await o.rafraichir();
+      expect([...o.page.querySelectorAll('[data-test="recap-part"]')].map((c) => c.textContent)).toEqual(['60\u00A0%', '40\u00A0%']);
+      expect(texte(o.page, 'repartition')).toContain('Private Equity non coté');
+    });
+
+    it('critère 3 et paramètre : ligne sous le minimum (75 €) → « Le montant minimum par support est de 75 € »', async () => {
+      const o = await enLibre(libre({ minimumParSupport: 75 }));
+      await choisir(o, 'montant', '500');
+      (element(o.page, 'choix-NOUVELLE') as HTMLInputElement).dispatchEvent(new Event('change'));
+      await o.rafraichir();
+      element(o.page, 'saisie-montant')!.click();
+      await o.rafraichir();
+      element(o.page, 'ajouter-ligne')!.click();
+      await o.rafraichir();
+      await choisir(o, 'valeur-0', '440');
+      await choisir(o, 'support-1', 'QZ0000000215');
+      await choisir(o, 'valeur-1', '60');
+      expect(texte(o.page, 'erreur-repartition')).toBe('Le montant minimum par support est de 75 €');
+      expect(continuer(o.page).disabled).toBe(true);
+      element(o.page, 'retirer-1')!.click();
+      await o.rafraichir();
+      await choisir(o, 'valeur-0', '500');
+      expect(texte(o.page, 'calcule-0')).toBe('100\u00A0%');
+      expect(continuer(o.page).disabled).toBe(false);
+    });
+
+    it('PO : bascule % ↔ € : valeurs converties pour le montant versé, 33,33 / 33,33 / 33,34 % sur 100 €', async () => {
+      const o = await enLibre(libre({ minimumParSupport: 0 }));
+      await choisir(o, 'montant', '100');
+      (element(o.page, 'choix-NOUVELLE') as HTMLInputElement).dispatchEvent(new Event('change'));
+      await o.rafraichir();
+      element(o.page, 'ajouter-ligne')!.click();
+      element(o.page, 'ajouter-ligne')!.click();
+      await o.rafraichir();
+      await choisir(o, 'support-0', 'QZ0000000215');
+      await choisir(o, 'support-1', 'FONDS_EUROS');
+      await choisir(o, 'support-2', 'QZ0000000990');
+      await choisir(o, 'valeur-0', '33,33');
+      await choisir(o, 'valeur-1', '33,33');
+      await choisir(o, 'valeur-2', '33,34');
+      element(o.page, 'saisie-montant')!.click();
+      await o.rafraichir();
+      expect([0, 1, 2].map((i) => (element(o.page, `valeur-${i}`) as HTMLInputElement).value)).toEqual(['33,33', '33,33', '33,34']);
+      expect(element(o.page, 'saisie-montant')!.getAttribute('aria-pressed')).toBe('true');
+      element(o.page, 'saisie-montant')!.click();
+      element(o.page, 'saisie-pourcentage')!.click();
+      await o.rafraichir();
+      expect(texte(o.page, 'calcule-2')).toBe('33,34\u00A0€');
+    });
+
+    it('recette PO 04/12 : la bascule ne complète jamais une répartition ; « Retirer » nommé avec la ligne et le support', async () => {
+      const o = await enLibre();
+      await choisir(o, 'montant', '500');
+      (element(o.page, 'choix-NOUVELLE') as HTMLInputElement).dispatchEvent(new Event('change'));
+      await o.rafraichir();
+      element(o.page, 'ajouter-ligne')!.click();
+      await o.rafraichir();
+      await choisir(o, 'support-1', 'QZ0000000990');
+      expect(element(o.page, 'retirer-0')!.getAttribute('aria-label')).toBe('Retirer la ligne 1, Fonds en euros');
+      expect(element(o.page, 'retirer-1')!.getAttribute('aria-label')).toBe('Retirer la ligne 2, Private Equity');
+      await choisir(o, 'valeur-0', '60');
+      await choisir(o, 'valeur-1', '30');
+      element(o.page, 'saisie-montant')!.click();
+      await o.rafraichir();
+      expect([0, 1].map((i) => (element(o.page, `valeur-${i}`) as HTMLInputElement).value)).toEqual(['300,00', '150,00']);
+      expect(texte(o.page, 'erreur-repartition')).toBe('La répartition doit totaliser 100 %');
+      expect(continuer(o.page).disabled).toBe(true);
+      await choisir(o, 'montant', '1000');
+      await choisir(o, 'valeur-0', '470');
+      await choisir(o, 'valeur-1', '30');
+      element(o.page, 'saisie-pourcentage')!.click();
+      await o.rafraichir();
+      expect([0, 1].map((i) => (element(o.page, `valeur-${i}`) as HTMLInputElement).value)).toEqual(['47,00', '3,00']);
+      expect(texte(o.page, 'erreur-repartition')).toBe('La répartition doit totaliser 100 %');
+      expect(continuer(o.page).disabled).toBe(true);
+      element(o.page, 'ajouter-ligne')!.click();
+      await o.rafraichir();
+      expect(element(o.page, 'retirer-2')!.getAttribute('aria-label')).toBe('Retirer la ligne 3');
+    });
+
+    it('critères 5 et 6 : répartition actuelle proposée par défaut avec ses montants ; sous le minimum : non proposée', async () => {
+      const actuelle = [
+        { codeSupport: 'FONDS_EUROS', nom: 'Fonds en euros', partPct: 60, nonCote: false },
+        { codeSupport: 'QZ0000000990', nom: 'Private Equity', partPct: 40, nonCote: true },
+      ];
+      const o = await enLibre(libre({ actuelle }));
+      await choisir(o, 'montant', '500');
+      expect((element(o.page, 'choix-ACTUELLE') as HTMLInputElement).checked).toBe(true);
+      expect(element(o.page, 'choix-FONDS_EUROS')).toBeNull();
+      expect(texte(o.page, 'lignes-actuelles')).toContain('Private Equity non coté : 40\u00A0% · 200,00\u00A0€');
+      await choisir(o, 'montant', '100');
+      expect(element(o.page, 'choix-ACTUELLE')).toBeNull();
+      expect(texte(o.page, 'actuelle-indisponible')).toBe('Avec ce montant, votre répartition actuelle placerait moins de 50 € sur un support. Choisissez une nouvelle répartition ou augmentez le montant.');
+      expect(continuer(o.page).disabled).toBe(true);
+      await choisir(o, 'montant', '500');
+      element(o.page, 'etape-montant')!.dispatchEvent(new Event('submit'));
+      expect(o.http.expectOne(URL).request.body.repartition).toEqual({ choix: 'ACTUELLE', saisie: null, lignes: null });
+    });
+
+    it('critère 8 : support de la répartition actuelle retiré → message, « Nouvelle répartition » seule', async () => {
+      const message = 'Un support de votre répartition n\'est plus disponible. Choisissez une nouvelle répartition.';
+      const o = await enLibre(libre({
+        actuelle: [{ codeSupport: 'QZ0000000215', nom: 'Crédit Euro ISR', partPct: 100, nonCote: false }], actuelleIndisponible: message,
+      }));
+      expect(texte(o.page, 'actuelle-indisponible')).toBe(message);
+      expect(o.page.querySelectorAll('input[type=radio]')).toHaveLength(1);
+      expect((element(o.page, 'choix-NOUVELLE') as HTMLInputElement).checked).toBe(true);
+    });
+
+    it('critère 10 : profil à revalider → fonds en euros seulement, catalogue non demandé', async () => {
+      const o = await enLibre(libre({ profilValide: false }));
+      expect(texte(o.page, 'profil-a-revalider')).toBe('Votre profil investisseur est à revalider : votre versement est placé sur le fonds en euros. Mettez à jour votre profil pour choisir vos supports.');
+      expect(element(o.page, 'mettre-a-jour-profil')!.getAttribute('href')).toBe('/profil');
+      expect(o.page.querySelectorAll('input[type=radio]')).toHaveLength(0);
+      o.http.verify();
+    });
+
+    it('interrupteur fermé (preprod, prod) ou catalogue indisponible : pas d’étape de répartition, ou fonds en euros seul', async () => {
+      const fermee = await surContrat(libre({ active: false }));
+      expect(element(fermee.page, 'repartition-libre')).toBeNull();
+      TestBed.resetTestingModule();
+      const o = await surContrat(libre());
+      o.http.expectOne(SUPPORTS).flush({}, { status: 503, statusText: 'Indisponible' });
+      await o.rafraichir();
+      (element(o.page, 'choix-NOUVELLE') as HTMLInputElement).dispatchEvent(new Event('change'));
+      await o.rafraichir();
+      expect((element(o.page, 'support-0') as HTMLSelectElement).options).toHaveLength(2);
+    });
   });
 });

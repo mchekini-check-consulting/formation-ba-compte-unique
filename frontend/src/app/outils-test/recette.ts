@@ -29,9 +29,16 @@ export interface QuotaTest {
   defautNonCotePct: number | null;
 }
 
+/** GL-01 (CU-525) : minimum par support d'une répartition en gestion libre. */
+export interface GestionLibreTest {
+  minimumParSupport: number;
+  defautMinimumParSupport: number;
+}
+
 export interface ParametresTest {
   grille: LigneGrille[];
   quotas: QuotaTest[];
+  gestionLibre?: GestionLibreTest;
 }
 
 export type TypeFrais = 'UNITES_DE_COMPTE' | 'FONDS_EUROS' | 'GESTION_PILOTEE' | 'MANDAT';
@@ -181,6 +188,10 @@ export class RecetteService {
 
   modifierQuota(profil: ProfilTest, partMinNonCotePct: number): Observable<unknown> {
     return this.http.put(`${this.base}/gestion/quotas/${profil}`, { partMinNonCotePct });
+  }
+
+  modifierMinimumParSupport(minimumParSupport: number): Observable<unknown> {
+    return this.http.put(`${this.base}/gestion/gestion-libre`, { minimumParSupport });
   }
 
   valeursParDefaut(): Observable<ParametresTest> {

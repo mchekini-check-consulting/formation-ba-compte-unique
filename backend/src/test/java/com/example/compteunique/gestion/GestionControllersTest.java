@@ -118,6 +118,9 @@ class GestionControllersTest {
 		when(frais.derniers()).thenReturn(List.of(calcule));
 		when(parametres.modifierGrille(anyLong(), any(), any(), any())).thenReturn(ligne);
 		when(parametres.modifierQuota(any(), any(), any())).thenReturn(quota);
+		ParametreGestionLibre minimum = new ParametreGestionLibre(new BigDecimal("50.00"), OffsetDateTime.now());
+		when(parametres.gestionLibre()).thenReturn(minimum);
+		when(parametres.modifierMinimumParSupport(any())).thenReturn(minimum);
 		when(parametres.modifierMandat(any(), any(), any())).thenReturn(mandat);
 		when(frais.calculer("PER-TEST-1")).thenReturn(calcule);
 
@@ -139,6 +142,9 @@ class GestionControllersTest {
 				.isEqualTo(ProfilGestion.DYNAMIQUE);
 		assertThat(routesTest.modifierQuota(ProfilGestion.DYNAMIQUE, new ModificationQuota(BigDecimal.ONE, null)).profil())
 				.isEqualTo(ProfilGestion.DYNAMIQUE);
+		assertThat(tout.gestionLibre().minimumParSupport()).isEqualByComparingTo("50");
+		assertThat(routesTest.modifierGestionLibre(new GestionTestController.ModificationGestionLibre(BigDecimal.TEN))
+				.defautMinimumParSupport()).isEqualByComparingTo("50");
 		assertThat(routesTest.modifierMandat(Produit.PER, new ModificationMandat(BigDecimal.ONE, BigDecimal.ONE))
 				.produit()).isEqualTo(Produit.PER);
 		assertThat(routesTest.calculer(new DemandeFrais("PER-TEST-1")).ecartEtablissement()).isZero();
@@ -174,6 +180,8 @@ class GestionControllersTest {
 	@DisplayName("/test/gestion sans session : contrat de test par identifiant, versement réparti, frais du mandat, valeurs "
 			+ "par défaut, signalements avec le nom du support")
 	void routesDeRecette() {
+		when(parametres.gestionLibre())
+				.thenReturn(new ParametreGestionLibre(new BigDecimal("50.00"), OffsetDateTime.now()));
 		UUID cliente = UUID.randomUUID();
 		com.example.compteunique.compte.Compte compte = mock(com.example.compteunique.compte.Compte.class);
 		when(compte.getCustomerId()).thenReturn(cliente);

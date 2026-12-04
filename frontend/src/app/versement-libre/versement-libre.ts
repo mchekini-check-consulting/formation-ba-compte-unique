@@ -3,6 +3,34 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
 import { ModeGestion, Produit, ProfilGestion } from '../gestion/gestion';
+import { Choix, Saisie } from './repartition';
+
+/** GL-01 (CU-525) : une ligne de la dernière répartition validée du contrat. */
+export interface LigneActuelle {
+  codeSupport: string;
+  nom: string;
+  partPct: number;
+  nonCote: boolean;
+}
+
+/** GL-01 : étape de répartition d'un contrat en gestion libre (null en gestion pilotée ou sous mandat). */
+export interface RepartitionLibre {
+  /** Interrupteur « repartition-gestion-libre » : fermé, le versement va au fonds en euros (V5). */
+  active: boolean;
+  /** Profil non validé : fonds en euros seulement (CU-10). */
+  profilValide: boolean;
+  minimumParSupport: number;
+  actuelle: LigneActuelle[];
+  /** « Selon ma répartition actuelle » impossible : pourquoi (support retiré ou inadapté). */
+  actuelleIndisponible: string | null;
+}
+
+/** GL-01 : choix envoyé avec le montant (vide : fonds en euros). */
+export interface DemandeRepartition {
+  choix: Choix;
+  saisie: Saisie | null;
+  lignes: { codeSupport: string; valeur: number }[] | null;
+}
 
 /** Étape « montant » : contrat, compte courant débité (V3), minimum (V2) et mentions. */
 export interface PreparationVersement {
@@ -15,6 +43,7 @@ export interface PreparationVersement {
   soldeCentimes: number;
   /** Assurance vie : « Non déductible du revenu » ; rien sur la déductibilité pour le PER (PER-08, PER-25). */
   nonDeductible: boolean;
+  repartitionLibre?: RepartitionLibre | null;
 }
 
 export interface LigneRepartition {
@@ -22,6 +51,8 @@ export interface LigneRepartition {
   nom: string;
   montant: number;
   nonCote: boolean;
+  /** Gestion libre : part en % (GL-01). */
+  partPct?: number | null;
 }
 
 /** Récapitulatif (A_SIGNER) ou confirmation (SIGNE) d'un versement libre. */
@@ -40,6 +71,8 @@ export interface VersementLibre {
   signeLe: string | null;
   dateEncaissement: string | null;
   nonDeductible: boolean;
+  /** GL-01 : FONDS_EUROS, ACTUELLE ou NOUVELLE en gestion libre ; null sinon. */
+  choixRepartition?: Choix | null;
 }
 
 export const MINIMUM = 60;
@@ -57,8 +90,8 @@ export class VersementLibreService {
     return this.http.get<PreparationVersement>(this.url, { params: { contrat }, withCredentials: true });
   }
 
-  saisir(id: string, numeroContrat: string, montant: number): Observable<VersementLibre> {
-    return this.http.post<VersementLibre>(this.url, { id, numeroContrat, montant }, { withCredentials: true });
+  saisir(id: string, numeroContrat: string, montant: number, repartition: DemandeRepartition | null = null): Observable<VersementLibre> {
+    return this.http.post<VersementLibre>(this.url, { id, numeroContrat, montant, repartition }, { withCredentials: true });
   }
 
   envoyerCode(id: string): Observable<VersementLibre> {

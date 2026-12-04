@@ -60,6 +60,10 @@ class VersementsLibresControllerTest {
 		assertThat(profil.getBody().message())
 				.isEqualTo("Ce versement n'est pas possible tant que votre profil n'est pas validé.");
 
+		var repartition = routes.repartition(new com.example.compteunique.gestion.RepartitionGestionLibre.RepartitionRefusee(
+				"La répartition doit totaliser 100 %", false));
+		assertThat(repartition.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+		assertThat(repartition.getBody().message()).isEqualTo("La répartition doit totaliser 100 %");
 		assertThat(routes.inadapte(new SupportInadapte()).getStatusCode())
 				.isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
 		assertThat(routes.inadapte(new AllocationImpossible("impossible")).getBody().message()).isEqualTo("impossible");
