@@ -78,7 +78,7 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
               <span class="aide">Total imprimé sur votre avis d’imposition : il peut dépasser 37 680 €.</span>
               <input id="plafond" name="plafond" type="text" inputmode="decimal" autocomplete="off" data-test="saisie-plafond"
                 [value]="plafond()" (input)="plafond.set(valeur($event))"
-                [attr.aria-invalid]="!!erreurs()['plafondEuros']" [attr.aria-describedby]="erreurs()['plafondEuros'] ? id('plafond') : null" />
+                [attr.aria-invalid]="!!erreurs()['plafondEuros']" [attr.aria-describedby]="descriptionPlafond()" />
             </label>
             <app-erreur-champ pour="plafond" data-test="erreur-plafond" [message]="erreurs()['plafondEuros']" />
             @if (plafondEleve()) {
@@ -169,6 +169,11 @@ export class SituationFiscalePage implements OnInit {
   protected readonly messagePlafondEleve = PLAFOND_ELEVE;
   /** Plafond saisi lisible et supérieur à 100 000 € : avertissement non bloquant. */
   protected readonly plafondEleve = computed(() => lireMontant(this.plafond()) > SEUIL_PLAFOND_ELEVE);
+  /** Erreur et avertissement liés au champ pour les lecteurs d'écran (recette PO du 04/12/2026). */
+  protected readonly descriptionPlafond = computed(() => {
+    const ids = [this.erreurs()['plafondEuros'] ? idErreur('plafond') : '', this.plafondEleve() ? 'plafond-eleve' : ''].filter(Boolean);
+    return ids.length ? ids.join(' ') : null;
+  });
 
   ngOnInit(): void {
     this.charger();

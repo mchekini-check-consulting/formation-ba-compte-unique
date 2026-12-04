@@ -124,8 +124,11 @@ describe('SituationFiscalePage (PER-08, CU-315)', () => {
     saisir(page.querySelector<HTMLInputElement>('#plafond')!, '100 000');
     await rafraichir();
     expect(element(page, 'avertissement-plafond')).toBeNull();
+    expect(page.querySelector('#plafond')?.getAttribute('aria-describedby')).toBeNull();
     saisir(page.querySelector<HTMLInputElement>('#plafond')!, '150 000');
     await rafraichir();
+    expect(page.querySelector('#plafond')?.getAttribute('aria-describedby')).toBe('plafond-eleve');
+    expect(element(page, 'avertissement-plafond')?.id).toBe('plafond-eleve');
     expect(texte(page, 'avertissement-plafond')).toBe("Ce montant semble élevé. Vérifiez le plafond indiqué sur votre avis d'imposition.");
     expect(PLAFOND_ELEVE).toBe("Ce montant semble élevé. Vérifiez le plafond indiqué sur votre avis d'imposition.");
     // Non bloquant : l'enregistrement part et réussit.
@@ -137,6 +140,10 @@ describe('SituationFiscalePage (PER-08, CU-315)', () => {
     await rafraichir();
     expect(texte(page, 'plafond')).toBe('150 000,00 €');
     expect(texte(page, 'avertissement-plafond')).toContain('Ce montant semble élevé.');
+    saisir(page.querySelector<HTMLInputElement>('#plafond')!, '100 000');
+    await rafraichir();
+    expect(element(page, 'avertissement-plafond')).toBeNull();
+    expect(page.querySelector('#plafond')?.getAttribute('aria-describedby')).toBeNull();
     saisir(page.querySelector<HTMLInputElement>('#plafond')!, 'abc');
     await rafraichir();
     expect(element(page, 'avertissement-plafond')).toBeNull();
