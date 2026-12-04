@@ -227,6 +227,9 @@ applications:
       # CU-525 GL-01 : panneau « Ma répartition » de l'étape « Mes supports » (gestion libre).
       - key: FONCTIONNALITE_REPARTITION_GESTION_LIBRE
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
+      # PER-08 (CU-315) : part déductible des versements PER et page « Ma situation fiscale ».
+      - key: FONCTIONNALITE_SITUATION_FISCALE
+        value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
       # PER-12 (CU-319) et AV-08 (CU-339) : boutons « Arbitrer » d'un contrat.
       - key: FONCTIONNALITE_ARBITRAGE
         value: "false"

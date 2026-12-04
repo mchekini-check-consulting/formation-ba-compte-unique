@@ -32,6 +32,9 @@ import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.decouverte.DocumentsProduits;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.fiscalite.Fiscalite;
+import com.example.compteunique.fiscalite.Fiscalite.Estimation;
+import com.example.compteunique.fiscalite.Fiscalite.Origine;
 import com.example.compteunique.gestion.ModeDeGestion;
 import com.example.compteunique.gestion.ProfilGestion;
 import com.example.compteunique.logging.Loggable;
@@ -89,6 +92,8 @@ public class SouscriptionService {
 	static final String VERSEMENT_REQUIS = "Indiquez d'abord votre premier versement.";
 	static final String CODE_REQUIS = "Demandez un code pour signer.";
 	/** CU-539 (PO 03/12/2026) : conditions changées depuis l'affichage du récapitulatif. */
+	static final String ESTIMATION_CHANGEE = "Votre versement a changé depuis le récapitulatif (estimation fiscale) : "
+			+ "vérifiez le nouveau récapitulatif avant de signer.";
 	static final String FRAIS_MIS_A_JOUR = "Les frais de votre contrat ont été mis à jour. Vérifiez-les avant de signer.";
 	static final String CODE_EXPIRE = "Code expiré : demandez un nouveau code.";
 	static final String CODE_INCORRECT = "Code incorrect : vérifiez-le ou demandez un nouveau code.";
@@ -127,7 +132,8 @@ public class SouscriptionService {
 	public record Etat(Produit produit, Statut profil, Etape etape, BigDecimal minimum, BigDecimal montant,
 			String origineFonds, String originePrecision, List<Beneficiaire> beneficiaires, OffsetDateTime codeEnvoyeLe,
 			OffsetDateTime bloqueeJusquAu, String numeroContrat, boolean documentsLus, ProfilGestion profilGestionParDefaut,
-			String statutControle, String messageControle, List<FraisAffiche> frais, String versionConditions) {
+			String statutControle, String messageControle, List<FraisAffiche> frais, String versionConditions,
+			Estimation estimationFiscale) {
 	}
 
 	private final CompteService comptes;
@@ -143,13 +149,14 @@ public class SouscriptionService {
 	private final DocumentsProduits documents;
 	private final ControleConformite conformite;
 	private final TauxDuContrat tarifs;
+	private final Fiscalite fiscalite;
 
 	@SuppressWarnings("java:S107") // un service de module qui appelle plusieurs fonctions publiques (ADR-001)
 	public SouscriptionService(CompteService comptes, CompteRepository comptesVerrouilles,
 			MouvementRepository mouvements, DossierRepository dossiers, ProfilClientService profils,
 			ModeDeGestion gestion, CodesSms codes, DateMetier dateMetier, SouscriptionRepository souscriptions,
 			BeneficiaireClauseRepository clauses, DocumentsProduits documents,
-			ControleConformite conformite, TauxDuContrat tarifs) {
+			ControleConformite conformite, TauxDuContrat tarifs, Fiscalite fiscalite) {
 		this.comptes = comptes;
 		this.comptesVerrouilles = comptesVerrouilles;
 		this.mouvements = mouvements;
@@ -163,11 +170,13 @@ public class SouscriptionService {
 		this.documents = documents;
 		this.conformite = conformite;
 		this.tarifs = tarifs;
+		this.fiscalite = fiscalite;
 	}
 
 	@Transactional // la lecture du profil peut enregistrer « à revalider » (CU-415)
 	public Etat etat(String jetonSession, Produit produit) {
-		UUID cliente = comptes.compteCourant(jetonSession).getCustomerId();
+		Compte compte = comptes.compteCourant(jetonSession);
+		UUID cliente = compte.getCustomerId();
 		Statut profil = profils.statut(cliente);
 		boolean documentsLus = documentsLus(cliente, produit);
 		// Lot 5 : « Votre contrat démarrera en gestion pilotée [profil] » (règle de PER-07 / AV-07, module Gestion).
@@ -178,7 +187,7 @@ public class SouscriptionService {
 			String contratExistant = contratExistant(cliente, produit);
 			return new Etat(produit, profil, contratExistant == null ? Etape.VERSEMENT : Etape.SIGNEE, MINIMUM, null,
 					null, null, List.of(), null, null, contratExistant, documentsLus, parDefaut, null, null,
-					tarifs.fraisASouscrire(produit), tarifs.versionASouscrire(produit));
+					tarifs.fraisASouscrire(produit), tarifs.versionASouscrire(produit), null);
 		}
 		Souscription s = souscription.get();
 		Optional<Verdict> controle = s.estSignee() ? Optional.empty() : conformite.etatSouscription(s.getId());
@@ -187,7 +196,26 @@ public class SouscriptionService {
 				clauses.findBySouscriptionIdOrderByRang(s.getId()).stream().map(Beneficiaire::de).toList(),
 				s.getCodeEnvoyeLe(), s.getBloqueeJusquAu(), s.getNumeroContrat(), documentsLus, parDefaut,
 				controle.map(v -> v.statut().name()).orElse(null), controle.map(Verdict::message).orElse(null),
-				tarifs.fraisASouscrire(produit), tarifs.versionASouscrire(produit));
+				tarifs.fraisASouscrire(produit), tarifs.versionASouscrire(produit), estimationFiscale(compte, s));
+	}
+
+	/**
+	 * PER-08 (CU-315) : part déductible du versement initial PER ; au récapitulatif, estimée pour un encaissement à la
+	 * signature (aujourd'hui), puis celle enregistrée à la signature. Assurance vie : aucune.
+	 */
+	private Estimation estimationFiscale(Compte compte, Souscription s) {
+		if (s.getProduit() != Produit.PER || s.getMontant() == null) {
+			return null;
+		}
+		if (s.estSignee()) {
+			return fiscalite.lire(Origine.SOUSCRIPTION, s.getId().toString()).orElse(null);
+		}
+		return fiscalite.estimer(compte.getCustomerId(), naissance(compte), Origine.SOUSCRIPTION, s.getId().toString(),
+				null, s.getMontant(), encaissement(maintenant()));
+	}
+
+	private static LocalDate encaissement(OffsetDateTime maintenant) {
+		return maintenant.atZoneSameInstant(DateMetier.PARIS).toLocalDate();
 	}
 
 	/**
@@ -267,6 +295,12 @@ public class SouscriptionService {
 		if (!tarifs.versionASouscrire(produit).equals(versionVue)) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, FRAIS_MIS_A_JOUR);
 		}
+		// PER-08 (CU-315, décision F), même principe : estimation fiscale changée depuis le récapitulatif (plafond, TMI,
+		// autre versement signé) : refus avant le code, nouveau récapitulatif, ni contrat ni débit.
+		if (produit == Produit.PER && !fiscalite.confirmer(cliente, naissance(compte), Origine.SOUSCRIPTION,
+				souscription.getId().toString(), null, souscription.getMontant(), encaissement(maintenant))) {
+			throw new DemandeRefusee(HttpStatus.CONFLICT, ESTIMATION_CHANGEE);
+		}
 		switch (CodesSms.controler(souscription.getCodeHache(), souscription.getCodeEnvoyeLe(),
 				souscription.getCodesFaux(), code, maintenant)) {
 			case EXPIRE -> {
@@ -309,6 +343,9 @@ public class SouscriptionService {
 		gestion.initialiser(numero, cliente, produit, profil.getReponses().anneeDepartRetraite(),
 				profil.getProfilInvestisseur());
 		gestion.verser(jetonSession, produit, ContratsSouscrits.idPremierVersement(numero), souscription.getMontant());
+		if (produit == Produit.PER) {
+			fiscalite.signer(Origine.SOUSCRIPTION, souscription.getId().toString(), numero);
+		}
 		souscription.signer(numero, maintenant);
 		return etat(jetonSession, produit);
 	}
@@ -380,9 +417,12 @@ public class SouscriptionService {
 
 	/** Âge de la titulaire (date de naissance du dossier d'ouverture) à la date de signature. */
 	private int age(Compte compte, LocalDate le) {
-		LocalDate naissance = dossiers.findById(compte.getDossierId()).map(Dossier::getDateNaissance)
+		return Period.between(naissance(compte), le).getYears();
+	}
+
+	private LocalDate naissance(Compte compte) {
+		return dossiers.findById(compte.getDossierId()).map(Dossier::getDateNaissance)
 				.orElseThrow(CompteInaccessibleException::new);
-		return Period.between(naissance, le).getYears();
 	}
 
 	private Souscription enCoursAvecVersement(UUID cliente, Produit produit) {

@@ -48,6 +48,8 @@ export const FONCTIONNALITES = {
   'document-support': { phrase: 'Consultez le document d’informations du support : disponible prochainement.' },
   // CU-525 GL-01 (PO 28/11) : panneau « Ma répartition » de l'étape « Mes supports », en gestion libre.
   'repartition-gestion-libre': { phrase: 'Répartissez vos versements entre les supports de votre choix : disponible prochainement.' },
+  // PER-08 (CU-315) : page /situation-fiscale (PO, 04/12/2026), liens du suivi d'un PER et de « Mon profil ».
+  'situation-fiscale': { lien: '/situation-fiscale', phrase: 'Renseignez votre plafond d’épargne retraite et votre TMI : disponible prochainement.' },
   // PER-12 (CU-319) et AV-08 (CU-339) : arbitrer entre fonds en euros et unités de compte.
   arbitrage: { phrase: 'Arbitrez entre fonds en euros et unités de compte : disponible prochainement.' },
   // D4 : outils de test (dev et qualif), portés par l'entrée « Outils de test » du menu.

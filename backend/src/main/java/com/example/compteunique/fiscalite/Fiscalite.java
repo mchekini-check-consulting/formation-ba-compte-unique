@@ -1,0 +1,405 @@
+package com.example.compteunique.fiscalite;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.regex.Pattern;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.example.compteunique.arrondi.Arrondi;
+import com.example.compteunique.beneficiaire.DemandeRefusee;
+import com.example.compteunique.compte.Compte;
+import com.example.compteunique.compte.CompteInaccessibleException;
+import com.example.compteunique.compte.CompteService;
+import com.example.compteunique.datemetier.DateMetier;
+import com.example.compteunique.dossier.Dossier;
+import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.fonctionnalites.Fonctionnalites;
+import com.example.compteunique.logging.Loggable;
+import com.example.compteunique.profil.ProfilClientService;
+import com.example.compteunique.profil.ProfilKyc;
+import com.example.compteunique.profil.Reponses;
+
+/**
+ * PER-08 (CU-315), décisions PO du 04/12/2026 : fonctions publiques du module Fiscalité (ADR-001).
+ * <ul>
+ * <li>Situation fiscale : plafond d'épargne retraite (montant de l'avis d'imposition, sans limite haute), année des
+ * versements concernés et TMI, avec un historique daté ; sans saisie, ceux du dernier questionnaire validé (B).</li>
+ * <li>Part déductible d'un versement PER (versement initial de souscription ou versement libre) = montant dans la limite
+ * du plafond restant, c'est-à-dire le plafond moins les parts déductibles des versements PER signés de l'année, tous
+ * contrats de la cliente (1, 1a, 1b) ; versements antérieurs à la story ni recalculés ni comptés (1c).</li>
+ * <li>Plafond de l'année d'encaissement : calcul normal ; de l'année précédente : calcul avec ce plafond et message ; plus
+ * ancien (ou absent) : part déductible nulle et invitation à le saisir (C) ; d'une année future : traité comme non
+ * saisi, avec un message dédié (PO, 04/12/2026).</li>
+ * <li>Non déductible à partir du jour des 70 ans, âge à la date d'encaissement (G). Économie estimée = part déductible ×
+ * TMI, au centime (H). Année de rattachement = année de la date d'encaissement.</li>
+ * <li>Estimation enregistrée au récapitulatif, contrôlée puis rendue définitive à la signature : un calcul différent
+ * (plafond, TMI ou autre versement signé entre-temps) refuse la signature (F).</li>
+ * </ul>
+ * Aucune donnée de l'exécution, du registre ni des positions ; l'assurance vie n'est pas concernée.
+ */
+@Loggable
+@Service
+public class Fiscalite {
+
+	public static final String INTERRUPTEUR = "situation-fiscale";
+	public static final String INFORMATION = "Ces montants sont une estimation. La déduction n'est pas automatique : "
+			+ "c'est vous qui la déclarez sur votre déclaration de revenus. Le plafond restant ne tient compte que de vos "
+			+ "versements chez Hi-Tech Bank.";
+	public static final String MESSAGE_70_ANS = "À partir de 70 ans, vos versements sur le PER ne sont plus déductibles "
+			+ "de votre revenu imposable.";
+	public static final String MESSAGE_PLAFOND_NON_SAISI = "Vous n'avez pas saisi votre plafond d'épargne retraite : la "
+			+ "part déductible est nulle. Saisissez le montant indiqué sur votre avis d'imposition pour l'estimer.";
+	static final String MESSAGE_PLAFOND = "Saisissez le montant indiqué sur votre avis d'imposition";
+	static final String MESSAGE_ANNEE = "Saisissez l'année indiquée sur votre avis d'imposition.";
+	static final String MESSAGE_TMI = "Choisissez votre taux marginal d'imposition.";
+	static final String INDISPONIBLE = "La situation fiscale sera bientôt disponible.";
+	static final String QUESTIONNAIRE = "QUESTIONNAIRE";
+	static final String SAISIE = "SAISIE";
+	static final Set<Integer> TMI = Set.of(0, 11, 30, 41, 45);
+	static final short COMPARTIMENT_VOLONTAIRE = 1;
+	private static final int AGE_SEUIL = 70;
+	private static final BigDecimal CENT = BigDecimal.valueOf(100);
+	private static final Pattern MONTANT = Pattern.compile("\\d+([.]\\d{1,2})?");
+
+	public enum Origine {
+		SOUSCRIPTION, VERSEMENT_LIBRE
+	}
+
+	public enum Motif {
+		APRES_70_ANS, PLAFOND_NON_SAISI, PLAFOND_ANNEE_PRECEDENTE, PLAFOND_ANNEE_FUTURE
+	}
+
+	/** Part déductible d'un versement PER, affichée au récapitulatif (« estimation ») puis enregistrée. */
+	public record Estimation(BigDecimal montant, LocalDate dateEncaissement, int annee, BigDecimal partDeductible,
+			BigDecimal partNonDeductible, Integer tmi, BigDecimal plafond, Integer anneePlafond, BigDecimal plafondRestant,
+			BigDecimal economieEstimee, Motif motif, String message, String information) {
+	}
+
+	/** Une valeur de la situation fiscale : saisie sur la page (SAISIE) ou reprise du questionnaire (QUESTIONNAIRE). */
+	public record Situation(BigDecimal plafondEuros, Integer anneePlafond, Integer tmi, OffsetDateTime saisieLe,
+			String origine) {
+	}
+
+	public record VersementAnnee(LocalDate dateEncaissement, String numeroContrat, BigDecimal montant,
+			BigDecimal partDeductible, BigDecimal partNonDeductible) {
+	}
+
+	/** Page « Ma situation fiscale ». */
+	public record Vue(Situation enVigueur, List<Situation> historique, int annee, List<VersementAnnee> versements,
+			BigDecimal totalDeductible, BigDecimal plafondRestant, BigDecimal economieEstimee, String message,
+			String information) {
+	}
+
+	/** Saisie de la page ; plafond en texte pour refuser proprement une saisie non numérique. */
+	public record Saisie(String plafondEuros, Integer anneePlafond, Integer tmi) {
+	}
+
+	/** Saisie refusée : message par champ (plafondEuros, anneePlafond, tmi). */
+	public static class SaisieRefusee extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		private final transient Map<String, String> champs;
+
+		SaisieRefusee(Map<String, String> champs) {
+			super(champs.values().iterator().next());
+			this.champs = champs;
+		}
+
+		public Map<String, String> getChamps() {
+			return champs;
+		}
+
+	}
+
+	private final SituationFiscaleRepository situations;
+	private final VersementPerRepository versements;
+	private final ProfilClientService profils;
+	private final CompteService comptes;
+	private final DossierRepository dossiers;
+	private final DateMetier dateMetier;
+	private final Fonctionnalites fonctionnalites;
+
+	public Fiscalite(SituationFiscaleRepository situations, VersementPerRepository versements,
+			ProfilClientService profils, CompteService comptes, DossierRepository dossiers, DateMetier dateMetier,
+			Fonctionnalites fonctionnalites) {
+		this.situations = situations;
+		this.versements = versements;
+		this.profils = profils;
+		this.comptes = comptes;
+		this.dossiers = dossiers;
+		this.dateMetier = dateMetier;
+		this.fonctionnalites = fonctionnalites;
+	}
+
+	/** Interrupteur « situation-fiscale » : désactivé, rien n'est calculé ni enregistré. */
+	public boolean active() {
+		return Boolean.TRUE.equals(fonctionnalites.etats().get(INTERRUPTEUR));
+	}
+
+	/**
+	 * Récapitulatif : calcule l'estimation et l'enregistre (« estimée ») pour la contrôler à la signature. Versement
+	 * déjà signé : son enregistrement définitif. Interrupteur désactivé : null.
+	 */
+	@Transactional
+	public Estimation estimer(UUID cliente, LocalDate naissance, Origine origine, String reference,
+			String numeroContrat, BigDecimal montant, LocalDate encaissement) {
+		if (!active()) {
+			return null;
+		}
+		versements.verrouillerCliente(cliente.toString());
+		Optional<VersementPer> existant = versements.verrouiller(origine.name(), reference);
+		if (existant.isPresent() && existant.get().estSigne()) {
+			return estimation(existant.get());
+		}
+		Estimation estimation = calculer(cliente, naissance, origine, reference, montant, encaissement);
+		enregistrer(existant.orElseGet(() -> new VersementPer(cliente, origine, reference)), estimation, numeroContrat);
+		return estimation;
+	}
+
+	/** Estimation enregistrée d'un versement (estimée ou signée), vide si aucune ou interrupteur désactivé. */
+	@Transactional(readOnly = true)
+	public Optional<Estimation> lire(Origine origine, String reference) {
+		if (!active()) {
+			return Optional.empty();
+		}
+		return versements.findByOrigineAndReference(origine.name(), reference).map(Fiscalite::estimation);
+	}
+
+	/**
+	 * Signature, avant le débit (F) : recalcule à la date d'encaissement. Même résultat que le récapitulatif : true. Sinon
+	 * l'estimation enregistrée est remplacée (nouveau récapitulatif) et false : la signature est refusée, rien n'est
+	 * débité. Le verrou de la cliente est gardé jusqu'à la fin de la transaction : deux signatures simultanées ne
+	 * consomment jamais deux fois le même plafond (1b).
+	 */
+	@Transactional
+	public boolean confirmer(UUID cliente, LocalDate naissance, Origine origine, String reference,
+			String numeroContrat, BigDecimal montant, LocalDate encaissement) {
+		if (!active()) {
+			return true;
+		}
+		versements.verrouillerCliente(cliente.toString());
+		Optional<VersementPer> existant = versements.verrouiller(origine.name(), reference);
+		if (existant.isPresent() && existant.get().estSigne()) {
+			return true;
+		}
+		Estimation estimation = calculer(cliente, naissance, origine, reference, montant, encaissement);
+		if (existant.isPresent() && meme(existant.get(), estimation)) {
+			return true;
+		}
+		enregistrer(existant.orElseGet(() -> new VersementPer(cliente, origine, reference)), estimation, numeroContrat);
+		return false;
+	}
+
+	/** Signature, après le débit : l'estimation confirmée devient définitive (compte dans le plafond de l'année). */
+	@Transactional
+	public void signer(Origine origine, String reference, String numeroContrat) {
+		if (!active()) {
+			return;
+		}
+		versements.verrouiller(origine.name(), reference).ifPresent(v -> {
+			v.signer(numeroContrat);
+			versements.save(v);
+		});
+	}
+
+	/** Page « Ma situation fiscale » de la cliente connectée. */
+	@Transactional(readOnly = true)
+	public Vue situation(String jetonSession) {
+		exigerActive();
+		Compte compte = comptes.compteCourant(jetonSession);
+		return vue(compte.getCustomerId(), naissance(compte));
+	}
+
+	/**
+	 * Nouvelle situation (D) : plafond positif ou nul, sans limite haute ; année de l'avis en cours ou précédente ; TMI de
+	 * la liste. Ajoutée à l'historique, jamais d'écrasement ; elle devient la valeur en vigueur.
+	 */
+	@Transactional
+	public Vue saisir(String jetonSession, Saisie saisie) {
+		exigerActive();
+		Compte compte = comptes.compteCourant(jetonSession);
+		int anneeEnCours = dateMetier.aujourdhui().getYear();
+		Map<String, String> erreurs = new LinkedHashMap<>();
+		BigDecimal plafond = saisie == null ? null : montant(saisie.plafondEuros());
+		if (plafond == null) {
+			erreurs.put("plafondEuros", MESSAGE_PLAFOND);
+		}
+		Integer annee = saisie == null ? null : saisie.anneePlafond();
+		if (annee == null || annee > anneeEnCours || annee < anneeEnCours - 1) {
+			erreurs.put("anneePlafond", MESSAGE_ANNEE);
+		}
+		Integer tmi = saisie == null ? null : saisie.tmi();
+		if (tmi == null || !TMI.contains(tmi)) {
+			erreurs.put("tmi", MESSAGE_TMI);
+		}
+		if (!erreurs.isEmpty()) {
+			throw new SaisieRefusee(erreurs);
+		}
+		situations.save(new SituationFiscale(compte.getCustomerId(), plafond, annee, tmi,
+				dateMetier.maintenant().toOffsetDateTime()));
+		return vue(compte.getCustomerId(), naissance(compte));
+	}
+
+	/**
+	 * Calcul pur (testé critère par critère) : situation en vigueur (ou null), parts déductibles déjà signées dans l'année
+	 * de l'encaissement.
+	 */
+	static Estimation calculer(BigDecimal montant, LocalDate encaissement, LocalDate naissance, Situation situation,
+			BigDecimal dejaDeductible) {
+		BigDecimal verse = Arrondi.euros(montant);
+		int annee = encaissement.getYear();
+		if (naissance != null && !encaissement.isBefore(naissance.plusYears(AGE_SEUIL))) {
+			return new Estimation(verse, encaissement, annee, zero(), verse, null, null, null, null, zero(),
+					Motif.APRES_70_ANS, MESSAGE_70_ANS, INFORMATION);
+		}
+		if (situation != null && situation.plafondEuros() != null && situation.tmi() != null
+				&& situation.anneePlafond() != null && situation.anneePlafond() > annee) {
+			// PO 04/12/2026 : plafond d'une année future (questionnaire) : traité comme non saisi, message dédié.
+			return new Estimation(verse, encaissement, annee, zero(), verse, null, null, situation.anneePlafond(), null,
+					zero(), Motif.PLAFOND_ANNEE_FUTURE, messageAnneeFuture(situation.anneePlafond(), annee), INFORMATION);
+		}
+		if (situation == null || situation.plafondEuros() == null || situation.anneePlafond() == null
+				|| situation.tmi() == null || situation.anneePlafond() < annee - 1) {
+			return new Estimation(verse, encaissement, annee, zero(), verse, null, null, null, null, zero(),
+					Motif.PLAFOND_NON_SAISI, MESSAGE_PLAFOND_NON_SAISI, INFORMATION);
+		}
+		BigDecimal restant = situation.plafondEuros().subtract(dejaDeductible).max(BigDecimal.ZERO);
+		BigDecimal deductible = Arrondi.euros(verse.min(restant));
+		BigDecimal economie = Arrondi.euros(deductible.multiply(BigDecimal.valueOf(situation.tmi())), CENT);
+		boolean anneePrecedente = situation.anneePlafond() == annee - 1;
+		return new Estimation(verse, encaissement, annee, deductible, verse.subtract(deductible), situation.tmi(),
+				Arrondi.euros(situation.plafondEuros()), situation.anneePlafond(), Arrondi.euros(restant), economie,
+				anneePrecedente ? Motif.PLAFOND_ANNEE_PRECEDENTE : null,
+				anneePrecedente ? messageAnneePrecedente(situation.anneePlafond()) : null, INFORMATION);
+	}
+
+	static String messageAnneeFuture(int anneePlafond, int anneeEncaissement) {
+		return "Le plafond saisi concerne l'année " + anneePlafond
+				+ ". Saisissez le plafond indiqué sur votre avis pour les versements de " + anneeEncaissement + ".";
+	}
+
+	static String messageAnneePrecedente(int anneePlafond) {
+		return "Estimation calculée avec votre plafond " + anneePlafond
+				+ ". Mettez-le à jour dès réception de votre nouvel avis d'imposition.";
+	}
+
+	/** Plafond saisi : chiffres, virgule ou point décimal, deux décimales au plus, espaces ignorés ; null sinon. */
+	static BigDecimal montant(String saisi) {
+		if (saisi == null) {
+			return null;
+		}
+		String nettoye = saisi.replaceAll("[\\s\\u00A0\\u202F]", "").replace(',', '.');
+		return MONTANT.matcher(nettoye).matches() ? Arrondi.euros(new BigDecimal(nettoye)) : null;
+	}
+
+	/** Situation en vigueur : dernière saisie, sinon dernier questionnaire validé (B) ; null si aucune. */
+	Situation enVigueur(UUID cliente) {
+		List<Situation> historique = historique(cliente);
+		return historique.isEmpty() ? null : historique.get(0);
+	}
+
+	private List<Situation> historique(UUID cliente) {
+		List<Situation> historique = new ArrayList<>(situations.findByCustomerIdOrderBySaisieLeDescIdDesc(cliente)
+				.stream()
+				.map(s -> new Situation(s.getPlafondEuros(), s.getAnneePlafond(), s.getTmi(), s.getSaisieLe(), SAISIE))
+				.toList());
+		profils.derniereVersion(cliente).map(Fiscalite::duQuestionnaire).ifPresent(historique::add);
+		return historique;
+	}
+
+	private static Situation duQuestionnaire(ProfilKyc profil) {
+		Reponses r = profil.getReponses();
+		if (r == null || r.plafondRetraiteEuros() == null) {
+			return null;
+		}
+		return new Situation(Arrondi.euros(BigDecimal.valueOf(r.plafondRetraiteEuros())), r.plafondRetraiteAnnee(),
+				r.tmi(), profil.getValideLe(), QUESTIONNAIRE);
+	}
+
+	private Estimation calculer(UUID cliente, LocalDate naissance, Origine origine, String reference,
+			BigDecimal montant, LocalDate encaissement) {
+		BigDecimal deja = versements.deductiblesSignes(cliente, encaissement.getYear(), origine.name(), reference);
+		return calculer(montant, encaissement, naissance, enVigueur(cliente), deja);
+	}
+
+	private void enregistrer(VersementPer versement, Estimation estimation, String numeroContrat) {
+		versement.calculer(estimation, numeroContrat, COMPARTIMENT_VOLONTAIRE,
+				dateMetier.maintenant().toOffsetDateTime());
+		versements.save(versement);
+	}
+
+	private Vue vue(UUID cliente, LocalDate naissance) {
+		List<Situation> historique = historique(cliente);
+		Situation enVigueur = historique.isEmpty() ? null : historique.get(0);
+		LocalDate aujourdhui = dateMetier.aujourdhui();
+		int annee = aujourdhui.getYear();
+		List<VersementAnnee> annee0 = versements
+				.findByCustomerIdAndAnneeAndStatutOrderByDateEncaissementAscIdAsc(cliente, annee, VersementPer.SIGNE)
+				.stream()
+				.map(v -> new VersementAnnee(v.getDateEncaissement(), v.getNumeroContrat(), v.getMontant(),
+						v.getPartDeductible(), v.getPartNonDeductible()))
+				.toList();
+		BigDecimal total = Arrondi.euros(
+				annee0.stream().map(VersementAnnee::partDeductible).reduce(BigDecimal.ZERO, BigDecimal::add));
+		// Même règle que pour un versement du jour : 70 ans, plafond non saisi ou de l'année précédente.
+		Estimation reference = calculer(BigDecimal.ZERO, aujourdhui, naissance, enVigueur, total);
+		BigDecimal economie = enVigueur == null || enVigueur.tmi() == null ? zero()
+				: Arrondi.euros(total.multiply(BigDecimal.valueOf(enVigueur.tmi())), CENT);
+		return new Vue(enVigueur, historique, annee, annee0, total, reference.plafondRestant(), economie,
+				reference.message(), INFORMATION);
+	}
+
+	private static Estimation estimation(VersementPer v) {
+		Motif motif = v.getMotif() == null ? null : Motif.valueOf(v.getMotif());
+		String message = switch (motif) {
+			case null -> null;
+			case APRES_70_ANS -> MESSAGE_70_ANS;
+			case PLAFOND_NON_SAISI -> MESSAGE_PLAFOND_NON_SAISI;
+			case PLAFOND_ANNEE_PRECEDENTE -> messageAnneePrecedente(v.getAnneePlafond());
+			case PLAFOND_ANNEE_FUTURE -> messageAnneeFuture(v.getAnneePlafond(), v.getAnnee());
+		};
+		return new Estimation(v.getMontant(), v.getDateEncaissement(), v.getAnnee(), v.getPartDeductible(),
+				v.getPartNonDeductible(), v.getTmi() == null ? null : v.getTmi().intValue(), v.getPlafondEuros(),
+				v.getAnneePlafond(), v.getPlafondRestant(), v.getEconomieEstimee(), motif, message, INFORMATION);
+	}
+
+	/** Même estimation que le récapitulatif : tout ce qui est affiché (parts, économie, TMI, année, motif). */
+	private static boolean meme(VersementPer v, Estimation e) {
+		return v.getMontant().compareTo(e.montant()) == 0 && v.getAnnee() == e.annee()
+				&& v.getPartDeductible().compareTo(e.partDeductible()) == 0
+				&& v.getPartNonDeductible().compareTo(e.partNonDeductible()) == 0
+				&& v.getEconomieEstimee().compareTo(e.economieEstimee()) == 0
+				&& Objects.equals(v.getTmi() == null ? null : v.getTmi().intValue(), e.tmi())
+				&& Objects.equals(v.getAnneePlafond(), e.anneePlafond())
+				&& Objects.equals(v.getMotif(), e.motif() == null ? null : e.motif().name());
+	}
+
+	private LocalDate naissance(Compte compte) {
+		return dossiers.findById(compte.getDossierId()).map(Dossier::getDateNaissance)
+				.orElseThrow(CompteInaccessibleException::new);
+	}
+
+	private void exigerActive() {
+		if (!active()) {
+			throw new DemandeRefusee(HttpStatus.CONFLICT, INDISPONIBLE);
+		}
+	}
+
+	private static BigDecimal zero() {
+		return Arrondi.euros(BigDecimal.ZERO);
+	}
+
+}

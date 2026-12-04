@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
+import { EstimationFiscale } from '../fiscalite/fiscalite';
 import { ModeGestion, Produit, ProfilGestion } from '../gestion/gestion';
 import { Choix, Saisie } from './repartition';
 
@@ -73,6 +74,8 @@ export interface VersementLibre {
   nonDeductible: boolean;
   /** GL-01 : FONDS_EUROS, ACTUELLE ou NOUVELLE en gestion libre ; null sinon. */
   choixRepartition?: Choix | null;
+  /** PER-08 (CU-315) : PER seulement ; null pour l'assurance vie ou interrupteur désactivé. */
+  estimationFiscale?: EstimationFiscale | null;
 }
 
 export const MINIMUM = 60;
@@ -96,6 +99,11 @@ export class VersementLibreService {
 
   envoyerCode(id: string): Observable<VersementLibre> {
     return this.http.post<VersementLibre>(`${this.url}/${id}/code`, {}, { withCredentials: true });
+  }
+
+  /** Récapitulatif à jour (après un refus de signature : nouveau récapitulatif). */
+  consulter(id: string): Observable<VersementLibre> {
+    return this.http.get<VersementLibre>(`${this.url}/${id}`, { withCredentials: true });
   }
 
   signer(id: string, code: string): Observable<VersementLibre> {

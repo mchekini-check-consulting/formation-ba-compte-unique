@@ -2,11 +2,13 @@ package com.example.compteunique.souscription;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -41,6 +43,7 @@ import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.decouverte.DocumentsProduits;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.fiscalite.Fiscalite;
 import com.example.compteunique.gestion.ModeDeGestion;
 import com.example.compteunique.gestion.ProfilGestion;
 import com.example.compteunique.profil.ProfilClientService;
@@ -88,11 +91,16 @@ class SouscriptionServiceTest {
 	private final List<Souscription> base = new ArrayList<>();
 	private final List<BeneficiaireClause> baseClauses = new ArrayList<>();
 
+	/** PER-08 (CU-315) : estimation fiscale ; ses règles sont testées dans FiscaliteTest. */
+	private final Fiscalite fiscalite = mock(Fiscalite.class);
+
 	private final SouscriptionService service = new SouscriptionService(comptes, comptesVerrouilles, mouvements,
-			dossiers, profils, gestion, codes, dateMetier, souscriptions, clauses, documents, conformite, tarifs);
+			dossiers, profils, gestion, codes, dateMetier, souscriptions, clauses, documents, conformite, tarifs,
+			fiscalite);
 
 	@BeforeEach
 	void cliente() {
+		when(fiscalite.confirmer(any(), any(), any(), any(), any(), any(), any())).thenReturn(true);
 		when(tarifs.versionASouscrire(any())).thenAnswer(appel -> version.get());
 		when(compte.getCustomerId()).thenReturn(CLIENTE);
 		when(compte.getId()).thenReturn(7L);
@@ -490,6 +498,53 @@ class SouscriptionServiceTest {
 		assertThat(nouvelAffichage.versionConditions()).isEqualTo("AV-2026-12-04");
 		assertThat(service.signer(JETON, AV, BON_CODE, nouvelAffichage.versionConditions()).etape())
 				.isEqualTo(Etape.SIGNEE);
+	}
+
+	@Test
+	@DisplayName("PER-08 (CU-315) : versement initial PER, part déductible estimée au récapitulatif (encaissement le jour "
+			+ "de la signature) puis enregistrée à la signature avec le numéro du contrat")
+	void estimationFiscalePer() {
+		Fiscalite.Estimation estimation = mock(Fiscalite.Estimation.class);
+		when(fiscalite.estimer(any(), any(), any(), any(), any(), any(), any())).thenReturn(estimation);
+		when(fiscalite.lire(eq(Fiscalite.Origine.SOUSCRIPTION), any())).thenReturn(Optional.of(estimation));
+
+		Etat recap = verser(PER, versement("500", "REVENUS", null));
+		service.envoyerCode(JETON, PER);
+		Etat signe = service.signer(JETON, PER, BON_CODE, VERSION);
+
+		String reference = base.getFirst().getId().toString();
+		LocalDate jour = maintenant.get().toLocalDate();
+		assertThat(recap.estimationFiscale()).isSameAs(estimation);
+		assertThat(signe.estimationFiscale()).isSameAs(estimation);
+		verify(fiscalite, atLeastOnce()).estimer(eq(CLIENTE), any(), eq(Fiscalite.Origine.SOUSCRIPTION), eq(reference),
+				eq(null), argThat(m -> m.compareTo(new BigDecimal("500")) == 0), eq(jour));
+		verify(fiscalite).confirmer(eq(CLIENTE), any(), eq(Fiscalite.Origine.SOUSCRIPTION), eq(reference), eq(null), any(),
+				eq(jour));
+		verify(fiscalite).signer(Fiscalite.Origine.SOUSCRIPTION, reference, signe.numeroContrat());
+	}
+
+	@Test
+	@DisplayName("PER-08 (CU-315, décision F) : estimation fiscale changée depuis le récapitulatif : refus avant le code, "
+			+ "ni débit ni contrat ; assurance vie : aucune estimation")
+	void estimationFiscaleChangee() {
+		verser(PER, versement("500", "REVENUS", null));
+		service.envoyerCode(JETON, PER);
+		when(fiscalite.confirmer(any(), any(), any(), any(), any(), any(), any())).thenReturn(false);
+
+		DemandeRefusee refus = refus(() -> service.signer(JETON, PER, BON_CODE, VERSION));
+
+		assertThat(refus.getStatut()).isEqualTo(HttpStatus.CONFLICT);
+		assertThat(refus.getMessage()).isEqualTo(SouscriptionService.ESTIMATION_CHANGEE);
+		verify(compte, never()).debiter(anyLong(), any());
+		verify(gestion, never()).initialiser(any(), any(), any(), any(), any());
+		verify(fiscalite, never()).signer(any(), any(), any());
+		assertThat(base.getFirst().estSignee()).isFalse();
+		assertThat(base.getFirst().getCodesFaux()).isZero();
+
+		Etat av = souscrire(AV, versement("500", "REVENUS", null));
+		assertThat(av.estimationFiscale()).isNull();
+		verify(fiscalite, never()).estimer(any(), any(), eq(Fiscalite.Origine.SOUSCRIPTION),
+				eq(souscription(AV).orElseThrow().getId().toString()), any(), any(), any());
 	}
 
 	@Test

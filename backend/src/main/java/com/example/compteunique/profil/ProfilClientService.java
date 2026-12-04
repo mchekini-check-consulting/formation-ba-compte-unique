@@ -111,6 +111,15 @@ public class ProfilClientService {
 		return etat(customerId(jetonSession));
 	}
 
+	/**
+	 * PER-08 (CU-315, décision B du 04/12/2026) : dernière version validée du questionnaire, même à revalider, lue par le
+	 * module Fiscalité pour le plafond d'épargne retraite et la TMI de départ. Lecture seule.
+	 */
+	@Transactional(readOnly = true)
+	public Optional<ProfilKyc> derniereVersion(UUID customerId) {
+		return profils.findFirstByCustomerIdOrderByVersionDesc(customerId);
+	}
+
 	/** Toutes les versions, de la plus récente à la plus ancienne. */
 	@Transactional(readOnly = true)
 	public List<ProfilKyc> versions(String jetonSession) {

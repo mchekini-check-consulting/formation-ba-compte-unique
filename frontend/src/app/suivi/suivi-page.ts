@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { LIBELLE_MODE, PROFILS } from '../gestion/gestion';
@@ -14,7 +15,7 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
 // tout vient de GET /suivi/contrats/{numero} (décisions PO du 02/12/2026, S1 à S10).
 @Component({
   selector: 'app-suivi-page',
-  imports: [Mention, RouterLink, TauxFondsEuros],
+  imports: [Mention, RouterLink, TauxFondsEuros, BoutonFonctionnalite],
   template: `
     <div class="page suivi">
       @switch (etat()) {
@@ -32,6 +33,12 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
           @let d = detail()!;
           <h1>{{ d.produit === 'PER' ? 'Mon PER' : 'Mon assurance vie' }} <span class="numero">{{ d.numeroContrat }}</span></h1>
           <p class="lead">Gestion {{ gestion(d) }}</p>
+          @if (d.produit === 'PER') {
+            <!-- PER-08 (CU-315, décision A) : accès à « Ma situation fiscale » depuis le PER. -->
+            <p data-test="lien-situation-fiscale">
+              <app-bouton-fonctionnalite cle="situation-fiscale" classe="lien">Ma situation fiscale : plafond, TMI et part déductible</app-bouton-fonctionnalite>
+            </p>
+          }
 
           <div class="synthese" data-test="synthese">
             <div><span>Valeur de mon épargne au {{ jourMois(d.dateValorisation) }}</span><b data-test="total">{{ montant(d.total) }}</b></div>

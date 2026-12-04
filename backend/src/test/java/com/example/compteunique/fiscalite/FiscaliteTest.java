@@ -1,0 +1,529 @@
+package com.example.compteunique.fiscalite;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+import com.example.compteunique.beneficiaire.DemandeRefusee;
+import com.example.compteunique.compte.Compte;
+import com.example.compteunique.compte.CompteService;
+import com.example.compteunique.datemetier.DateMetier;
+import com.example.compteunique.dossier.Dossier;
+import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.fiscalite.Fiscalite.Estimation;
+import com.example.compteunique.fiscalite.Fiscalite.Motif;
+import com.example.compteunique.fiscalite.Fiscalite.Origine;
+import com.example.compteunique.fiscalite.Fiscalite.Saisie;
+import com.example.compteunique.fiscalite.Fiscalite.SaisieRefusee;
+import com.example.compteunique.fiscalite.Fiscalite.Situation;
+import com.example.compteunique.fiscalite.Fiscalite.Vue;
+import com.example.compteunique.fonctionnalites.Fonctionnalites;
+import com.example.compteunique.profil.ProfilClientService;
+import com.example.compteunique.profil.ProfilKyc;
+import com.example.compteunique.profil.Reponses;
+
+// PER-08 (CU-315) : un test par critère d'acceptation de la story, puis les décisions PO du 04/12/2026 (1, B, C, D, E,
+// F, G, H). Dates fixées dans le test : aucune date métier n'est changée.
+class FiscaliteTest {
+
+	private static final ZonedDateTime MAINTENANT = ZonedDateTime.of(2026, 12, 4, 15, 0, 0, 0, DateMetier.PARIS);
+	private static final LocalDate AUJOURDHUI = MAINTENANT.toLocalDate();
+	private static final LocalDate NEE_EN_1980 = LocalDate.of(1980, 5, 12);
+	private static final UUID CLIENTE = UUID.randomUUID();
+
+	private static Situation situation(long plafond, int annee, int tmi) {
+		return new Situation(BigDecimal.valueOf(plafond), annee, tmi, null, Fiscalite.SAISIE);
+	}
+
+	private static BigDecimal euros(String montant) {
+		return new BigDecimal(montant);
+	}
+
+	@Nested
+	@DisplayName("Critères d'acceptation de la story")
+	class Criteres {
+
+		@Test
+		@DisplayName("Critère 1 : plafond 5 000 €, TMI 30 %, versement de 30 000 € → 5 000 € déductibles, 25 000 € non, économie 1 500 €")
+		void plafondAtteint() {
+			Estimation e = Fiscalite.calculer(euros("30000"), AUJOURDHUI, NEE_EN_1980, situation(5_000, 2026, 30),
+					BigDecimal.ZERO);
+
+			assertThat(e.partDeductible()).isEqualByComparingTo("5000");
+			assertThat(e.partNonDeductible()).isEqualByComparingTo("25000");
+			assertThat(e.economieEstimee()).isEqualByComparingTo("1500.00");
+			assertThat(e.tmi()).isEqualTo(30);
+			assertThat(e.motif()).isNull();
+			assertThat(e.information()).isEqualTo(Fiscalite.INFORMATION);
+		}
+
+		@Test
+		@DisplayName("Critère 2 : cliente de 71 ans, versement de 1 000 € → non déductible, avec le message (G)")
+		void cliente71Ans() {
+			Estimation e = Fiscalite.calculer(euros("1000"), AUJOURDHUI, LocalDate.of(1955, 3, 1),
+					situation(5_000, 2026, 30), BigDecimal.ZERO);
+
+			assertThat(e.partDeductible()).isEqualByComparingTo("0");
+			assertThat(e.partNonDeductible()).isEqualByComparingTo("1000");
+			assertThat(e.economieEstimee()).isEqualByComparingTo("0");
+			assertThat(e.motif()).isEqualTo(Motif.APRES_70_ANS);
+			assertThat(e.message()).isEqualTo(
+					"À partir de 70 ans, vos versements sur le PER ne sont plus déductibles de votre revenu imposable.");
+		}
+
+		@Test
+		@DisplayName("Critère 7 : plafond non saisi → part déductible nulle et invitation à le saisir")
+		void plafondNonSaisi() {
+			Estimation e = Fiscalite.calculer(euros("1000"), AUJOURDHUI, NEE_EN_1980, null, BigDecimal.ZERO);
+
+			assertThat(e.partDeductible()).isEqualByComparingTo("0");
+			assertThat(e.partNonDeductible()).isEqualByComparingTo("1000");
+			assertThat(e.motif()).isEqualTo(Motif.PLAFOND_NON_SAISI);
+			assertThat(e.message()).isEqualTo(Fiscalite.MESSAGE_PLAFOND_NON_SAISI);
+		}
+
+		@Test
+		@DisplayName("Critère 8 : versement encaissé le 28 décembre → rattaché à l'année en cours")
+		void encaisse28Decembre() {
+			Estimation e = Fiscalite.calculer(euros("1000"), LocalDate.of(2026, 12, 28), NEE_EN_1980,
+					situation(5_000, 2026, 30), BigDecimal.ZERO);
+
+			assertThat(e.annee()).isEqualTo(2026);
+			assertThat(e.dateEncaissement()).isEqualTo(LocalDate.of(2026, 12, 28));
+			assertThat(e.partDeductible()).isEqualByComparingTo("1000");
+		}
+
+	}
+
+	@Nested
+	@DisplayName("Règles de calcul (décisions PO du 04/12/2026)")
+	class Regles {
+
+		@Test
+		@DisplayName("Décision 1 : plafond 5 000 €, versements de 3 000 € puis 4 000 € → 3 000 €, puis 2 000 € + 2 000 €")
+		void plafondRestant() {
+			Estimation premier = Fiscalite.calculer(euros("3000"), AUJOURDHUI, NEE_EN_1980,
+					situation(5_000, 2026, 30), BigDecimal.ZERO);
+			Estimation second = Fiscalite.calculer(euros("4000"), AUJOURDHUI, NEE_EN_1980,
+					situation(5_000, 2026, 30), premier.partDeductible());
+
+			assertThat(premier.partDeductible()).isEqualByComparingTo("3000");
+			assertThat(premier.partNonDeductible()).isEqualByComparingTo("0");
+			assertThat(second.plafondRestant()).isEqualByComparingTo("2000");
+			assertThat(second.partDeductible()).isEqualByComparingTo("2000");
+			assertThat(second.partNonDeductible()).isEqualByComparingTo("2000");
+			assertThat(second.economieEstimee()).isEqualByComparingTo("600");
+		}
+
+		@Test
+		@DisplayName("Décision 1 : plafond déjà consommé → plus rien de déductible, plafond restant nul (jamais négatif)")
+		void plafondEpuise() {
+			Estimation e = Fiscalite.calculer(euros("500"), AUJOURDHUI, NEE_EN_1980, situation(5_000, 2026, 30),
+					euros("6000"));
+
+			assertThat(e.plafondRestant()).isEqualByComparingTo("0");
+			assertThat(e.partDeductible()).isEqualByComparingTo("0");
+			assertThat(e.partNonDeductible()).isEqualByComparingTo("500");
+		}
+
+		@Test
+		@DisplayName("Décision C, cas 1 : plafond de l'année d'encaissement → calcul normal, sans message")
+		void plafondAnneeEnCours() {
+			Estimation e = Fiscalite.calculer(euros("1000"), AUJOURDHUI, NEE_EN_1980, situation(5_000, 2026, 30),
+					BigDecimal.ZERO);
+
+			assertThat(e.partDeductible()).isEqualByComparingTo("1000");
+			assertThat(e.anneePlafond()).isEqualTo(2026);
+			assertThat(e.motif()).isNull();
+			assertThat(e.message()).isNull();
+		}
+
+		@Test
+		@DisplayName("Décision C, cas 2 : plafond de l'année précédente → calcul avec ce plafond et message de mise à jour")
+		void plafondAnneePrecedente() {
+			Estimation e = Fiscalite.calculer(euros("1000"), LocalDate.of(2026, 3, 15), NEE_EN_1980,
+					situation(5_000, 2025, 30), BigDecimal.ZERO);
+
+			assertThat(e.partDeductible()).isEqualByComparingTo("1000");
+			assertThat(e.economieEstimee()).isEqualByComparingTo("300");
+			assertThat(e.motif()).isEqualTo(Motif.PLAFOND_ANNEE_PRECEDENTE);
+			assertThat(e.message()).isEqualTo("Estimation calculée avec votre plafond 2025. Mettez-le à jour dès "
+					+ "réception de votre nouvel avis d'imposition.");
+		}
+
+		@Test
+		@DisplayName("Décision C, cas 3 : plafond plus ancien → traité comme non saisi, avec l'invitation")
+		void plafondPlusAncien() {
+			Estimation e = Fiscalite.calculer(euros("1000"), AUJOURDHUI, NEE_EN_1980, situation(5_000, 2024, 30),
+					BigDecimal.ZERO);
+
+			assertThat(e.partDeductible()).isEqualByComparingTo("0");
+			assertThat(e.motif()).isEqualTo(Motif.PLAFOND_NON_SAISI);
+			assertThat(e.message()).isEqualTo(Fiscalite.MESSAGE_PLAFOND_NON_SAISI);
+		}
+
+		@Test
+		@DisplayName("PO 04/12/2026 : plafond d'une année future (questionnaire) → non saisi, message dédié avec les deux années")
+		void plafondAnneeFuture() {
+			Estimation e = Fiscalite.calculer(euros("1000"), AUJOURDHUI, NEE_EN_1980, situation(5_000, 2027, 30),
+					BigDecimal.ZERO);
+
+			assertThat(e.partDeductible()).isEqualByComparingTo("0");
+			assertThat(e.partNonDeductible()).isEqualByComparingTo("1000");
+			assertThat(e.economieEstimee()).isEqualByComparingTo("0");
+			assertThat(e.motif()).isEqualTo(Motif.PLAFOND_ANNEE_FUTURE);
+			assertThat(e.message()).isEqualTo("Le plafond saisi concerne l'année 2027. Saisissez le plafond indiqué sur "
+					+ "votre avis pour les versements de 2026.");
+		}
+
+		@Test
+		@DisplayName("Décision G : non déductible dès le jour des 70 ans ; la veille, déductible")
+		void jourDes70Ans() {
+			LocalDate naissance = LocalDate.of(1956, 12, 4);
+
+			assertThat(Fiscalite.calculer(euros("1000"), AUJOURDHUI, naissance, situation(5_000, 2026, 30),
+					BigDecimal.ZERO).motif()).isEqualTo(Motif.APRES_70_ANS);
+			assertThat(Fiscalite.calculer(euros("1000"), AUJOURDHUI.minusDays(1), naissance,
+					situation(5_000, 2026, 30), BigDecimal.ZERO).partDeductible()).isEqualByComparingTo("1000");
+		}
+
+		@Test
+		@DisplayName("Décision H : économie au centime, arrondi au plus proche (333,33 € × 11 % = 36,67 €)")
+		void arrondiAuCentime() {
+			Estimation e = Fiscalite.calculer(euros("333.33"), AUJOURDHUI, NEE_EN_1980, situation(5_000, 2026, 11),
+					BigDecimal.ZERO);
+
+			assertThat(e.economieEstimee()).isEqualByComparingTo("36.67");
+		}
+
+		@Test
+		@DisplayName("Décision D : plafond saisi avec espaces et virgule accepté ; négatif, non numérique ou 3 décimales refusés")
+		void lectureDuPlafond() {
+			assertThat(Fiscalite.montant("52 000")).isEqualByComparingTo("52000");
+			assertThat(Fiscalite.montant("1 234,5")).isEqualByComparingTo("1234.50");
+			assertThat(Fiscalite.montant("0")).isEqualByComparingTo("0");
+			assertThat(Fiscalite.montant("-100")).isNull();
+			assertThat(Fiscalite.montant("abc")).isNull();
+			assertThat(Fiscalite.montant("12,345")).isNull();
+			assertThat(Fiscalite.montant("")).isNull();
+			assertThat(Fiscalite.montant(null)).isNull();
+		}
+
+	}
+
+	@Nested
+	@DisplayName("Service : saisie, historique, récapitulatif et signature")
+	class Service {
+
+		private final SituationFiscaleRepository situations = mock(SituationFiscaleRepository.class);
+		private final VersementPerRepository versements = mock(VersementPerRepository.class);
+		private final ProfilClientService profils = mock(ProfilClientService.class);
+		private final CompteService comptes = mock(CompteService.class);
+		private final DossierRepository dossiers = mock(DossierRepository.class);
+		private final DateMetier dateMetier = mock(DateMetier.class);
+		private final Fonctionnalites fonctionnalites = mock(Fonctionnalites.class);
+		private final Compte compte = mock(Compte.class);
+		private final Dossier dossier = mock(Dossier.class);
+		private final List<SituationFiscale> historique = new ArrayList<>();
+		private final Map<String, VersementPer> fiches = new HashMap<>();
+		private final AtomicReference<ZonedDateTime> maintenant = new AtomicReference<>(MAINTENANT);
+
+		private final Fiscalite service = new Fiscalite(situations, versements, profils, comptes, dossiers,
+				dateMetier, fonctionnalites);
+
+		@BeforeEach
+		void cliente() {
+			when(fonctionnalites.etats()).thenReturn(Map.of(Fiscalite.INTERRUPTEUR, true));
+			when(dateMetier.maintenant()).thenAnswer(i -> maintenant.get());
+			when(dateMetier.aujourdhui()).thenAnswer(i -> maintenant.get().toLocalDate());
+			when(comptes.compteCourant("jeton")).thenReturn(compte);
+			when(compte.getCustomerId()).thenReturn(CLIENTE);
+			when(compte.getDossierId()).thenReturn(7L);
+			when(dossiers.findById(7L)).thenReturn(Optional.of(dossier));
+			when(dossier.getDateNaissance()).thenReturn(NEE_EN_1980);
+			when(situations.save(any())).thenAnswer(i -> {
+				historique.add(0, i.getArgument(0));
+				return i.getArgument(0);
+			});
+			when(situations.findByCustomerIdOrderBySaisieLeDescIdDesc(CLIENTE)).thenAnswer(i -> List.copyOf(historique));
+			when(versements.verrouiller(anyString(), anyString()))
+					.thenAnswer(i -> Optional.ofNullable(fiches.get(i.getArgument(0) + "/" + i.getArgument(1))));
+			when(versements.findByOrigineAndReference(anyString(), anyString()))
+					.thenAnswer(i -> Optional.ofNullable(fiches.get(i.getArgument(0) + "/" + i.getArgument(1))));
+			when(versements.save(any())).thenAnswer(i -> {
+				VersementPer v = i.getArgument(0);
+				fiches.put(v.getOrigine() + "/" + v.getReference(), v);
+				return v;
+			});
+			when(versements.deductiblesSignes(eq(CLIENTE), anyInt(), anyString(), anyString())).thenAnswer(i -> fiches
+					.values().stream()
+					.filter(v -> v.estSigne() && v.getAnnee() == (int) i.getArgument(1)
+							&& !(v.getOrigine().equals(i.getArgument(2)) && v.getReference().equals(i.getArgument(3))))
+					.map(VersementPer::getPartDeductible).reduce(BigDecimal.ZERO, BigDecimal::add));
+			when(versements.findByCustomerIdAndAnneeAndStatutOrderByDateEncaissementAscIdAsc(eq(CLIENTE), anyInt(),
+					eq(VersementPer.SIGNE))).thenAnswer(i -> fiches.values().stream()
+							.filter(v -> v.estSigne() && v.getAnnee() == (int) i.getArgument(1))
+							.sorted(Comparator.comparing(VersementPer::getDateEncaissement)).toList());
+		}
+
+		private void questionnaire(long plafond, int annee, int tmi) {
+			ProfilKyc profil = mock(ProfilKyc.class);
+			Reponses reponses = mock(Reponses.class);
+			when(reponses.plafondRetraiteEuros()).thenReturn(plafond);
+			when(reponses.plafondRetraiteAnnee()).thenReturn(annee);
+			when(reponses.tmi()).thenReturn(tmi);
+			when(profil.getReponses()).thenReturn(reponses);
+			when(profils.derniereVersion(CLIENTE)).thenReturn(Optional.of(profil));
+		}
+
+		private Vue saisir(String plafond, Integer annee, Integer tmi) {
+			maintenant.set(maintenant.get().plusMinutes(1));
+			return service.saisir("jeton", new Saisie(plafond, annee, tmi));
+		}
+
+		private Estimation verser(String reference, String contrat, String montant) {
+			Estimation e = service.estimer(CLIENTE, NEE_EN_1980, Origine.VERSEMENT_LIBRE, reference, contrat,
+					euros(montant), AUJOURDHUI);
+			assertThat(service.confirmer(CLIENTE, NEE_EN_1980, Origine.VERSEMENT_LIBRE, reference, contrat,
+					euros(montant), AUJOURDHUI)).isTrue();
+			service.signer(Origine.VERSEMENT_LIBRE, reference, contrat);
+			return e;
+		}
+
+		@Test
+		@DisplayName("Critère 3 : nouveau plafond pour l'année N → il remplace le précédent, l'historique est conservé")
+		void nouveauPlafond() {
+			saisir("4000", 2026, 30);
+
+			Vue vue = saisir("6000", 2026, 30);
+
+			assertThat(vue.enVigueur().plafondEuros()).isEqualByComparingTo("6000");
+			assertThat(vue.historique()).extracting(Situation::plafondEuros)
+					.usingElementComparator(BigDecimal::compareTo).containsExactly(euros("6000"), euros("4000"));
+			assertThat(vue.historique()).allSatisfy(s -> assertThat(s.saisieLe()).isNotNull());
+		}
+
+		@Test
+		@DisplayName("Critère 4 : TMI de 11 % à 30 % → économie de l'année recalculée, ancienne TMI dans l'historique (E)")
+		void nouvelleTmi() {
+			saisir("5000", 2026, 11);
+			verser("v1", "PER-A", "2000");
+			assertThat(service.situation("jeton").economieEstimee()).isEqualByComparingTo("220");
+
+			Vue vue = saisir("5000", 2026, 30);
+
+			assertThat(vue.economieEstimee()).isEqualByComparingTo("600");
+			assertThat(vue.historique()).extracting(Situation::tmi).containsExactly(30, 11);
+			// Le versement garde la TMI et l'économie de sa signature.
+			assertThat(service.lire(Origine.VERSEMENT_LIBRE, "v1")).get()
+					.satisfies(e -> assertThat(e.economieEstimee()).isEqualByComparingTo("220"));
+		}
+
+		@Test
+		@DisplayName("Critère 5 : plafond de 52 000 € (au-delà de 37 680 €) → accepté et enregistré")
+		void plafondAuDelaDuPlafondAnnuel() {
+			Vue vue = saisir("52000", 2026, 41);
+
+			assertThat(vue.enVigueur().plafondEuros()).isEqualByComparingTo("52000");
+			assertThat(historique).hasSize(1);
+		}
+
+		@Test
+		@DisplayName("Critère 6 : plafond négatif ou non numérique → « Saisissez le montant indiqué sur votre avis d'imposition », rien d'enregistré")
+		void plafondInvalide() {
+			for (String saisi : new String[] { "-5000", "abc", null }) {
+				assertThatThrownBy(() -> saisir(saisi, 2026, 30)).isInstanceOf(SaisieRefusee.class)
+						.hasMessage("Saisissez le montant indiqué sur votre avis d'imposition")
+						.satisfies(r -> assertThat(((SaisieRefusee) r).getChamps()).containsOnlyKeys("plafondEuros"));
+			}
+			verify(situations, never()).save(any());
+		}
+
+		@Test
+		@DisplayName("Décision D : année hors de l'avis en cours ou précédent, ou TMI hors liste → refus par champ")
+		void anneeEtTmiInvalides() {
+			assertThatThrownBy(() -> saisir("5000", 2024, 12)).isInstanceOf(SaisieRefusee.class)
+					.satisfies(r -> assertThat(((SaisieRefusee) r).getChamps()).containsOnlyKeys("anneePlafond", "tmi"));
+			assertThatThrownBy(() -> saisir("5000", 2027, 30)).isInstanceOf(SaisieRefusee.class);
+			assertThatThrownBy(() -> service.saisir("jeton", null)).isInstanceOf(SaisieRefusee.class);
+			verify(situations, never()).save(any());
+		}
+
+		@Test
+		@DisplayName("Décision B : sans saisie, plafond et TMI du dernier questionnaire validé, en fin d'historique")
+		void valeursDuQuestionnaire() {
+			questionnaire(5_000, 2026, 30);
+
+			Vue avant = service.situation("jeton");
+			assertThat(avant.enVigueur().origine()).isEqualTo(Fiscalite.QUESTIONNAIRE);
+			assertThat(service.estimer(CLIENTE, NEE_EN_1980, Origine.SOUSCRIPTION, "s1", null, euros("30000"),
+					AUJOURDHUI).partDeductible()).isEqualByComparingTo("5000");
+
+			Vue apres = saisir("8000", 2026, 30);
+			assertThat(apres.enVigueur().origine()).isEqualTo(Fiscalite.SAISIE);
+			assertThat(apres.historique()).extracting(Situation::origine).containsExactly(Fiscalite.SAISIE,
+					Fiscalite.QUESTIONNAIRE);
+		}
+
+		@Test
+		@DisplayName("Décisions 1 et 1a : le plafond restant compte les versements signés de tous les PER de la cliente")
+		void plafondRestantTousContrats() {
+			saisir("5000", 2026, 30);
+
+			assertThat(verser("v1", "PER-A", "3000").partDeductible()).isEqualByComparingTo("3000");
+			Estimation second = verser("v2", "PER-B", "4000");
+
+			assertThat(second.partDeductible()).isEqualByComparingTo("2000");
+			assertThat(second.partNonDeductible()).isEqualByComparingTo("2000");
+			Vue vue = service.situation("jeton");
+			assertThat(vue.versements()).hasSize(2);
+			assertThat(vue.totalDeductible()).isEqualByComparingTo("5000");
+			assertThat(vue.plafondRestant()).isEqualByComparingTo("0");
+			assertThat(vue.economieEstimee()).isEqualByComparingTo("1500");
+		}
+
+		@Test
+		@DisplayName("Décision 1b : un versement seulement estimé (non signé) ne consomme pas le plafond")
+		void estimationNonSigneeNeComptePas() {
+			saisir("5000", 2026, 30);
+			service.estimer(CLIENTE, NEE_EN_1980, Origine.VERSEMENT_LIBRE, "v1", "PER-A", euros("3000"), AUJOURDHUI);
+
+			Estimation autre = service.estimer(CLIENTE, NEE_EN_1980, Origine.SOUSCRIPTION, "s1", null, euros("5000"),
+					AUJOURDHUI);
+
+			assertThat(autre.partDeductible()).isEqualByComparingTo("5000");
+			verify(versements, org.mockito.Mockito.atLeastOnce()).verrouillerCliente(CLIENTE.toString());
+		}
+
+		@Test
+		@DisplayName("Décision F : plafond changé entre le récapitulatif et la signature → refus et nouvelle estimation")
+		void changementAvantSignature() {
+			saisir("5000", 2026, 30);
+			service.estimer(CLIENTE, NEE_EN_1980, Origine.VERSEMENT_LIBRE, "v1", "PER-A", euros("8000"), AUJOURDHUI);
+			saisir("6000", 2026, 30);
+
+			boolean confirme = service.confirmer(CLIENTE, NEE_EN_1980, Origine.VERSEMENT_LIBRE, "v1", "PER-A",
+					euros("8000"), AUJOURDHUI);
+
+			assertThat(confirme).isFalse();
+			assertThat(service.lire(Origine.VERSEMENT_LIBRE, "v1")).get()
+					.satisfies(e -> assertThat(e.partDeductible()).isEqualByComparingTo("6000"));
+			// Le nouveau récapitulatif, lui, se signe.
+			assertThat(service.confirmer(CLIENTE, NEE_EN_1980, Origine.VERSEMENT_LIBRE, "v1", "PER-A", euros("8000"),
+					AUJOURDHUI)).isTrue();
+		}
+
+		@Test
+		@DisplayName("Décision F : récapitulatif sans estimation enregistrée → refus, l'estimation est créée")
+		void signatureSansRecapitulatif() {
+			saisir("5000", 2026, 30);
+
+			assertThat(service.confirmer(CLIENTE, NEE_EN_1980, Origine.SOUSCRIPTION, "s1", null, euros("100"),
+					AUJOURDHUI)).isFalse();
+			assertThat(service.lire(Origine.SOUSCRIPTION, "s1")).isPresent();
+		}
+
+		@Test
+		@DisplayName("Signature : l'enregistrement devient définitif avec le numéro du contrat, puis n'est plus recalculé")
+		void signatureDefinitive() {
+			saisir("5000", 2026, 30);
+			service.estimer(CLIENTE, NEE_EN_1980, Origine.SOUSCRIPTION, "s1", null, euros("1000"), AUJOURDHUI);
+			service.confirmer(CLIENTE, NEE_EN_1980, Origine.SOUSCRIPTION, "s1", null, euros("1000"), AUJOURDHUI);
+			service.signer(Origine.SOUSCRIPTION, "s1", "PER-1234ABCD");
+			saisir("0", 2026, 30);
+
+			VersementPer fiche = fiches.get("SOUSCRIPTION/s1");
+			assertThat(fiche.getStatut()).isEqualTo(VersementPer.SIGNE);
+			assertThat(fiche.getNumeroContrat()).isEqualTo("PER-1234ABCD");
+			assertThat(fiche.getCompartiment()).isEqualTo((short) 1);
+			assertThat(fiche.getAnnee()).isEqualTo(2026);
+			assertThat(service.estimer(CLIENTE, NEE_EN_1980, Origine.SOUSCRIPTION, "s1", null, euros("1000"),
+					AUJOURDHUI).partDeductible()).isEqualByComparingTo("1000");
+			assertThat(service.confirmer(CLIENTE, NEE_EN_1980, Origine.SOUSCRIPTION, "s1", null, euros("1000"),
+					AUJOURDHUI)).isTrue();
+		}
+
+		@Test
+		@DisplayName("Page : plafond de l'année précédente → message de mise à jour (C) ; cliente de 70 ans → message G")
+		void messagesDeLaPage() {
+			saisir("5000", 2025, 30);
+			assertThat(service.situation("jeton").message()).startsWith("Estimation calculée avec votre plafond 2025.");
+
+			when(dossier.getDateNaissance()).thenReturn(LocalDate.of(1950, 1, 1));
+			assertThat(service.situation("jeton").message()).isEqualTo(Fiscalite.MESSAGE_70_ANS);
+		}
+
+		@Test
+		@DisplayName("PO 04/12/2026 : plafond 2027 du questionnaire → message dédié au récapitulatif, relu à l'identique "
+				+ "et sur la page")
+		void plafondAnneeFutureEnregistre() {
+			questionnaire(5_000, 2027, 30);
+
+			Estimation e = service.estimer(CLIENTE, NEE_EN_1980, Origine.VERSEMENT_LIBRE, "v1", "PER-A", euros("1000"),
+					AUJOURDHUI);
+
+			String attendu = "Le plafond saisi concerne l'année 2027. Saisissez le plafond indiqué sur votre avis pour "
+					+ "les versements de 2026.";
+			assertThat(e.message()).isEqualTo(attendu);
+			assertThat(service.lire(Origine.VERSEMENT_LIBRE, "v1")).get()
+					.satisfies(l -> assertThat(l.message()).isEqualTo(attendu));
+			assertThat(service.confirmer(CLIENTE, NEE_EN_1980, Origine.VERSEMENT_LIBRE, "v1", "PER-A", euros("1000"),
+					AUJOURDHUI)).isTrue();
+			assertThat(service.situation("jeton").message()).isEqualTo(attendu);
+		}
+
+		@Test
+		@DisplayName("Page : rien de saisi ni de questionnaire → invitation à saisir le plafond")
+		void pageSansSituation() {
+			Vue vue = service.situation("jeton");
+
+			assertThat(vue.enVigueur()).isNull();
+			assertThat(vue.historique()).isEmpty();
+			assertThat(vue.message()).isEqualTo(Fiscalite.MESSAGE_PLAFOND_NON_SAISI);
+			assertThat(vue.economieEstimee()).isEqualByComparingTo("0");
+			assertThat(vue.annee()).isEqualTo(2026);
+		}
+
+		@Test
+		@DisplayName("Interrupteur désactivé : rien n'est calculé ni enregistré, la page répond 409")
+		void interrupteurDesactive() {
+			when(fonctionnalites.etats()).thenReturn(Map.of(Fiscalite.INTERRUPTEUR, false));
+
+			assertThat(service.estimer(CLIENTE, NEE_EN_1980, Origine.SOUSCRIPTION, "s1", null, euros("100"),
+					AUJOURDHUI)).isNull();
+			assertThat(service.confirmer(CLIENTE, NEE_EN_1980, Origine.SOUSCRIPTION, "s1", null, euros("100"),
+					AUJOURDHUI)).isTrue();
+			service.signer(Origine.SOUSCRIPTION, "s1", "PER-X");
+			assertThat(service.lire(Origine.SOUSCRIPTION, "s1")).isEmpty();
+			assertThatThrownBy(() -> service.situation("jeton")).isInstanceOf(DemandeRefusee.class)
+					.hasMessage(Fiscalite.INDISPONIBLE);
+			verify(versements, never()).save(any());
+		}
+
+	}
+
+}

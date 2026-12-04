@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { EstimationFiscale } from '../fiscalite/fiscalite';
 import { PreparationVersement, RepartitionLibre, VersementLibre } from './versement-libre';
 import { VersementLibrePage } from './versement-libre-page';
 
@@ -121,11 +122,85 @@ describe('VersementLibrePage', () => {
     expect(page.querySelector('[data-test="formulaire-code"]')).toBeNull();
   });
 
-  it('PER : aucune mention de déductibilité (PER-08 et PER-25 à venir), « Sans frais » affiché', async () => {
+  it('PER, interrupteur « situation-fiscale » désactivé : aucune mention de déductibilité, « Sans frais » affiché', async () => {
     const { page } = await auRecapitulatif(versement({ produit: 'PER', numeroContrat: 'PER-1', nonDeductible: false }));
     expect(element(page, 'non-deductible')).toBeNull();
     expect(page.textContent).not.toContain('déductible');
     expect(texte(page, 'sans-frais')).toBe('Sans frais');
+  });
+
+  describe('PER-08 (CU-315) : estimation fiscale', () => {
+    const INFORMATION = 'Ces montants sont une estimation. La déduction n’est pas automatique.';
+    function estimation(modif: Partial<EstimationFiscale> = {}): EstimationFiscale {
+      return {
+        montant: 30000, dateEncaissement: '2026-12-04', annee: 2026, partDeductible: 5000, partNonDeductible: 25000, tmi: 30,
+        plafond: 5000, anneePlafond: 2026, plafondRestant: 5000, economieEstimee: 1500, motif: null, message: null,
+        information: INFORMATION, ...modif,
+      };
+    }
+    const per = (modif: Partial<VersementLibre> = {}) =>
+      versement({ produit: 'PER', numeroContrat: 'PER-1', nonDeductible: false, montant: 30000, estimationFiscale: estimation(), ...modif });
+
+    it('critère 1 : récapitulatif PER : part déductible, part non déductible et économie estimée, libellées « estimation »', async () => {
+      const { page } = await auRecapitulatif(per());
+      const bloc = texte(page, 'estimation-fiscale')!;
+      expect(bloc).toContain('Part déductible (estimation)');
+      expect(bloc).toContain('Part non déductible');
+      expect(bloc).toContain("Économie d'impôt estimée (estimation)");
+      expect(texte(page, 'part-deductible')).toBe('5 000,00 €');
+      expect(texte(page, 'part-non-deductible')).toBe('25 000,00 €');
+      expect(texte(page, 'economie')).toBe('1 500,00 € (TMI 30 %)');
+      expect(texte(page, 'annee')).toBe('2026');
+      expect(texte(page, 'information-fiscale')).toBe(INFORMATION);
+      expect(element(page, 'message-fiscal')).toBeNull();
+    });
+
+    it('critère 7 et décision C : plafond non saisi ou de l’année précédente → message et lien vers « Ma situation fiscale » ; 70 ans : message sans lien', async () => {
+      const nonSaisi = await auRecapitulatif(per({ estimationFiscale: estimation({ partDeductible: 0, partNonDeductible: 30000, economieEstimee: 0, tmi: null, motif: 'PLAFOND_NON_SAISI', message: 'Vous n’avez pas saisi votre plafond.' }) }));
+      expect(texte(nonSaisi.page, 'message-fiscal')).toContain('Vous n’avez pas saisi votre plafond.');
+      expect(element(nonSaisi.page, 'saisir-plafond')?.getAttribute('href')).toBe('/situation-fiscale');
+      expect(texte(nonSaisi.page, 'economie')).toBe('0,00 €');
+      TestBed.resetTestingModule();
+
+      const age = await auRecapitulatif(per({ estimationFiscale: estimation({ partDeductible: 0, motif: 'APRES_70_ANS', message: 'À partir de 70 ans, vos versements sur le PER ne sont plus déductibles de votre revenu imposable.' }) }));
+      expect(texte(age.page, 'message-fiscal')).toBe('À partir de 70 ans, vos versements sur le PER ne sont plus déductibles de votre revenu imposable.');
+      expect(element(age.page, 'saisir-plafond')).toBeNull();
+    });
+
+    it('PO 04/12 : plafond d’une année future → message dédié et lien vers « Ma situation fiscale »', async () => {
+      const message = 'Le plafond saisi concerne l’année 2027. Saisissez le plafond indiqué sur votre avis pour les versements de 2026.';
+      const { page } = await auRecapitulatif(per({ estimationFiscale: estimation({ partDeductible: 0, partNonDeductible: 30000, economieEstimee: 0, tmi: null, anneePlafond: 2027, motif: 'PLAFOND_ANNEE_FUTURE', message }) }));
+      expect(texte(page, 'message-fiscal')).toContain(message);
+      expect(element(page, 'saisir-plafond')?.getAttribute('href')).toBe('/situation-fiscale');
+      expect(texte(page, 'part-deductible')).toBe('0,00 €');
+    });
+
+    it('confirmation : l’estimation enregistrée à la signature reste affichée', async () => {
+      const { page, http, rafraichir, id } = await auRecapitulatif(per({ codeEnvoyeLe: '2026-12-04T10:00:00+01:00' }));
+      saisir(page.querySelector<HTMLInputElement>('[data-test="formulaire-code"] input')!, '123456');
+      await rafraichir();
+      page.querySelector<HTMLFormElement>('[data-test="formulaire-code"]')!.dispatchEvent(new Event('submit'));
+      http.expectOne(`${URL}/${id}/signature`).flush(per({ statut: 'SIGNE', dateEncaissement: '2026-12-04' }));
+      await rafraichir();
+      expect(element(page, 'confirmation')).not.toBeNull();
+      expect(texte(page, 'part-deductible')).toBe('5 000,00 €');
+    });
+
+    it('décision F : estimation changée avant la signature (409) → message du serveur, récapitulatif rechargé avec la nouvelle estimation', async () => {
+      const { page, http, rafraichir, id } = await auRecapitulatif(per({ codeEnvoyeLe: '2026-12-04T10:00:00+01:00' }));
+      saisir(page.querySelector<HTMLInputElement>('[data-test="formulaire-code"] input')!, '123456');
+      await rafraichir();
+      page.querySelector<HTMLFormElement>('[data-test="formulaire-code"]')!.dispatchEvent(new Event('submit'));
+      const changee = 'Votre versement a changé depuis le récapitulatif (estimation fiscale) : vérifiez le nouveau récapitulatif avant de signer.';
+      http.expectOne(`${URL}/${id}/signature`).flush({ message: changee }, { status: 409, statusText: 'Conflict' });
+      const recharge = http.expectOne(`${URL}/${id}`);
+      expect(recharge.request.method).toBe('GET');
+      recharge.flush(per({ estimationFiscale: estimation({ partDeductible: 6000, partNonDeductible: 24000, economieEstimee: 1800 }) }));
+      await rafraichir();
+      expect(element(page, 'erreur-code')?.textContent).toBe(changee);
+      expect(texte(page, 'part-deductible')).toBe('6 000,00 €');
+      expect(element(page, 'confirmation')).toBeNull();
+    });
   });
 
   it('V1 : code SMS demandé puis signé → confirmation avec « Suivre mon contrat » ; même identifiant à chaque étape', async () => {

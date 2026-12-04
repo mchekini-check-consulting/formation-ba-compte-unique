@@ -3,7 +3,8 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
-import { DOCUMENTS_NON_LUS, EtatSouscription, Produit } from './souscription';
+import { EstimationFiscale } from '../fiscalite/fiscalite';
+import { DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EtatSouscription, Produit } from './souscription';
 import { SouscriptionPage, lireMontant } from './souscription-page';
 
 const URL = '/api/backend/souscriptions';
@@ -246,6 +247,48 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
     // CU-540 : « Voir mon contrat » ouvre le suivi du contrat souscrit.
     expect(page.querySelector('[data-test="voir-contrat"]')?.getAttribute('href')).toBe('/suivi?contrat=AV-1A2B3C4D');
     expect(page.querySelector('[data-test="etape"]')?.textContent).toContain('Étape 5 sur 6 : Confirmation');
+  });
+
+  describe('PER-08 (CU-315) : estimation fiscale du versement initial PER', () => {
+    const estimation = (modif: Partial<EstimationFiscale> = {}): EstimationFiscale => ({
+      montant: 500, dateEncaissement: '2026-12-04', annee: 2026, partDeductible: 500, partNonDeductible: 0, tmi: 30, plafond: 5000,
+      anneePlafond: 2025, plafondRestant: 5000, economieEstimee: 150, motif: 'PLAFOND_ANNEE_PRECEDENTE',
+      message: 'Estimation calculée avec votre plafond 2025. Mettez-le à jour dès réception de votre nouvel avis d’imposition.',
+      information: 'Ces montants sont une estimation.', ...modif,
+    });
+
+    it('récapitulatif avant signature : parts, économie estimée et message (plafond de l’année précédente) avec le lien vers la page', async () => {
+      const { page } = await ouvrirPage(enSignature({ estimationFiscale: estimation() }));
+      expect(page.querySelector('[data-test="part-deductible"]')?.textContent).toBe('500,00 €');
+      expect(page.querySelector('[data-test="part-non-deductible"]')?.textContent).toBe('0,00 €');
+      expect(page.querySelector('[data-test="economie"]')?.textContent?.replace(/\s+/g, ' ')).toBe('150,00 € (TMI 30 %)');
+      expect(page.querySelector('[data-test="message-fiscal"]')?.textContent).toContain('Estimation calculée avec votre plafond 2025.');
+      expect(page.querySelector('[data-test="saisir-plafond"]')?.getAttribute('href')).toBe('/situation-fiscale');
+      expect(page.querySelector('[data-test="information-fiscale"]')?.textContent).toBe('Ces montants sont une estimation.');
+    });
+
+    it('confirmation : estimation enregistrée affichée ; assurance vie : aucun bloc', async () => {
+      const per = await ouvrirPage(etat({ etape: 'SIGNEE', numeroContrat: 'PER-1', montant: 500, estimationFiscale: estimation({ motif: null, message: null }) }));
+      expect(per.page.querySelector('[data-test="signee"] [data-test="estimation-fiscale"]')).not.toBeNull();
+      TestBed.inject(HttpTestingController).verify();
+      TestBed.resetTestingModule();
+      const av = await ouvrirPage(enSignature({ produit: 'AV', estimationFiscale: null }), 'AV');
+      expect(av.page.querySelector('[data-test="estimation-fiscale"]')).toBeNull();
+    });
+
+    it('décision F : estimation changée avant la signature → message sous le code, récapitulatif relu avec la nouvelle estimation', async () => {
+      const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ codeEnvoyeLe: '2026-12-04T16:00:00+01:00', estimationFiscale: estimation() }));
+      saisir(page.querySelector<HTMLInputElement>('[data-test="formulaire-code"] input')!, '123456');
+      await rafraichir();
+      page.querySelector<HTMLFormElement>('[data-test="formulaire-code"]')!.dispatchEvent(new Event('submit'));
+      http.expectOne(`${base}/signature`).flush({ message: ESTIMATION_CHANGEE }, { status: 409, statusText: 'Conflict' });
+      http.expectOne(base).flush(enSignature({ codeEnvoyeLe: '2026-12-04T16:00:00+01:00',
+        estimationFiscale: estimation({ partDeductible: 200, partNonDeductible: 300, economieEstimee: 60 }) }));
+      await rafraichir();
+      expect(page.querySelector('[data-test="erreur-code"]')?.textContent).toBe(ESTIMATION_CHANGEE);
+      expect(page.querySelector('[data-test="part-deductible"]')?.textContent).toBe('200,00 €');
+      expect(page.querySelector('[data-test="signee"]')).toBeNull();
+    });
   });
 
   it('CU-539 (PO 03/12/2026) : frais changés depuis l’affichage → refus, message au-dessus des nouveaux taux relus, pas de contrat ; la signature suivante envoie la nouvelle version', async () => {
