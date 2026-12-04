@@ -117,15 +117,16 @@ class SituationFiscaleIT {
 		when(comptes.compteCourant(JETON)).thenAnswer(appel -> comptesEnBase.findById(compteId).orElseThrow());
 		when(codes.envoyer(any(), any())).thenAnswer(appel -> CodesSms.hacher(CODE));
 		when(profils.profilValide(cliente)).thenReturn(Optional.of(mock(ProfilKyc.class)));
-		for (String contrat : new String[] { per("A"), per("B"), "AV-FI" + suffixe }) {
+		// Un seul contrat par produit et par cliente (contrainte de la base).
+		for (String contrat : new String[] { per(), "AV-FI" + suffixe }) {
 			gestion.initialiser(contrat, cliente, contrat.startsWith("PER") ? Produit.PER : Produit.AV,
 					contrat.startsWith("PER") ? 2050 : null, "EQUILIBRE");
 			sql.update("update gestion.contrat_gestion set mode = 'LIBRE' where numero_contrat = ?", contrat);
 		}
 	}
 
-	private String per(String lettre) {
-		return "PER-F" + lettre + suffixe;
+	private String per() {
+		return "PER-F" + suffixe;
 	}
 
 	private long solde() {
@@ -149,8 +150,8 @@ class SituationFiscaleIT {
 		int annee = dateMetier.aujourdhui().getYear();
 		fiscalite.saisir(JETON, new Saisie("500", annee, 30));
 
-		Vue premier = verser(per("A"), "300");
-		Vue second = verser(per("B"), "400");
+		Vue premier = verser(per(), "300");
+		Vue second = verser(per(), "400");
 		// Double validation : un seul enregistrement.
 		service.signer(JETON, second.id(), CODE);
 
@@ -159,7 +160,7 @@ class SituationFiscaleIT {
 		assertThat(second.estimationFiscale().partNonDeductible()).isEqualByComparingTo("200");
 		assertThat(second.estimationFiscale().economieEstimee()).isEqualByComparingTo("60");
 		Map<String, Object> ligne = enregistrement(second.id());
-		assertThat(ligne).containsEntry("statut", "SIGNE").containsEntry("numero_contrat", per("B"))
+		assertThat(ligne).containsEntry("statut", "SIGNE").containsEntry("numero_contrat", per())
 				.containsEntry("annee", annee).containsEntry("compartiment", (short) 1);
 		assertThat((BigDecimal) ligne.get("part_deductible")).isEqualByComparingTo("200");
 		assertThat((BigDecimal) ligne.get("part_non_deductible")).isEqualByComparingTo("200");
@@ -174,7 +175,7 @@ class SituationFiscaleIT {
 		int annee = dateMetier.aujourdhui().getYear();
 		fiscalite.saisir(JETON, new Saisie("100", annee, 30));
 		UUID id = UUID.randomUUID();
-		Vue recap = service.saisir(JETON, new Demande(id, per("A"), new BigDecimal("300")));
+		Vue recap = service.saisir(JETON, new Demande(id, per(), new BigDecimal("300")));
 		assertThat(recap.estimationFiscale().partDeductible()).isEqualByComparingTo("100");
 		service.envoyerCode(JETON, id);
 		fiscalite.saisir(JETON, new Saisie("1000", annee, 30));
