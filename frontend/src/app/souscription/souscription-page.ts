@@ -6,11 +6,12 @@ import { PROFILS } from '../gestion/gestion';
 import { BrouillonSouscription } from '../tunnel/brouillon';
 import { CleEtape, Tunnel, lienEtape, pageSuivante } from '../tunnel/tunnel';
 import { ErreurChamp } from '../pedagogie/erreur-champ';
+import { EstimationFiscaleBloc } from '../fiscalite/estimation-fiscale';
 import { SignatureSms } from '../signature/signature-sms';
 import { Observable } from 'rxjs';
 import { eurosAuCentime } from '../livret-a/parametres';
 import { LIBELLES_FRAIS } from '../suivi/suivi';
-import { Beneficiaire, DOCUMENTS_NON_LUS, EtatSouscription, FRAIS_MIS_A_JOUR, ORIGINES, OrigineFonds, Produit, SouscriptionService } from './souscription';
+import { Beneficiaire, DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EtatSouscription, FRAIS_MIS_A_JOUR, ORIGINES, OrigineFonds, Produit, SouscriptionService } from './souscription';
 
 type ZoneErreur = 'page' | 'versement' | 'code';
 type Etat = 'chargement' | 'affiche' | 'indisponible';
@@ -57,7 +58,7 @@ const ligneComplete = (l: Ligne) =>
 // puis signature par code SMS (valable 5 minutes ; 3 codes erronés : 30 minutes de blocage). Refus : message du backend.
 @Component({
   selector: 'app-souscription-page',
-  imports: [BoutonFonctionnalite, RouterLink, Tunnel, ErreurChamp, SignatureSms],
+  imports: [BoutonFonctionnalite, RouterLink, Tunnel, ErreurChamp, SignatureSms, EstimationFiscaleBloc],
   template: `
     <div class="page souscription">
       <app-tunnel [produit]="produit" [etape]="etapeTunnel()" [etat]="donnees()" [autonome]="false">
@@ -87,6 +88,7 @@ const ligneComplete = (l: Ligne) =>
               @if (donnees()!.montant !== null) {
                 <p data-test="investi">Votre versement de {{ eurosAuCentime(donnees()!.montant!) }} sera investi à la prochaine valeur liquidative.</p>
               }
+              <app-estimation-fiscale [estimation]="donnees()!.estimationFiscale" />
               <p>Vos documents : <a routerLink="/decouvrir" [queryParams]="{ produit }">document d’informations clés et fiche produit</a>.</p>
               <p class="boutons">
                 <a class="btn p" data-test="choisir-gestion" [routerLink]="apresConfirmation" [queryParams]="{ produit, tunnel: 1 }">Choisir mon mode de gestion</a>
@@ -193,6 +195,8 @@ const ligneComplete = (l: Ligne) =>
                   </ul>
                 </div>
               }
+              <!-- PER-08 (CU-315) : part déductible du versement initial PER (estimation). -->
+              <app-estimation-fiscale [estimation]="donnees()!.estimationFiscale" />
               <!-- AV-03 / PER-05 (PO 02/12/2026, V1) : composant de signature partagé avec le versement libre. -->
               <app-signature-sms [codeEnvoye]="!!donnees()!.codeEnvoyeLe" [envoi]="envoi()"
                 [erreur]="zoneErreur() === 'code' ? erreur() : ''" (codeDemande)="envoyerCode()" (signe)="signer($event)" />
@@ -386,6 +390,16 @@ export class SouscriptionPage {
           return;
         }
         this.erreur.set(refus.error?.message ?? 'Votre demande n’a pas pu être enregistrée. Réessayez.');
+        if (refus.error?.message === ESTIMATION_CHANGEE) {
+          // PER-08 (décision F) : nouveau récapitulatif avec la nouvelle estimation ; le code reçu reste valable.
+          this.service.etat(this.produit).subscribe({
+            next: (donnees) => {
+              this.afficher(donnees);
+              this.zoneErreur.set('code');
+              this.erreur.set(ESTIMATION_CHANGEE);
+            },
+          });
+        }
       },
     });
   }

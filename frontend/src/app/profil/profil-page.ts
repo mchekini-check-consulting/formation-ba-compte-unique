@@ -1,4 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
+import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { SuiviSession } from '../session/suivi-session';
@@ -25,7 +26,7 @@ export function formaterJour(date: string): string {
 // des versions avec leur date.
 @Component({
   selector: 'app-profil-page',
-  imports: [Tunnel, InfoBulle, ErreurChamp],
+  imports: [Tunnel, InfoBulle, ErreurChamp, BoutonFonctionnalite],
   template: `
     <div class="page">
       <app-tunnel [produit]="produit ?? 'PER'" etape="profil" [actif]="produit !== null">
@@ -54,6 +55,10 @@ export function formaterJour(date: string): string {
                     · répondez à toutes les questions pour pouvoir souscrire un PER ou une assurance vie.
                   }
                 }
+              </p>
+              <!-- PER-08 (CU-315, décision A) : plafond et TMI se mettent à jour sans revalider le questionnaire. -->
+              <p data-test="lien-situation-fiscale">
+                <app-bouton-fonctionnalite cle="situation-fiscale" classe="lien">Mettre à jour mon plafond d’épargne retraite et ma TMI</app-bouton-fonctionnalite>
               </p>
 
               @if (message(); as m) {

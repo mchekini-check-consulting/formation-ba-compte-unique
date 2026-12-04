@@ -33,6 +33,9 @@ import com.example.compteunique.compte.MouvementRepository;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.fiscalite.Fiscalite;
+import com.example.compteunique.fiscalite.Fiscalite.Estimation;
+import com.example.compteunique.fiscalite.Fiscalite.Origine;
 import com.example.compteunique.fonctionnalites.Fonctionnalites;
 import com.example.compteunique.gestion.ModeDeGestion;
 import com.example.compteunique.gestion.ModeDeGestion.ContratIntrouvable;
@@ -90,6 +93,8 @@ public class VersementsLibres {
 			+ "versement.";
 	static final String CODE_INCORRECT = "Code incorrect : vérifiez-le ou demandez un nouveau code.";
 	static final String BLOQUE = "Trois codes erronés : la signature est bloquée jusqu'à %s.";
+	static final String ESTIMATION_CHANGEE = "Votre versement a changé depuis le récapitulatif (estimation fiscale) : "
+			+ "vérifiez le nouveau récapitulatif avant de signer.";
 	static final String REPARTITION_CHANGEE = "Votre versement a changé depuis le récapitulatif (mode de gestion, profil "
 			+ "ou supports) : vérifiez le nouveau récapitulatif avant de signer.";
 
@@ -119,7 +124,7 @@ public class VersementsLibres {
 	public record Vue(UUID id, String numeroContrat, Produit produit, ModeGestion mode, BigDecimal montant,
 			String compte, List<LigneVue> repartition, BigDecimal partNonCotee, LocalDate dateInvestissementPrevue,
 			String statut, OffsetDateTime codeEnvoyeLe, OffsetDateTime signeLe, LocalDate dateEncaissement,
-			boolean nonDeductible, String choixRepartition) {
+			boolean nonDeductible, String choixRepartition, Estimation estimationFiscale) {
 	}
 
 	private final VersementLibreRepository versements;
@@ -135,13 +140,16 @@ public class VersementsLibres {
 	private final Fonctionnalites fonctionnalites;
 	private final DateMetier dateMetier;
 	private final RepartitionGestionLibre libre;
+	private final Fiscalite fiscalite;
 
 	@SuppressWarnings("java:S107") // un service de module qui appelle plusieurs fonctions publiques (ADR-001)
 	public VersementsLibres(VersementLibreRepository versements, SignatureVersementRepository signatures,
 			ModeDeGestion gestion, OrdresService ordres, CatalogueService catalogue, CompteService comptes,
 			CompteRepository comptesVerrouilles, MouvementRepository mouvements, DossierRepository dossiers,
-			CodesSms codes, Fonctionnalites fonctionnalites, DateMetier dateMetier, RepartitionGestionLibre libre) {
+			CodesSms codes, Fonctionnalites fonctionnalites, DateMetier dateMetier, RepartitionGestionLibre libre,
+			Fiscalite fiscalite) {
 		this.libre = libre;
+		this.fiscalite = fiscalite;
 		this.versements = versements;
 		this.signatures = signatures;
 		this.gestion = gestion;
@@ -205,7 +213,13 @@ public class VersementsLibres {
 						compte.getId(), maintenant);
 		fiche.saisir(montant, contrat.mode(), repartition.choix() == null ? null : repartition.choix().name(),
 				lignes(repartition.lignes()), ordres.dateExecutionPrevue(), maintenant);
-		return vue(versements.saveAndFlush(fiche), compte);
+		VersementLibre enregistre = versements.saveAndFlush(fiche);
+		if (enregistre.getProduit() == Produit.PER) {
+			// PER-08 (CU-315) : part déductible estimée au récapitulatif, encaissement prévu aujourd'hui.
+			fiscalite.estimer(compte.getCustomerId(), naissance(compte), Origine.VERSEMENT_LIBRE,
+					enregistre.getId().toString(), enregistre.getNumeroContrat(), montant, encaissement(maintenant));
+		}
+		return vue(enregistre, compte);
 	}
 
 	/**
@@ -299,17 +313,19 @@ public class VersementsLibres {
 			fiche.codeExpire();
 			throw new DemandeRefusee(HttpStatus.CONFLICT, REPARTITION_CHANGEE);
 		}
+		LocalDate encaissement = encaissement(maintenant);
+		exigerEstimationInchangee(fiche, compte, encaissement);
 		Compte aDebiter = comptesVerrouilles.verrouiller(compte.getId()).orElseThrow(CompteInaccessibleException::new);
 		long centimes = centimes(fiche.getMontant());
 		if (!aDebiter.isActif() || centimes > aDebiter.getSoldeCentimes()) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, SOLDE_INSUFFISANT);
 		}
-		LocalDate encaissement = maintenant.atZoneSameInstant(DateMetier.PARIS).toLocalDate();
 		aDebiter.debiter(centimes, maintenant);
 		String nom = NOMS.get(fiche.getProduit());
 		mouvements.save(Mouvement.versementEpargne(aDebiter.getId(), centimes, "Versement libre " + nom,
 				nom + " Hi-Tech Bank " + fiche.getNumeroContrat(), maintenant));
 		List<UUID> ids = gestion.passerVersementLibre(fiche.getNumeroContrat(), fiche.getId(), lignes);
+		signerEstimation(fiche);
 		if (Choix.NOUVELLE.name().equals(fiche.getChoixRepartition())) {
 			libre.valider(fiche.getNumeroContrat(), lignes);
 		}
@@ -322,6 +338,25 @@ public class VersementsLibres {
 		}
 		fiche.signer(maintenant, encaissement, ordres.dateExecutionPrevue(), ids, age, apres70);
 		return vue(fiche, compte);
+	}
+
+	/**
+	 * PER-08 (CU-315, décision F) : estimation fiscale changée depuis le récapitulatif (plafond, TMI, autre versement
+	 * signé) : refus, nouveau code à demander, rien n'est débité. Sans objet pour l'assurance vie.
+	 */
+	/** PER-08 (CU-315) : l'estimation du récapitulatif devient celle du versement signé (PER seulement). */
+	private void signerEstimation(VersementLibre fiche) {
+		if (fiche.getProduit() == Produit.PER) {
+			fiscalite.signer(Origine.VERSEMENT_LIBRE, fiche.getId().toString(), fiche.getNumeroContrat());
+		}
+	}
+
+	private void exigerEstimationInchangee(VersementLibre fiche, Compte compte, LocalDate encaissement) {
+		if (fiche.getProduit() == Produit.PER && !fiscalite.confirmer(compte.getCustomerId(), naissance(compte), Origine.VERSEMENT_LIBRE,
+				fiche.getId().toString(), fiche.getNumeroContrat(), fiche.getMontant(), encaissement)) {
+			fiche.codeExpire();
+			throw new DemandeRefusee(HttpStatus.CONFLICT, ESTIMATION_CHANGEE);
+		}
 	}
 
 	/**
@@ -476,7 +511,14 @@ public class VersementsLibres {
 		return new Vue(fiche.getId(), fiche.getNumeroContrat(), fiche.getProduit(), fiche.getModeGestion(),
 				fiche.getMontant(), compte.getIbanMasque(), repartition, fiche.getPartNonCotee(),
 				fiche.getDateInvestissementPrevue(), fiche.getStatut(), fiche.getCodeEnvoyeLe(), fiche.getSigneLe(),
-				fiche.getDateEncaissement(), fiche.getProduit() == Produit.AV, fiche.getChoixRepartition());
+				fiche.getDateEncaissement(), fiche.getProduit() == Produit.AV, fiche.getChoixRepartition(),
+				fiche.getProduit() == Produit.PER
+						? fiscalite.lire(Origine.VERSEMENT_LIBRE, fiche.getId().toString()).orElse(null)
+						: null);
+	}
+
+	private static LocalDate encaissement(OffsetDateTime maintenant) {
+		return maintenant.atZoneSameInstant(DateMetier.PARIS).toLocalDate();
 	}
 
 	private String nom(String codeSupport) {

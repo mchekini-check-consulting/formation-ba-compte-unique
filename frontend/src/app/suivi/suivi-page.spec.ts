@@ -86,7 +86,11 @@ describe('SuiviPage', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  afterEach(() => http.verify());
+  // PER-08 : le lien « Ma situation fiscale » d'un PER lit les interrupteurs.
+  afterEach(() => {
+    http.match('/api/backend/fonctionnalites');
+    http.verify();
+  });
 
   function cellules(page: HTMLElement, support: string): string[] {
     return [...page.querySelectorAll(`[data-support="${support}"] th, [data-support="${support}"] td`)].map((c) => c.textContent!.trim());
@@ -94,6 +98,8 @@ describe('SuiviPage', () => {
 
   it('AV-09 critères 1, 2, 6 et 9 : somme investie, valeur actuelle, gain, variation « du 01/12 au 02/12 », part et total', async () => {
     const page = await ouvrir('AV-1A2B3C4D', detail());
+    // PER-08 : le lien « Ma situation fiscale » n'apparaît que sur un PER.
+    expect(page.querySelector('[data-test="lien-situation-fiscale"]')).toBeNull();
     expect(page.querySelector('h1')?.textContent).toContain('Mon assurance vie');
     expect(page.querySelector('[data-test="total"]')?.textContent).toBe('6\u00A0252,00\u00A0€');
     expect(page.querySelector('[data-test="somme-investie"]')?.textContent).toBe('6\u00A0000,00\u00A0€');
@@ -134,7 +140,9 @@ describe('SuiviPage', () => {
     expect(page.querySelector('h1')?.textContent).toContain('Mon PER');
     expect(page.querySelector('[data-test="taux-fonds-euros-PER"]')?.textContent).toContain('soit 2,25 % net de frais de gestion');
     expect(page.querySelector('[data-mention="gains-per"]')?.textContent).toBe(MENTIONS['gains-per']);
-    expect(page.querySelectorAll('button')).toHaveLength(0);
+    // Aucun bouton d'action (le seul bouton possible : le lien « Ma situation fiscale » en « Bientôt », PER-08).
+    expect(page.querySelectorAll('button:not([data-fonctionnalite])')).toHaveLength(0);
+    expect(page.querySelector('[data-test="lien-situation-fiscale"] [data-fonctionnalite="situation-fiscale"]')).not.toBeNull();
   });
 
   it('S6 : taux de frais du contrat (CU-529) par an ; sans taux → pas de rubrique', async () => {

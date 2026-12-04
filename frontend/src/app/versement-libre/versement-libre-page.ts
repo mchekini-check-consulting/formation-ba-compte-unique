@@ -3,6 +3,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
 import { GestionService, LIBELLE_MODE, LigneContrat, Produit } from '../gestion/gestion';
+import { EstimationFiscaleBloc } from '../fiscalite/estimation-fiscale';
 import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { SignatureSms } from '../signature/signature-sms';
 import { lireMontant } from '../souscription/souscription-page';
@@ -37,7 +38,7 @@ interface LigneSaisie {
 // rapide « Verser ») : la cliente choisit d'abord son contrat. Refus du serveur affichés mot pour mot.
 @Component({
   selector: 'app-versement-libre-page',
-  imports: [RouterLink, ErreurChamp, SignatureSms],
+  imports: [RouterLink, ErreurChamp, SignatureSms, EstimationFiscaleBloc],
   template: `
     <div class="page versement-libre">
       <h1>Verser sur mon contrat</h1>
@@ -168,6 +169,7 @@ interface LigneSaisie {
                     }
                   </tbody>
                 </table>
+                <app-estimation-fiscale [estimation]="v.estimationFiscale" />
               </section>
               <section class="carte" data-test="signature">
                 <h2>Signer mon versement</h2>
@@ -186,6 +188,7 @@ interface LigneSaisie {
                 <p>Versement de <span class="montant">{{ euros(v.montant) }}</span> sur votre {{ nom(v.produit) }} {{ v.numeroContrat }},
                   prélevé sur votre compte courant. Investissement prévu le {{ jour(v.dateInvestissementPrevue) }}.</p>
                 <p>Il apparaît dans « En cours » jusqu'à son investissement.</p>
+                <app-estimation-fiscale [estimation]="v.estimationFiscale" />
                 <a class="btn p" data-test="suivre" routerLink="/suivi" [queryParams]="{ contrat: v.numeroContrat }">Suivre mon contrat</a>
               </section>
             }
@@ -499,6 +502,11 @@ export class VersementLibrePage {
       this.zoneErreur.set('page');
       this.etape.set('montant');
       return;
+    }
+    if (refus.status === 409 && zone === 'code') {
+      // PER-08 (décision F) et GL-01 : versement changé depuis le récapitulatif ; le récapitulatif affiché est rechargé
+      // (nouvelle estimation fiscale, code à redemander), le message du serveur reste affiché.
+      this.service.consulter(this.id).subscribe({ next: (v) => this.versement.set(v), error: () => undefined });
     }
     // Un refus de profil ou de solde concerne tout le versement : affiché en haut de l'étape « montant ».
     this.zoneErreur.set(refus.status === 409 && zone === 'montant' ? 'page' : zone);

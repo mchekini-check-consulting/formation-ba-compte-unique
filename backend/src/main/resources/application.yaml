@@ -68,6 +68,7 @@ app:
     versements-programmes: ${FONCTIONNALITE_VERSEMENTS_PROGRAMMES:false}
     document-support: ${FONCTIONNALITE_DOCUMENT_SUPPORT:false}
     repartition-gestion-libre: ${FONCTIONNALITE_REPARTITION_GESTION_LIBRE:false}
+    situation-fiscale: ${FONCTIONNALITE_SITUATION_FISCALE:false}
     arbitrage: ${FONCTIONNALITE_ARBITRAGE:false}
     outils-test: ${FONCTIONNALITE_OUTILS_TEST:true}
   conseiller:

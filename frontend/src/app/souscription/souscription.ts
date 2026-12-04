@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
+import { EstimationFiscale } from '../fiscalite/fiscalite';
 import { TypeFrais } from '../suivi/suivi';
 
 export type Produit = 'PER' | 'AV';
@@ -9,6 +10,8 @@ export type OrigineFonds = 'REVENUS' | 'EPARGNE' | 'HERITAGE_DONATION' | 'VENTE_
 
 /** PER-02 / AV-02 : refus du serveur quand les documents n'ont pas été lus (libellé du PO, 28/11/2026). */
 /** CU-539 (PO 03/12/2026) : refus du serveur quand les conditions ont changé depuis l'affichage du récapitulatif. */
+/** PER-08 (CU-315, décision F) : estimation fiscale changée depuis le récapitulatif. */
+export const ESTIMATION_CHANGEE = 'Votre versement a changé depuis le récapitulatif (estimation fiscale) : vérifiez le nouveau récapitulatif avant de signer.';
 export const FRAIS_MIS_A_JOUR = 'Les frais de votre contrat ont été mis à jour. Vérifiez-les avant de signer.';
 export const DOCUMENTS_NON_LUS = "Vous devez ouvrir et lire les documents d'information avant de souscrire.";
 
@@ -51,6 +54,8 @@ export interface EtatSouscription {
   frais?: FraisContrat[];
   /** CU-539 : version des conditions affichée, renvoyée à la signature. */
   versionConditions?: string;
+  /** PER-08 (CU-315) : part déductible du versement initial PER ; null pour l'assurance vie. */
+  estimationFiscale?: EstimationFiscale | null;
 }
 
 export interface FraisContrat {

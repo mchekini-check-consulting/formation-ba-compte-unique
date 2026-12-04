@@ -37,7 +37,8 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
     // AV-09 / PER-10 : « Suivre mon contrat » s'ouvre depuis la ligne du contrat (Mes contrats).
     // AV-03 / PER-05 : « Verser » s'ouvre depuis la ligne du contrat, l'action rapide « Verser » et /gestion.
     // CU-34 : la copie d'un document signé s'ouvre depuis « Consulter » dans Mes documents (rubrique du menu).
-    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre', 'documents/:reference'];
+    // PER-08 : « Ma situation fiscale » s'ouvre depuis le suivi d'un PER, les récapitulatifs et « Mon profil ».
+    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre', 'documents/:reference', 'situation-fiscale'];
     for (const page of PAGES_CLIENTE.filter((p) => !horsMenu.includes(p))) {
       expect(relies.has(page), `/${page}`).toBe(true);
     }

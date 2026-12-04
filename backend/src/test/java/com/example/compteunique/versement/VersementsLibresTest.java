@@ -9,6 +9,7 @@ import com.example.compteunique.catalogue.Adequation.SupportInadapte;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -50,6 +51,7 @@ import com.example.compteunique.compte.MouvementRepository;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.fiscalite.Fiscalite;
 import com.example.compteunique.fonctionnalites.Fonctionnalites;
 import com.example.compteunique.gestion.ModeDeGestion;
 import com.example.compteunique.gestion.ModeDeGestion.ContratIntrouvable;
@@ -92,6 +94,8 @@ class VersementsLibresTest {
 	private final Fonctionnalites fonctionnalites = mock(Fonctionnalites.class);
 	private final DateMetier dateMetier = mock(DateMetier.class);
 	private final RepartitionGestionLibre libre = mock(RepartitionGestionLibre.class);
+	/** PER-08 (CU-315) : estimation fiscale ; ses règles sont testées dans FiscaliteTest. */
+	private final Fiscalite fiscalite = mock(Fiscalite.class);
 	private final Compte compte = mock(Compte.class);
 	private final Dossier dossier = mock(Dossier.class);
 	private final AtomicReference<ZonedDateTime> maintenant = new AtomicReference<>(DEBUT);
@@ -100,10 +104,11 @@ class VersementsLibresTest {
 	private final AtomicReference<List<LigneVersementLibre>> repartition = new AtomicReference<>();
 
 	private final VersementsLibres service = new VersementsLibres(versements, signatures, gestion, ordres, catalogue,
-			comptes, comptesVerrouilles, mouvements, dossiers, codes, fonctionnalites, dateMetier, libre);
+			comptes, comptesVerrouilles, mouvements, dossiers, codes, fonctionnalites, dateMetier, libre, fiscalite);
 
 	@BeforeEach
 	void cliente() {
+		when(fiscalite.confirmer(any(), any(), any(), any(), any(), any(), any())).thenReturn(true);
 		when(fonctionnalites.etats()).thenReturn(Map.of(VersementsLibres.INTERRUPTEUR, true));
 		when(compte.getCustomerId()).thenReturn(CLIENTE);
 		when(compte.getId()).thenReturn(7L);
@@ -342,6 +347,61 @@ class VersementsLibresTest {
 		ArgumentCaptor<Mouvement> mouvement = ArgumentCaptor.forClass(Mouvement.class);
 		verify(mouvements).save(mouvement.capture());
 		assertThat(mouvement.getValue().getLibelle()).isEqualTo("Versement libre PER");
+	}
+
+	@Test
+	@DisplayName("PER-08 (CU-315) : PER, part déductible estimée au récapitulatif puis enregistrée à la signature, avec "
+			+ "la date d'encaissement")
+	void estimationFiscalePer() {
+		UUID id = UUID.randomUUID();
+		repartition.set(List.of(new LigneVersementLibre(FondsEuros.CODE, new BigDecimal("100.00"), false)));
+		Fiscalite.Estimation estimation = mock(Fiscalite.Estimation.class);
+		when(fiscalite.lire(Fiscalite.Origine.VERSEMENT_LIBRE, id.toString())).thenReturn(Optional.of(estimation));
+
+		Vue recap = saisir(id, PER, "100");
+		service.envoyerCode(JETON, id);
+		Vue confirmation = service.signer(JETON, id, BON_CODE);
+
+		LocalDate jour = DEBUT.toLocalDate();
+		verify(fiscalite).estimer(eq(CLIENTE), any(), eq(Fiscalite.Origine.VERSEMENT_LIBRE), eq(id.toString()), eq(PER),
+				argThat(m -> m.compareTo(new BigDecimal("100")) == 0), eq(jour));
+		verify(fiscalite).confirmer(eq(CLIENTE), any(), eq(Fiscalite.Origine.VERSEMENT_LIBRE), eq(id.toString()),
+				eq(PER), any(), eq(jour));
+		verify(fiscalite).signer(Fiscalite.Origine.VERSEMENT_LIBRE, id.toString(), PER);
+		assertThat(recap.estimationFiscale()).isSameAs(estimation);
+		assertThat(confirmation.estimationFiscale()).isSameAs(estimation);
+	}
+
+	@Test
+	@DisplayName("PER-08 (CU-315, décision F) : estimation fiscale changée depuis le récapitulatif : 409, ni débit ni "
+			+ "ordre, nouveau code nécessaire")
+	void estimationFiscaleChangee() {
+		UUID id = UUID.randomUUID();
+		repartition.set(List.of(new LigneVersementLibre(FondsEuros.CODE, new BigDecimal("100.00"), false)));
+		saisir(id, PER, "100");
+		service.envoyerCode(JETON, id);
+		when(fiscalite.confirmer(any(), any(), any(), any(), any(), any(), any())).thenReturn(false);
+
+		DemandeRefusee refus = refus(() -> service.signer(JETON, id, BON_CODE));
+
+		assertThat(refus.getStatut()).isEqualTo(HttpStatus.CONFLICT);
+		assertThat(refus.getMessage()).isEqualTo(VersementsLibres.ESTIMATION_CHANGEE);
+		verify(compte, never()).debiter(anyLong(), any());
+		verify(gestion, never()).passerVersementLibre(anyString(), any(), any());
+		verify(fiscalite, never()).signer(any(), any(), any());
+		assertThat(base.get(id).getStatut()).isEqualTo(VersementLibre.A_SIGNER);
+		assertThat(base.get(id).getCodeHache()).isNull();
+	}
+
+	@Test
+	@DisplayName("PER-08 (CU-315) : assurance vie, aucune estimation fiscale")
+	void assuranceVieSansFiscalite() {
+		Vue confirmation = verser(UUID.randomUUID(), AV, "1000");
+
+		assertThat(confirmation.estimationFiscale()).isNull();
+		verify(fiscalite, never()).estimer(any(), any(), any(), any(), any(), any(), any());
+		verify(fiscalite, never()).confirmer(any(), any(), any(), any(), any(), any(), any());
+		verify(fiscalite, never()).signer(any(), any(), any());
 	}
 
 	@Test

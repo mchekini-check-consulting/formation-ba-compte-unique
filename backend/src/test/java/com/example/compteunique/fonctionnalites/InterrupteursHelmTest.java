@@ -27,7 +27,9 @@ class InterrupteursHelmTest {
 			"FONCTIONNALITE_VERSEMENT_LIBRE",
 			// GL-01 (CU-525) : répartition des versements libres en gestion libre, dans la page /versement-libre (PO,
 			// 03/12/2026, point 8). Le panneau « Ma répartition » du tunnel de souscription reste « Bientôt » (SOU-02).
-			"FONCTIONNALITE_REPARTITION_GESTION_LIBRE");
+			"FONCTIONNALITE_REPARTITION_GESTION_LIBRE",
+			// PER-08 (CU-315) : part déductible des versements PER et page « Ma situation fiscale » (PO, 04/12/2026).
+			"FONCTIONNALITE_SITUATION_FISCALE");
 
 	private static final Pattern INTERRUPTEUR = Pattern
 			.compile("- key: (FONCTIONNALITE_[A-Z_]+)\\s*\\n\\s*value: ([^\\n]+)");
@@ -43,11 +45,11 @@ class InterrupteursHelmTest {
 	}
 
 	@Test
-	@DisplayName("helm.yaml : 25 interrupteurs ; seuls ceux des fonctionnalités livrées peuvent être activés")
+	@DisplayName("helm.yaml : 26 interrupteurs ; seuls ceux des fonctionnalités livrées peuvent être activés")
 	void aucunBoutonBientotActive() throws IOException {
 		Map<String, String> valeurs = interrupteurs();
 
-		assertThat(valeurs).hasSize(25);
+		assertThat(valeurs).hasSize(26);
 		valeurs.forEach((cle, valeur) -> {
 			if (!LIVREES.contains(cle)) {
 				assertThat(valeur).as(cle + " : fonctionnalité sans page, interrupteur à laisser à \"false\"")
@@ -74,6 +76,13 @@ class InterrupteursHelmTest {
 	@DisplayName("GL-01 (PO 03/12/2026, point 8) : répartition en gestion libre activée en dev et qualif seulement")
 	void repartitionGestionLibreHorsPreprodEtProd() throws IOException {
 		assertThat(interrupteurs().get("FONCTIONNALITE_REPARTITION_GESTION_LIBRE"))
+				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
+	}
+
+	@Test
+	@DisplayName("PER-08 (CU-315) : situation fiscale activée en dev et qualif seulement")
+	void situationFiscaleHorsPreprodEtProd() throws IOException {
+		assertThat(interrupteurs().get("FONCTIONNALITE_SITUATION_FISCALE"))
 				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
 	}
 

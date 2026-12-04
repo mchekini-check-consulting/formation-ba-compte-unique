@@ -1,0 +1,251 @@
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
+import { lireMontant } from '../souscription/souscription-page';
+import { jourMois, montant } from '../suivi/suivi';
+import { FiscaliteService, SituationFiscale, TMI } from './fiscalite';
+
+const CHARGEMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être chargée. Réessayez.';
+/** Recette PO du 04/12/2026 : avertissement non bloquant au-dessus de ce montant. */
+export const SEUIL_PLAFOND_ELEVE = 100_000;
+export const PLAFOND_ELEVE = "Ce montant semble élevé. Vérifiez le plafond indiqué sur votre avis d'imposition.";
+const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être enregistrée. Réessayez.';
+
+// PER-08 (CU-315), décision A (PO, 04/12/2026) : page « Ma situation fiscale ». Plafond et TMI en vigueur avec leur date,
+// historique daté (jamais effacé), versements PER de l'année avec leurs parts, plafond restant et économie estimée
+// (TMI en vigueur). Ouverte depuis le suivi d'un PER, l'invitation des récapitulatifs et la page « Mon profil ».
+@Component({
+  selector: 'app-situation-fiscale-page',
+  imports: [ErreurChamp],
+  template: `
+    <div class="page situation-fiscale">
+      <h1>Ma situation fiscale</h1>
+      @if (chargement()) {
+        <p data-test="chargement">Chargement…</p>
+      } @else if (echecChargement()) {
+        <section class="carte" data-test="echec-chargement">
+          <p class="alerte" role="alert" data-test="erreur-page">{{ erreurPage() }}</p>
+          <button class="btn p" type="button" data-test="reessayer" (click)="charger()">Réessayer</button>
+        </section>
+      } @else if (situation(); as s) {
+        <section class="carte" data-test="en-vigueur">
+          <h2>Ma situation en vigueur</h2>
+          @if (s.enVigueur; as v) {
+            <dl>
+              <dt>Plafond épargne retraite</dt><dd data-test="plafond">{{ euros(v.plafondEuros) }}</dd>
+              <dt>Versements concernés</dt><dd data-test="annee-plafond">{{ v.anneePlafond }}</dd>
+              <dt>Taux marginal d'imposition (TMI)</dt><dd data-test="tmi">{{ v.tmi }} %</dd>
+              <dt>Mis à jour</dt><dd data-test="date-saisie">{{ quand(v.saisieLe) }}{{ v.origine === 'QUESTIONNAIRE' ? ' (questionnaire investisseur)' : '' }}</dd>
+            </dl>
+          } @else {
+            <p data-test="sans-situation">Vous n’avez pas encore renseigné votre plafond d’épargne retraite.</p>
+          }
+        </section>
+
+        <section class="carte" data-test="annee">
+          <h2>Mes versements PER {{ s.annee }}</h2>
+          @if (s.message) {
+            <p class="info" role="status" data-test="message-fiscal">{{ s.message }}</p>
+          }
+          @if (s.versements.length) {
+            <table data-test="versements">
+              <caption>Versements signés en {{ s.annee }}</caption>
+              <thead><tr><th scope="col">Date</th><th scope="col">Contrat</th><th scope="col">Montant</th><th scope="col">Part déductible</th><th scope="col">Part non déductible</th></tr></thead>
+              <tbody>
+                @for (v of s.versements; track $index) {
+                  <tr><td>{{ jour(v.dateEncaissement) }}</td><td>{{ v.numeroContrat }}</td><td class="montant">{{ euros(v.montant) }}</td>
+                    <td class="montant">{{ euros(v.partDeductible) }}</td><td class="montant">{{ euros(v.partNonDeductible) }}</td></tr>
+                }
+              </tbody>
+            </table>
+          } @else {
+            <p data-test="aucun-versement">Aucun versement PER signé en {{ s.annee }}.</p>
+          }
+          <dl>
+            <dt>Total déductible (estimation)</dt><dd data-test="total-deductible">{{ euros(s.totalDeductible) }}</dd>
+            @if (s.plafondRestant !== null) {
+              <dt>Plafond restant (estimation)</dt><dd data-test="plafond-restant">{{ euros(s.plafondRestant) }}</dd>
+            }
+            <dt>Économie d'impôt estimée (estimation)</dt><dd data-test="economie">{{ euros(s.economieEstimee) }}</dd>
+          </dl>
+          <p class="information" data-test="information-fiscale">{{ s.information }}</p>
+        </section>
+
+        <section class="carte">
+          <h2>Mettre à jour ma situation</h2>
+          <form (submit)="$event.preventDefault(); enregistrer()" novalidate data-test="formulaire">
+            <label for="plafond">Plafond épargne retraite (€)
+              <span class="aide">Total imprimé sur votre avis d’imposition : il peut dépasser 37 680 €.</span>
+              <input id="plafond" name="plafond" type="text" inputmode="decimal" autocomplete="off" data-test="saisie-plafond"
+                [value]="plafond()" (input)="plafond.set(valeur($event))"
+                [attr.aria-invalid]="!!erreurs()['plafondEuros']" [attr.aria-describedby]="descriptionPlafond()" />
+            </label>
+            <app-erreur-champ pour="plafond" data-test="erreur-plafond" [message]="erreurs()['plafondEuros']" />
+            @if (plafondEleve()) {
+              <!-- Recette PO du 04/12/2026 : avertissement seulement, l'enregistrement reste possible. -->
+              <p class="info" role="status" id="plafond-eleve" data-test="avertissement-plafond">{{ messagePlafondEleve }}</p>
+            }
+            <label for="annee">Année des versements concernés (sur votre avis : « plafond pour les cotisations versées en … »)
+              <select id="annee" name="annee" data-test="saisie-annee" (change)="annee.set(nombre($event))"
+                [attr.aria-invalid]="!!erreurs()['anneePlafond']" [attr.aria-describedby]="erreurs()['anneePlafond'] ? id('annee') : null">
+                <option value="" [selected]="annee() === null">Choisissez</option>
+                @for (a of annees(s.annee); track a) {
+                  <option [value]="a" [selected]="annee() === a">{{ a }}</option>
+                }
+              </select>
+            </label>
+            <app-erreur-champ pour="annee" data-test="erreur-annee" [message]="erreurs()['anneePlafond']" />
+            <label for="tmi">Taux marginal d'imposition (TMI)
+              <select id="tmi" name="tmi" data-test="saisie-tmi" (change)="tmi.set(nombre($event))"
+                [attr.aria-invalid]="!!erreurs()['tmi']" [attr.aria-describedby]="erreurs()['tmi'] ? id('tmi') : null">
+                <option value="" [selected]="tmi() === null">Choisissez</option>
+                @for (t of taux; track t) {
+                  <option [value]="t" [selected]="tmi() === t">{{ t }} %</option>
+                }
+              </select>
+            </label>
+            <app-erreur-champ pour="tmi" data-test="erreur-tmi" [message]="erreurs()['tmi']" />
+            @if (erreurPage()) {
+              <p class="alerte" role="alert" data-test="erreur-page">{{ erreurPage() }}</p>
+            }
+            <button class="btn p" type="submit" data-test="enregistrer" [disabled]="envoi()">Enregistrer</button>
+            @if (confirmation()) {
+              <p class="info" role="status" data-test="enregistre">{{ confirmation() }}</p>
+            }
+          </form>
+        </section>
+
+        @if (s.historique.length) {
+          <section class="carte" data-test="historique">
+            <h2>Historique</h2>
+            <table>
+              <caption>Valeurs successives, de la plus récente à la plus ancienne</caption>
+              <thead><tr><th scope="col">Date</th><th scope="col">Plafond</th><th scope="col">Versements concernés</th><th scope="col">TMI</th><th scope="col">Origine</th></tr></thead>
+              <tbody>
+                @for (h of s.historique; track $index) {
+                  <tr><td>{{ quand(h.saisieLe) }}</td><td class="montant">{{ euros(h.plafondEuros) }}</td><td>{{ h.anneePlafond }}</td>
+                    <td>{{ h.tmi }} %</td><td>{{ h.origine === 'QUESTIONNAIRE' ? 'Questionnaire investisseur' : 'Saisie' }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </section>
+        }
+      }
+    </div>
+  `,
+  styles: `
+    .situation-fiscale { display: grid; gap: 16px; }
+    .carte, form { display: grid; gap: 12px; justify-items: start; }
+    label { display: grid; gap: 4px; font-weight: 700; }
+    .aide { font-weight: 400; font-size: 13px; color: #475467; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+    dt { font-weight: 700; }
+    dd { margin: 0; }
+    table { border-collapse: collapse; min-width: 280px; }
+    caption { text-align: left; font-weight: 700; padding-bottom: 6px; }
+    th, td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid #eef1f5; }
+    .montant { white-space: nowrap; }
+    .alerte { padding: 10px 14px; border-radius: 10px; background: #fef3f2; color: #b42318; font-weight: 700; }
+    .info { padding: 10px 14px; border-radius: 10px; background: #eef6ff; }
+    .information { font-size: 13px; color: #475467; }
+  `,
+})
+export class SituationFiscalePage implements OnInit {
+  private readonly service = inject(FiscaliteService);
+
+  protected readonly taux = TMI;
+  protected readonly chargement = signal(true);
+  protected readonly echecChargement = signal(false);
+  protected readonly situation = signal<SituationFiscale | null>(null);
+  protected readonly plafond = signal('');
+  protected readonly annee = signal<number | null>(null);
+  protected readonly tmi = signal<number | null>(null);
+  protected readonly erreurs = signal<Record<string, string>>({});
+  protected readonly erreurPage = signal('');
+  protected readonly confirmation = signal('');
+  protected readonly envoi = signal(false);
+  protected readonly euros = montant;
+  protected readonly id = idErreur;
+  protected readonly messagePlafondEleve = PLAFOND_ELEVE;
+  /** Plafond saisi lisible et supérieur à 100 000 € : avertissement non bloquant. */
+  protected readonly plafondEleve = computed(() => lireMontant(this.plafond()) > SEUIL_PLAFOND_ELEVE);
+  /** Erreur et avertissement liés au champ pour les lecteurs d'écran (recette PO du 04/12/2026). */
+  protected readonly descriptionPlafond = computed(() => {
+    const ids = [this.erreurs()['plafondEuros'] ? idErreur('plafond') : '', this.plafondEleve() ? 'plafond-eleve' : ''].filter(Boolean);
+    return ids.length ? ids.join(' ') : null;
+  });
+
+  ngOnInit(): void {
+    this.charger();
+  }
+
+  protected charger(): void {
+    this.chargement.set(true);
+    this.echecChargement.set(false);
+    this.erreurPage.set('');
+    this.service.situation().subscribe({
+      next: (s) => {
+        this.afficher(s);
+        this.chargement.set(false);
+      },
+      error: (refus: HttpErrorResponse) => {
+        this.erreurPage.set(refus.error?.message ?? CHARGEMENT_IMPOSSIBLE);
+        this.echecChargement.set(true);
+        this.chargement.set(false);
+      },
+    });
+  }
+
+  protected enregistrer(): void {
+    this.envoi.set(true);
+    this.erreurs.set({});
+    this.erreurPage.set('');
+    this.confirmation.set('');
+    this.service.saisir({ plafondEuros: this.plafond(), anneePlafond: this.annee(), tmi: this.tmi() }).subscribe({
+      next: (s) => {
+        this.envoi.set(false);
+        this.afficher(s);
+        this.confirmation.set('Votre situation fiscale est enregistrée. L’ancienne valeur est conservée dans l’historique.');
+      },
+      error: (refus: HttpErrorResponse) => {
+        this.envoi.set(false);
+        const champs = refus.error?.champs ?? {};
+        this.erreurs.set(champs);
+        if (!Object.keys(champs).length) {
+          this.erreurPage.set(refus.error?.message ?? ENREGISTREMENT_IMPOSSIBLE);
+        }
+      },
+    });
+  }
+
+  /** Années proposées : celle de l'avis en cours et la précédente (décision D). */
+  protected annees(anneeEnCours: number): number[] {
+    return [anneeEnCours, anneeEnCours - 1];
+  }
+
+  protected jour(date: string): string {
+    return jourMois(date);
+  }
+
+  protected quand(date: string | null): string {
+    return date ? jourMois(date) : '';
+  }
+
+  protected valeur(event: Event): string {
+    return (event.target as HTMLInputElement).value;
+  }
+
+  protected nombre(event: Event): number | null {
+    const texte = (event.target as HTMLSelectElement).value;
+    return texte === '' ? null : Number(texte);
+  }
+
+  /** Le formulaire repart des valeurs en vigueur : la cliente ne change que ce qui a changé. */
+  private afficher(s: SituationFiscale): void {
+    this.situation.set(s);
+    const v = s.enVigueur;
+    this.plafond.set(v ? String(v.plafondEuros).replace('.', ',') : '');
+    this.annee.set(v && v.anneePlafond !== null && this.annees(s.annee).includes(v.anneePlafond) ? v.anneePlafond : null);
+    this.tmi.set(v?.tmi ?? null);
+  }
+}
