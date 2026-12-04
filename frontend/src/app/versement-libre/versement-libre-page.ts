@@ -43,6 +43,12 @@ interface LigneSaisie {
       <h1>Verser sur mon contrat</h1>
       @if (chargement()) {
         <p data-test="chargement">Chargement…</p>
+      } @else if (echecChargement()) {
+        <!-- Recette PO du 04/12/2026 : une erreur au chargement n'affiche que le message et « Réessayer ». -->
+        <section class="carte" data-test="echec-chargement">
+          <p class="alerte" role="alert" data-test="erreur-page">{{ erreur() }}</p>
+          <button class="btn p" type="button" data-test="reessayer" (click)="charger()">Réessayer</button>
+        </section>
       } @else {
         @if (erreur() && zoneErreur() === 'page') {
           <p class="alerte" role="alert" data-test="erreur-page">{{ erreur() }}</p>
@@ -236,6 +242,8 @@ export class VersementLibrePage {
   protected readonly erreur = signal('');
   protected readonly message = signal('');
   protected readonly zoneErreur = signal<ZoneErreur>('page');
+  /** Chargement de la page en échec (contrat ou liste des contrats) : message et « Réessayer » seulement. */
+  protected readonly echecChargement = signal(false);
 
   // GL-01 (CU-525), décisions PO du 03/12/2026 : répartition d'un versement en gestion libre (interrupteur
   // « repartition-gestion-libre »). Le serveur refait le calcul et fait foi ; ici, les mêmes règles pour guider la saisie.
@@ -323,6 +331,14 @@ export class VersementLibrePage {
   protected readonly jour = jourMois;
 
   constructor() {
+    this.charger();
+  }
+
+  /** Charge le contrat de l'adresse, ou la liste des contrats ; relancé par « Réessayer ». */
+  protected charger(): void {
+    this.chargement.set(true);
+    this.echecChargement.set(false);
+    this.erreur.set('');
     if (this.contrat) {
       this.service.preparer(this.contrat).subscribe({
         next: (p) => {
@@ -336,6 +352,7 @@ export class VersementLibrePage {
         },
         error: (refus: HttpErrorResponse) => {
           this.refuser(refus, 'page');
+          this.echecChargement.set(true);
           this.chargement.set(false);
         },
       });
@@ -347,6 +364,7 @@ export class VersementLibrePage {
         },
         error: (refus: HttpErrorResponse) => {
           this.refuser(refus, 'page');
+          this.echecChargement.set(true);
           this.chargement.set(false);
         },
       });

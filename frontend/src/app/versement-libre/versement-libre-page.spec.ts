@@ -255,6 +255,33 @@ describe('VersementLibrePage', () => {
     erreur.http.expectOne('/api/backend/gestion/contrats').flush(null, { status: 500, statusText: 'Erreur' });
     await erreur.rafraichir();
     expect(texte(erreur.page, 'erreur-page')).toBe('Votre demande n’a pas pu être enregistrée. Réessayez.');
+    // Recette PO du 04/12/2026 : jamais « Vous n'avez pas encore de PER ni d'assurance vie » après une erreur.
+    expect(element(erreur.page, 'aucun-contrat')).toBeNull();
+    expect(element(erreur.page, 'choix-contrat')).toBeNull();
+    element(erreur.page, 'reessayer')!.click();
+    erreur.http.expectOne('/api/backend/gestion/contrats').flush([
+      { produit: 'PER', numeroContrat: 'PER-1E093D88', ouvertLe: '2026-11-27T22:30:00Z', mode: 'LIBRE', profil: 'EQUILIBRE' },
+    ]);
+    await erreur.rafraichir();
+    expect(element(erreur.page, 'erreur-page')).toBeNull();
+    expect(erreur.page.querySelectorAll('[data-test="choix-contrat"] a')).toHaveLength(1);
+  });
+
+  it('Recette PO 04/12 (critère 10) : erreur au chargement du contrat → message et « Réessayer » seulement, puis page chargée', async () => {
+    const { page, http, rafraichir } = await ouvrir({ contrat: 'AV-TEST-7D1F67DA' });
+    http.expectOne(`${URL}?contrat=AV-TEST-7D1F67DA`).flush(null, { status: 500, statusText: 'Erreur' });
+    await rafraichir();
+    expect(texte(page, 'erreur-page')).toBe('Votre demande n’a pas pu être enregistrée. Réessayez.');
+    expect(element(page, 'aucun-contrat')).toBeNull();
+    expect(element(page, 'choix-contrat')).toBeNull();
+    expect(element(page, 'etape-montant')).toBeNull();
+    element(page, 'reessayer')!.click();
+    await rafraichir();
+    expect(texte(page, 'chargement')).toBe('Chargement…');
+    http.expectOne(`${URL}?contrat=AV-TEST-7D1F67DA`).flush(preparation({ numeroContrat: 'AV-TEST-7D1F67DA' }));
+    await rafraichir();
+    expect(element(page, 'echec-chargement')).toBeNull();
+    expect(element(page, 'etape-montant')).not.toBeNull();
   });
 
   it('Gestion libre : récapitulatif « gestion libre », 100 % fonds en euros', async () => {

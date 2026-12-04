@@ -156,8 +156,11 @@ public class VersementsLibres {
 		this.dateMetier = dateMetier;
 	}
 
-	/** Étape « montant » d'un contrat de la cliente connectée. */
-	@Transactional(readOnly = true)
+	/**
+	 * Étape « montant » d'un contrat de la cliente connectée. Transaction en écriture (recette PO du 04/12/2026) : en
+	 * gestion libre, la lecture du profil enregistre « à revalider » quand il vient d'échoir (CU-415).
+	 */
+	@Transactional
 	public Preparation preparer(String jetonSession, String numeroContrat) {
 		exigerOuvert();
 		Compte compte = comptes.compteCourant(jetonSession);
