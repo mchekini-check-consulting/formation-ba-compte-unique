@@ -56,6 +56,21 @@ export interface CertificatCloture {
 }
 
 /** CU-296 : une demande annulée ou renoncée ne bloque plus une nouvelle demande. */
+/** CU-297 : point d'entrée de l'ouverture (espace client ou site public). */
+export type CanalOuverture = 'ESPACE_CLIENT' | 'SITE';
+
+/** Dernière demande de la cliente ; CU-297 : compte courant clôturé ou non. */
+export interface EtatLivretA {
+  demande: DemandeLivretA | null;
+  compteCloture?: boolean;
+}
+
+/** CU-297 critère 8 : message du backend quand le compte courant est clôturé. */
+export const COMPTE_CLOTURE = 'Votre compte courant est clôturé : contactez votre conseiller pour ouvrir un Livret A.';
+
+/** CU-297 : paramètre des liens « Ouvrir mon Livret A » de l'espace client (/livret-a?depuis=espace). */
+export const DEPUIS_ESPACE = { depuis: 'espace' };
+
 export function demandeTerminee(demande: DemandeLivretA): boolean {
   return demande.statut === 'ANNULEE' || demande.statut === 'RENONCEE';
 }
@@ -209,14 +224,16 @@ export class LivretAService {
   private readonly http = inject(HttpClient);
   private readonly base = apiBase('backend');
 
-  etat(): Observable<{ demande: DemandeLivretA | null }> {
-    return this.http.get<{ demande: DemandeLivretA | null }>(`${this.base}/livret-a/demande`, { withCredentials: true });
+  /** CU-297 : compteCloture vrai si le compte courant est clôturé (aucune ouverture possible). */
+  etat(): Observable<EtatLivretA> {
+    return this.http.get<EtatLivretA>(`${this.base}/livret-a/demande`, { withCredentials: true });
   }
 
-  demander(attestation: boolean, partageDetailAutorise: boolean): Observable<DemandeLivretA> {
+  /** CU-297 : canal ESPACE_CLIENT si l'ouverture a été lancée depuis l'espace ; sans canal, le backend retient SITE. */
+  demander(attestation: boolean, partageDetailAutorise: boolean, canal?: CanalOuverture): Observable<DemandeLivretA> {
     return this.http.post<DemandeLivretA>(
       `${this.base}/livret-a/demandes`,
-      { attestation, partageDetailAutorise },
+      canal ? { attestation, partageDetailAutorise, canal } : { attestation, partageDetailAutorise },
       { withCredentials: true },
     );
   }

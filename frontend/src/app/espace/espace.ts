@@ -10,7 +10,7 @@ import { SupportsService, TauxAffiche, tauxFondsEurosAv, tauxFondsEurosPer } fro
 import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { GestionService, LIBELLE_MODE, LigneContrat, PROFILS } from '../gestion/gestion';
 import { pourcentage } from '../livret-a/parametres';
-import { DemandeLivretA, LIBELLES_DEMANDE, LivretAService } from '../livret-a/livret-a';
+import { DEPUIS_ESPACE, DemandeLivretA, LIBELLES_DEMANDE, LivretAService, demandeTerminee } from '../livret-a/livret-a';
 import { DocumentResume, DocumentsService, jourDeSignature } from '../documents/documents';
 import { CREDITS, EPARGNE, Produit } from './produits';
 import { SuiviService, Valorisation, jourMois, montant } from '../suivi/suivi';
@@ -62,6 +62,13 @@ export class Espace {
   protected readonly erreurContrats = signal(false);
   /** Lot 4 : demande de Livret A en cours ou aboutie (null sans demande). */
   protected readonly demandeLivretA = signal<DemandeLivretA | null>(null);
+  /** CU-297 critère 2 : Livret A ouvert ou demande en cours (non annulée, non renoncée). */
+  protected readonly livretAEnCours = computed(() => {
+    const demande = this.demandeLivretA();
+    return demande !== null && !demandeTerminee(demande);
+  });
+  /** CU-297 : les liens de l'espace indiquent à la page Livret A d'où vient la cliente. */
+  protected readonly depuisEspace = DEPUIS_ESPACE;
   /** CU-34 : documents signés de « Mes documents » (vide sans document ou si la liste est indisponible). */
   protected readonly documentsSignes = signal<DocumentResume[]>([]);
   protected readonly jourSignature = jourDeSignature;

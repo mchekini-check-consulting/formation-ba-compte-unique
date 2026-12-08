@@ -125,7 +125,7 @@ public class IdentiteLivretAService {
 	 */
 	@Transactional
 	public Suivi confirmer(String jetonSession, Coordonnees saisies, Boolean residenceFiscaleConfirmee) {
-		Compte compte = comptes.compteCourant(jetonSession);
+		Compte compte = LivretAService.compteOuvert(comptes.compteCourant(jetonSession));
 		controles.findFirstByCustomerIdOrderByCreeLeDesc(compte.getCustomerId())
 				.filter(c -> c.getStatut() == StatutControleIdentite.BLOQUE
 						|| c.getStatut() == StatutControleIdentite.ATTENTE_RESPONSABLE

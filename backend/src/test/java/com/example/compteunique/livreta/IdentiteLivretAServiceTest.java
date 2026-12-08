@@ -114,6 +114,16 @@ class IdentiteLivretAServiceTest {
 		assertEquals("Hors de France", service.identite(JETON).residenceFiscale());
 	}
 
+	// CU-297 critère 8 : compte courant clôturé, l'identité n'est pas confirmée et aucun contrôle n'est créé.
+	@Test
+	void compteClotureRefuse() {
+		org.springframework.test.util.ReflectionTestUtils.setField(compte, "statut", Compte.CLOTURE);
+		DemandeRefusee refus = assertThrows(DemandeRefusee.class,
+				() -> service.confirmer(JETON, COORDONNEES, true));
+		assertEquals(LivretAService.COMPTE_CLOTURE, refus.getMessage());
+		org.mockito.Mockito.verifyNoInteractions(controles);
+	}
+
 	// Critère 2 : seules les coordonnées sont reçues ; le dossier est mis à jour tout de suite (décision métier).
 	@Test
 	void coordonneesCorrigeesMettentAJourLeDossier() {

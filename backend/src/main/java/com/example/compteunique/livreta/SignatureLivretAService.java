@@ -82,7 +82,7 @@ public class SignatureLivretAService {
 	/** Envoie un code de signature par SMS (premier code, ou nouveau code après expiration ou erreur), hors blocage. */
 	@Transactional
 	public DemandeLivretA envoyerCode(String jetonSession, String reference) {
-		Compte compte = comptes.compteCourant(jetonSession);
+		Compte compte = LivretAService.compteOuvert(comptes.compteCourant(jetonSession));
 		DemandeLivretA demande = demandeASigner(reference, compte);
 		OffsetDateTime maintenant = OffsetDateTime.now(horloge);
 		refuserSiBloquee(demande, maintenant);
@@ -96,7 +96,7 @@ public class SignatureLivretAService {
 	 */
 	@Transactional(noRollbackFor = DemandeRefusee.class)
 	public DemandeLivretA signer(String jetonSession, String reference, String code) {
-		Compte compte = comptes.compteCourant(jetonSession);
+		Compte compte = LivretAService.compteOuvert(comptes.compteCourant(jetonSession));
 		// Compte verrouillé dès le début : deux signatures simultanées de la même cliente passent l'une après l'autre.
 		Compte aDebiter = comptesVerrouilles.verrouiller(compte.getId()).orElseThrow(CompteInaccessibleException::new);
 		DemandeLivretA demande = demandeASigner(reference, compte);

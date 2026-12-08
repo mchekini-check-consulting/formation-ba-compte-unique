@@ -36,6 +36,13 @@ describe('LivretAService (CU-31) et bouchon fiscal (CU-295)', () => {
     expect(reponse.request.body).toEqual({ interrogationId: 'i-1', resultat: 'AUCUN_LIVRET_A', detail: null });
   });
 
+  it('transmet le canal ESPACE_CLIENT quand l’ouverture vient de l’espace (CU-297)', () => {
+    TestBed.inject(LivretAService).demander(true, true, 'ESPACE_CLIENT').subscribe();
+    const demander = http.expectOne({ method: 'POST', url: '/api/backend/livret-a/demandes' });
+    expect(demander.request.body).toEqual({ attestation: true, partageDetailAutorise: true, canal: 'ESPACE_CLIENT' });
+    demander.flush(null);
+  });
+
   it('appelle les routes /livret-a/identite du backend (CU-28) avec le cookie de session', () => {
     const service = TestBed.inject(LivretAService);
     const coordonnees = {

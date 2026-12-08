@@ -128,6 +128,11 @@ public class DemandeLivretA {
 	@Column(name = "signee_le")
 	private OffsetDateTime signeeLe;
 
+	// CU-297 (V52) : point d'entrée de l'ouverture ; vide pour les demandes antérieures.
+	@Enumerated(EnumType.STRING)
+	@Column(length = 20)
+	private CanalOuverture canal;
+
 	protected DemandeLivretA() {
 	}
 
@@ -194,6 +199,10 @@ public class DemandeLivretA {
 		return signeeLe;
 	}
 
+	public CanalOuverture getCanal() {
+		return canal;
+	}
+
 	/** CU-33 : ouverture validée, le versement initial peut être choisi (ou remplacé avant la signature). */
 	boolean attendVersementInitial() {
 		return statut == StatutDemandeLivretA.OUVERTURE_VALIDEE;
@@ -220,6 +229,13 @@ public class DemandeLivretA {
 
 	/** Attestation validée et choix de partage enregistrés avec la date et l'heure. */
 	public DemandeLivretA(Long dossierId, UUID customerId, boolean partageDetailAutorise, OffsetDateTime maintenant) {
+		this(dossierId, customerId, partageDetailAutorise, maintenant, CanalOuverture.SITE);
+	}
+
+	/** CU-297 : même demande, avec le point d'entrée de l'ouverture (espace client ou site). */
+	public DemandeLivretA(Long dossierId, UUID customerId, boolean partageDetailAutorise, OffsetDateTime maintenant,
+			CanalOuverture canal) {
+		this.canal = canal;
 		this.reference = UUID.randomUUID().toString();
 		this.dossierId = dossierId;
 		this.customerId = customerId;

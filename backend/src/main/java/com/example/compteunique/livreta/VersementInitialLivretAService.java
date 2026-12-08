@@ -53,7 +53,7 @@ public class VersementInitialLivretAService {
 	 */
 	@Transactional
 	public DemandeLivretA choisir(String jetonSession, String reference, String montant) {
-		Compte compte = comptes.compteCourant(jetonSession);
+		Compte compte = LivretAService.compteOuvert(comptes.compteCourant(jetonSession));
 		DemandeLivretA demande = demandes.findByReferenceAndCustomerId(reference, compte.getCustomerId())
 				.orElseThrow(() -> new DemandeRefusee(HttpStatus.NOT_FOUND, LivretAService.DEMANDE_INTROUVABLE));
 		if (!demande.attendVersementInitial()) {

@@ -131,6 +131,30 @@ class LivretAServiceTest {
 		assertFalse(questionnaire.permetUneDemande());
 	}
 
+	// CU-297 critère 8 : compte courant clôturé, ouverture refusée avant tout contrôle, rien n'est enregistré.
+	@Test
+	void eligibiliteRefuseeSiLeCompteCourantEstCloture() {
+		assertFalse(service.compteCloture(JETON));
+		org.springframework.test.util.ReflectionTestUtils.setField(compte, "statut", Compte.CLOTURE);
+		assertTrue(service.compteCloture(JETON));
+		DemandeRefusee refus = assertThrows(DemandeRefusee.class,
+				() -> service.demander(JETON, true, true, CanalOuverture.ESPACE_CLIENT));
+		assertEquals(HttpStatus.CONFLICT, refus.getStatut());
+		assertEquals(LivretAService.COMPTE_CLOTURE, refus.getMessage());
+		assertTrue(refus.isTermine());
+		verify(demandes, never()).save(any());
+		verify(identites, never()).controleValide(any());
+	}
+
+	// CU-297 : canal de l'ouverture enregistré ; sans canal transmis, parcours du site (CU-27).
+	@Test
+	void canalDOuvertureEnregistre() {
+		assertEquals(CanalOuverture.ESPACE_CLIENT,
+				service.demander(JETON, true, true, CanalOuverture.ESPACE_CLIENT).demande().getCanal());
+		assertEquals(CanalOuverture.SITE, service.demander(JETON, true, true, null).demande().getCanal());
+		assertEquals(CanalOuverture.SITE, service.demander(JETON, true, true).demande().getCanal());
+	}
+
 	private void avecDemande(DemandeLivretA demande) {
 		when(demandes.findByReferenceAndCustomerId(demande.getReference(), CLIENTE)).thenReturn(Optional.of(demande));
 		when(demandes.findByReference(demande.getReference())).thenReturn(Optional.of(demande));

@@ -2,8 +2,10 @@ package com.example.compteunique.livreta;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -82,6 +84,7 @@ class LivretAIT {
 
 		DemandeLivretAVue creee = livretA.demander(clienteA, new Eligibilite(true, false)).getBody();
 		assertEquals(StatutDemandeLivretA.EN_COURS_DE_VERIFICATION, creee.statut());
+		assertFalse(livretA.etat(clienteA).compteCloture());
 		assertThat(creee.transmission().nom()).isNotBlank();
 		assertThat(creee.attestationLe()).isNotNull();
 
@@ -113,11 +116,30 @@ class LivretAIT {
 		assertEquals(LivretAService.LIVRET_A_DETENU, dejaDetenu.getMessage());
 	}
 
+	// CU-297 critère 8 : compte courant clôturé, signalé à l'écran et aucune étape enregistrée.
+	@Test
+	void compteClotureAucuneOuverture() {
+		String cloture = jeton("TEST-CLIENTE-CLOTURE");
+		assertTrue(livretA.etat(cloture).compteCloture());
+		Coordonnees coordonnees = livretA.identite(cloture).identite().coordonnees();
+		DemandeRefusee refus = assertThrows(DemandeRefusee.class,
+				() -> livretA.confirmerIdentite(cloture, new Confirmation(coordonnees, true)));
+		assertEquals(LivretAService.COMPTE_CLOTURE, refus.getMessage());
+		DemandeRefusee eligibilite = assertThrows(DemandeRefusee.class,
+				() -> livretA.demander(cloture, new Eligibilite(true, true, CanalOuverture.ESPACE_CLIENT)));
+		assertEquals(LivretAService.COMPTE_CLOTURE, eligibilite.getMessage());
+		assertNull(livretA.etat(cloture).demande());
+	}
+
 	@Test
 	void livretAExistantAilleursNOuvrePasEtResteVisibleDeLaSeuleCliente() {
 		String clienteB = jeton("TEST-CLIENTE-B");
 		identiteConfirmee(clienteB);
-		DemandeLivretAVue creee = livretA.demander(clienteB, new Eligibilite(true, true)).getBody();
+		// CU-297 : ouverture lancée depuis l'espace client, canal enregistré avec la demande.
+		DemandeLivretAVue creee = livretA
+				.demander(clienteB, new Eligibilite(true, true, CanalOuverture.ESPACE_CLIENT)).getBody();
+		assertThat(demandes.findByReference(creee.reference()))
+				.hasValueSatisfying(demande -> assertEquals(CanalOuverture.ESPACE_CLIENT, demande.getCanal()));
 		DemandeLivretAVue existant = livretA.reponseFiscale(clienteB, creee.reference(),
 				new ResultatInterrogation("interro-b", ReponseFiscale.LIVRET_A_EXISTANT));
 		assertEquals(StatutDemandeLivretA.LIVRET_A_EXISTANT, existant.statut());

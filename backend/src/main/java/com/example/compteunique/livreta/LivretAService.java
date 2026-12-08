@@ -40,6 +40,8 @@ public class LivretAService {
 	static final String NON_TRANSMISE = "Cette demande n'a pas encore été transmise à l'administration fiscale.";
 	static final String REPONSE_OBLIGATOIRE = "Réponse de l'administration fiscale obligatoire";
 	static final String PIECE_EXPIREE = "Votre pièce d'identité a expiré : transmettez-en une nouvelle avant de continuer.";
+	/** CU-297 critère 8 : proposition de la story, à valider par le métier. */
+	static final String COMPTE_CLOTURE = "Votre compte courant est clôturé : contactez votre conseiller pour ouvrir un Livret A.";
 
 	/** Identité transmise à l'administration fiscale (critère : nom, prénom, sexe, date et lieu de naissance). */
 	public record Transmission(String nom, String prenoms, String sexe, LocalDate dateNaissance,
@@ -109,10 +111,33 @@ public class LivretAService {
 		});
 	}
 
-	/** Étape d'éligibilité validée : contrôles internes, attestation et choix de partage enregistrés. */
+	/** CU-297 critère 8 : compte courant de la cliente clôturé, aucune ouverture de Livret A possible. */
+	public boolean compteCloture(String jetonSession) {
+		return comptes.compteCourant(jetonSession).isCloture();
+	}
+
+	/**
+	 * CU-297 critère 8 : compte courant de la cliente, refusé s'il est clôturé (chaque étape qui enregistre quelque
+	 * chose le vérifie, l'écran ne suffit pas).
+	 */
+	static Compte compteOuvert(Compte compte) {
+		if (compte.isCloture()) {
+			throw new DemandeRefusee(HttpStatus.CONFLICT, COMPTE_CLOTURE, true);
+		}
+		return compte;
+	}
+
+	/** Étape d'éligibilité validée, parcours lancé depuis le site (CU-27). */
 	@Transactional
 	public Suivi demander(String jetonSession, Boolean attestation, Boolean partageDetailAutorise) {
-		Compte compte = comptes.compteCourant(jetonSession);
+		return demander(jetonSession, attestation, partageDetailAutorise, CanalOuverture.SITE);
+	}
+
+	/** Étape d'éligibilité validée : contrôles internes, attestation et choix de partage enregistrés. */
+	@Transactional
+	public Suivi demander(String jetonSession, Boolean attestation, Boolean partageDetailAutorise,
+			CanalOuverture canal) {
+		Compte compte = compteOuvert(comptes.compteCourant(jetonSession));
 		Dossier dossier = dossier(compte.getDossierId());
 		controlerMultidetentionInterne(dossier);
 		// CU-28 : identité confirmée et contrôle sanctions/PPE validé pour cette ouverture.
@@ -130,7 +155,7 @@ public class LivretAService {
 			throw new DemandeRefusee(HttpStatus.BAD_REQUEST, CHOIX_PARTAGE_OBLIGATOIRE);
 		}
 		DemandeLivretA demande = demandes.save(new DemandeLivretA(dossier.getId(), compte.getCustomerId(),
-				partageDetailAutorise, OffsetDateTime.now(horloge)));
+				partageDetailAutorise, OffsetDateTime.now(horloge), canal == null ? CanalOuverture.SITE : canal));
 		controleIdentite.utiliserPour(demande.getReference());
 		questionnaire.utiliserPour(demande.getReference());
 		return new Suivi(demande, transmission(dossier));
