@@ -135,7 +135,7 @@ describe('Espace', () => {
     const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { demande });
     const livrets = page.querySelector('[data-test="synthese-livrets"]')!;
     expect(livrets.textContent).toContain(`Livret A ouvert · solde ${formaterSolde(15050)}`);
-    expect(livrets.querySelector('a')?.getAttribute('href')).toBe('/livret-a');
+    expect(livrets.querySelector('a')?.getAttribute('href')).toBe('/livret-a?depuis=espace');
   });
 
   // CU-34 : la convention de Livret A signée est consultable dans « Mes documents » ; les lignes de la maquette restent.
@@ -263,11 +263,28 @@ describe('Espace', () => {
     expect(page.textContent).not.toContain('bientôt disponible.');
   });
 
-  it('la carte Livret A ouvre la page « Ouvrir mon Livret A » (CU-31)', async () => {
+  it('la carte Livret A ouvre la page « Ouvrir mon Livret A » depuis l’espace (CU-31, CU-297 critère 1)', async () => {
     const { page } = await ouvrir([COMPTE]);
     const lien = page.querySelector<HTMLAnchorElement>('#epargne .produit .btn')!;
     expect(lien.textContent?.trim()).toBe('Ouvrir mon Livret A');
-    expect(lien.getAttribute('href')).toBe('/livret-a');
+    expect(lien.getAttribute('href')).toBe('/livret-a?depuis=espace');
+    expect(page.querySelector('[data-test="synthese-livrets"] a')!.getAttribute('href')).toBe('/livret-a?depuis=espace');
+  });
+
+  it('Livret A ouvert : plus de bouton « Ouvrir », la carte renvoie vers le Livret A (CU-297 critère 2)', async () => {
+    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, {
+      demande: { statut: 'SIGNEE', livret: { numero: 'LA-1', soldeCentimes: 15050, ouvertLe: '2026-12-04T10:00:00Z' } },
+    });
+    expect(page.querySelector('[data-test="ouvrir-livret-a"]')).toBeNull();
+    const lien = page.querySelector<HTMLAnchorElement>('[data-test="mon-livret-a"]')!;
+    expect(lien.textContent?.trim()).toBe('Mon Livret A');
+    expect(lien.getAttribute('href')).toBe('/livret-a?depuis=espace');
+  });
+
+  it('demande annulée : le bouton « Ouvrir mon Livret A » est de nouveau proposé (CU-297 critère 7)', async () => {
+    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { demande: { statut: 'ANNULEE' } });
+    expect(page.querySelector('[data-test="ouvrir-livret-a"]')).not.toBeNull();
+    expect(page.querySelector('[data-test="mon-livret-a"]')).toBeNull();
   });
 
   it('la rubrique Épargne mène aux supports disponibles de l’assurance vie et du PER (CU-412)', async () => {
@@ -281,7 +298,7 @@ describe('Espace', () => {
     const liens = Array.from(page.querySelectorAll<HTMLAnchorElement>('#epargne .produit a.btn')).map((a) =>
       a.getAttribute('href'),
     );
-    expect(liens).toEqual(['/livret-a', '/produit?produit=AV', '/produit?produit=PER']);
+    expect(liens).toEqual(['/livret-a?depuis=espace', '/produit?produit=AV', '/produit?produit=PER']);
   });
 
   it('les boutons « Faire un virement » (accueil, compte courant, actions rapides) ouvrent la page de virement (CU-11)', async () => {

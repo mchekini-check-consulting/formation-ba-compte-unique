@@ -38,10 +38,10 @@
                 } @else {
                   <p>Livret A : {{ libelleDemande(demande) }}</p>
                 }
-                <a routerLink="/livret-a">Mon Livret A</a>
+                <a routerLink="/livret-a" [queryParams]="depuisEspace">Mon Livret A</a>
               } @else {
                 <p>Aucun livret pour le moment.</p>
-                <a routerLink="/livret-a">Ouvrir mon Livret A</a>
+                <a routerLink="/livret-a" [queryParams]="depuisEspace">Ouvrir mon Livret A</a>
               }
             </div>
           </div>
@@ -238,8 +238,13 @@
                   <div class="foot">
                     <span class="note">{{ produit.note }}</span>
                     @if (produit.nom === 'Livret A') {
-                      <!-- CU-31 : ouverture d'un Livret A (éligibilité). -->
-                      <a class="btn p sm" routerLink="/livret-a">Ouvrir mon Livret A</a>
+                      @if (livretAEnCours()) {
+                        <!-- CU-297 critère 2 : Livret A ouvert ou demande en cours, plus de bouton « Ouvrir ». -->
+                        <a class="btn o sm" routerLink="/livret-a" [queryParams]="depuisEspace" data-test="mon-livret-a">Mon Livret A</a>
+                      } @else {
+                        <!-- CU-31 / CU-297 : ouverture d'un Livret A depuis l'espace client. -->
+                        <a class="btn p sm" routerLink="/livret-a" [queryParams]="depuisEspace" data-test="ouvrir-livret-a">Ouvrir mon Livret A</a>
+                      }
                     } @else if (produit.nom === 'PER' || produit.nom === 'Assurance-vie') {
                       <!-- CU-311 / CU-331 : présentation et documents à lire avant de souscrire. -->
                       <a class="btn p sm" routerLink="/produit" [queryParams]="{ produit: produit.nom === 'PER' ? 'PER' : 'AV' }">Souscrire</a>

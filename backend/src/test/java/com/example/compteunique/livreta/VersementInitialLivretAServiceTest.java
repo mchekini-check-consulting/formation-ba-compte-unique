@@ -79,6 +79,15 @@ class VersementInitialLivretAServiceTest {
 		refuse(saisi, VersementInitialLivretAService.MINIMUM);
 	}
 
+	// CU-297 critère 8 : compte courant clôturé, aucun versement initial enregistré.
+	@Test
+	void compteClotureRefuse() {
+		when(compte.isCloture()).thenReturn(true);
+		assertRefus(HttpStatus.CONFLICT, LivretAService.COMPTE_CLOTURE,
+				() -> service.choisir(JETON, demande.getReference(), "150"));
+		assertNull(demande.getVersementInitialCentimes());
+	}
+
 	@Test
 	void aucunMontantRefuse() {
 		refuse(null, VersementInitialLivretAService.MINIMUM);

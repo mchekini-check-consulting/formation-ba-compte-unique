@@ -106,6 +106,18 @@ class SignatureLivretAServiceTest {
 		assertEquals(SignatureLivretAService.TEXTE_SMS.formatted("654321"), texte.getValue().apply("654321"));
 	}
 
+	// CU-297 critère 8 : compte courant clôturé, ni code envoyé ni signature (rien n'est débité).
+	@Test
+	void compteClotureRefuse() {
+		org.springframework.test.util.ReflectionTestUtils.setField(compte, "statut", Compte.CLOTURE);
+		String reference = demande.getReference();
+		assertEquals(LivretAService.COMPTE_CLOTURE,
+				assertThrows(DemandeRefusee.class, () -> service.envoyerCode(JETON, reference)).getMessage());
+		assertEquals(LivretAService.COMPTE_CLOTURE,
+				assertThrows(DemandeRefusee.class, () -> service.signer(JETON, reference, "123456")).getMessage());
+		org.mockito.Mockito.verifyNoInteractions(codes, livrets, documents);
+	}
+
 	// Code correct : versement débité du compte courant, mouvement enregistré, Livret A créé, demande signée.
 	@Test
 	void codeCorrectOuvreLeLivretA() {

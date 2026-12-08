@@ -74,14 +74,27 @@ class LivretAControllerTest {
 
 	@Test
 	void demandeCreeeEn201() {
-		when(service.demander("j", true, false)).thenReturn(new Suivi(demande(), TRANSMISSION));
+		when(service.demander("j", true, false, null)).thenReturn(new Suivi(demande(), TRANSMISSION));
 		ResponseEntity<DemandeLivretAVue> reponse = controleur.demander("j", new Eligibilite(true, false));
 		assertEquals(HttpStatus.CREATED, reponse.getStatusCode());
-		when(service.demander("j", null, null)).thenThrow(new DemandeRefusee(HttpStatus.BAD_REQUEST, "x"));
+		when(service.demander("j", null, null, null)).thenThrow(new DemandeRefusee(HttpStatus.BAD_REQUEST, "x"));
 		ResponseEntity<Refus> refus = controleur.refus(assertThrows(DemandeRefusee.class, () -> controleur.demander("j", null)));
 		assertEquals(HttpStatus.BAD_REQUEST, refus.getStatusCode());
 		assertEquals("x", refus.getBody().message());
 		assertFalse(refus.getBody().termine());
+	}
+
+	// CU-297 : canal transmis au service (espace client) et compte clôturé signalé à l'écran.
+	@Test
+	void canalEtCompteCloture() {
+		when(service.demander("j", true, true, CanalOuverture.ESPACE_CLIENT))
+				.thenReturn(new Suivi(demande(), TRANSMISSION));
+		assertEquals(HttpStatus.CREATED, controleur
+				.demander("j", new Eligibilite(true, true, CanalOuverture.ESPACE_CLIENT)).getStatusCode());
+		when(service.etat("j")).thenReturn(Optional.empty());
+		assertFalse(controleur.etat("j").compteCloture());
+		when(service.compteCloture("j")).thenReturn(true);
+		assertTrue(controleur.etat("j").compteCloture());
 	}
 
 	@Test

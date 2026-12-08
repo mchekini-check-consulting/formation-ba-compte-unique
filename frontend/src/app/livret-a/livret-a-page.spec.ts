@@ -1,14 +1,22 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { ComptesService } from '../comptes/comptes';
 import { BouchonsIdentiteService, ReponseFiscale } from '../identification/bouchons-identite';
 import { choisirScenario } from '../outils-test/scenarios';
 import { SuiviSession } from '../session/suivi-session';
-import { ControleIdentite, DemandeLivretA, EtapeQuestions, IdentiteLivretA, LivretAService } from './livret-a';
+import {
+  COMPTE_CLOTURE,
+  ControleIdentite,
+  DemandeLivretA,
+  EtapeQuestions,
+  IdentiteLivretA,
+  LivretAService,
+} from './livret-a';
 import {
   ATTESTATION_OBLIGATOIRE,
   CHOIX_OBLIGATOIRE,
@@ -430,6 +438,47 @@ describe('LivretAPage (CU-31)', () => {
   });
 
   // CU-296 (US-22B) : Livret A déjà détenu dans une autre banque.
+  describe('Ouverture depuis l’espace client (CU-297)', () => {
+    async function depuisEspace() {
+      TestBed.inject(Router).resetConfig([{ path: 'livret-a', component: LivretAPage }]);
+      const harness = await RouterTestingHarness.create();
+      await harness.navigateByUrl('/livret-a?depuis=espace', LivretAPage);
+      return { harness, page: harness.routeNativeElement as HTMLElement };
+    }
+
+    it('retourne à l’espace et enregistre le canal ESPACE_CLIENT', async () => {
+      const { harness, page } = await depuisEspace();
+      const retour = page.querySelector<HTMLAnchorElement>('a.retour-site')!;
+      expect(retour.textContent).toContain('Retour à mon espace');
+      expect(retour.getAttribute('href')).toBe('/espace');
+      page.querySelector<HTMLInputElement>('input[name=attestation]')!.click();
+      page.querySelector<HTMLInputElement>('input[name=partage][value=oui]')!.click();
+      page.querySelector<HTMLButtonElement>('form.eligibilite button[type=submit]')!.click();
+      await harness.fixture.whenStable();
+      expect(service.demander).toHaveBeenCalledWith(true, true, 'ESPACE_CLIENT');
+    });
+
+    it('sans paramètre, garde le retour au site (CU-27)', async () => {
+      const { page } = await afficher();
+      expect(page.querySelector('a.retour-site')?.getAttribute('href')).toBe('/epargne/livret-a');
+    });
+
+    it('compte courant clôturé : ouverture refusée avec le message, aucune étape chargée (critère 8)', async () => {
+      service.etat.mockReturnValue(of({ demande: null, compteCloture: true }));
+      const { page } = await afficher();
+      expect(page.querySelector('[data-test=compte-cloture]')?.textContent).toBe(COMPTE_CLOTURE);
+      expect(page.querySelector('form.eligibilite')).toBeNull();
+      expect(service.identite).not.toHaveBeenCalled();
+    });
+
+    it('compte courant clôturé avec un Livret A déjà ouvert : le Livret A reste affiché', async () => {
+      service.etat.mockReturnValue(of({ demande: { ...VALIDEE, statut: 'SIGNEE' }, compteCloture: true }));
+      const { page } = await afficher();
+      expect(page.querySelector('[data-test=compte-cloture]')).toBeNull();
+      expect(page.querySelector('.suivi')).not.toBeNull();
+    });
+  });
+
   describe('Livret A détenu ailleurs (CU-296)', () => {
     const EXISTANT: DemandeLivretA = {
       ...VALIDEE,

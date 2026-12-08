@@ -147,10 +147,16 @@ public class LivretAController {
 				.de(pieces.enregistrerSelfie(jetonSession, reference, lu.resultat(), lu.score(), lu.tentatives()));
 	}
 
-	public record Etat(DemandeLivretAVue demande) {
+	/** CU-297 critère 8 : compteCloture vrai si le compte courant est clôturé (aucune ouverture possible). */
+	public record Etat(DemandeLivretAVue demande, boolean compteCloture) {
 	}
 
-	public record Eligibilite(Boolean attestation, Boolean partageDetailAutorise) {
+	/** CU-297 : canal ESPACE_CLIENT si l'ouverture a été lancée depuis l'espace ; absent : SITE. */
+	public record Eligibilite(Boolean attestation, Boolean partageDetailAutorise, CanalOuverture canal) {
+
+		public Eligibilite(Boolean attestation, Boolean partageDetailAutorise) {
+			this(attestation, partageDetailAutorise, null);
+		}
 	}
 
 	/** CU-296 : detail transmis tel que reçu de l'administration fiscale (null s'il n'est pas communiqué). */
@@ -170,7 +176,8 @@ public class LivretAController {
 
 	@GetMapping("/demande")
 	public Etat etat(@CookieValue(name = COOKIE, required = false) String jetonSession) {
-		return new Etat(service.etat(jetonSession).map(DemandeLivretAVue::de).orElse(null));
+		return new Etat(service.etat(jetonSession).map(DemandeLivretAVue::de).orElse(null),
+				service.compteCloture(jetonSession));
 	}
 
 	@PostMapping("/demandes")
@@ -179,7 +186,7 @@ public class LivretAController {
 			@RequestBody(required = false) Eligibilite eligibilite) {
 		Eligibilite lue = eligibilite == null ? new Eligibilite(null, null) : eligibilite;
 		return ResponseEntity.status(HttpStatus.CREATED).body(DemandeLivretAVue
-				.de(service.demander(jetonSession, lue.attestation(), lue.partageDetailAutorise())));
+				.de(service.demander(jetonSession, lue.attestation(), lue.partageDetailAutorise(), lue.canal())));
 	}
 
 	@PostMapping("/demandes/{reference}/reponse-fiscale")

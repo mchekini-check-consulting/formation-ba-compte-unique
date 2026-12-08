@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { refusDe } from '../beneficiaires/beneficiaires';
 import { BouchonsIdentiteService, CAS_FISCAUX, ReponseFiscale } from '../identification/bouchons-identite';
 import { scenarioChoisi } from '../outils-test/scenarios';
@@ -16,7 +16,9 @@ import { VersementInitialLivretA } from './versement-initial-livret-a';
 import { SignatureLivretA } from './signature-livret-a';
 import { formaterSolde } from '../comptes/comptes';
 import {
+  COMPTE_CLOTURE,
   ControleIdentite,
+  DEPUIS_ESPACE,
   DemandeLivretA,
   EtapePiece,
   EtapeQuestions,
@@ -64,8 +66,13 @@ export const CERTIFICAT_OBLIGATOIRE = 'Sélectionnez votre certificat de clôtur
     <div class="page">
       <section class="block">
         <div class="wrap">
-          <!-- CU-27 critère 8 : retour à la page Livret A, à l'endroit quitté. -->
-          <a class="retour-site" routerLink="/epargne/livret-a">← Retour au site</a>
+          @if (depuisEspace) {
+            <!-- CU-297 : ouverture lancée depuis l'espace client, retour à l'espace. -->
+            <a class="retour-site" routerLink="/espace">← Retour à mon espace</a>
+          } @else {
+            <!-- CU-27 critère 8 : retour à la page Livret A, à l'endroit quitté. -->
+            <a class="retour-site" routerLink="/epargne/livret-a">← Retour au site</a>
+          }
           <div class="eyebrow">Épargne · Livret A</div>
           <h1 class="titre">Ouvrir mon Livret A</h1>
 
@@ -79,6 +86,10 @@ export const CERTIFICAT_OBLIGATOIRE = 'Sélectionnez votre certificat de clôtur
                 <p>Chargement…</p>
               } @else if (c.erreur) {
                 <p role="alert">Votre demande de Livret A est momentanément indisponible.</p>
+              } @else if (compteCloture() && demande()?.statut !== 'SIGNEE') {
+                <!-- CU-297 critère 8 : compte courant clôturé, aucune ouverture (un Livret A déjà ouvert reste affiché). -->
+                <p class="message ko" role="alert" data-test="compte-cloture">{{ messageCloture }}</p>
+                <a class="btn m" routerLink="/espace">Retour à mon espace</a>
               } @else if (demande(); as d) {
                 <div class="suivi">
                   <h2>Ma demande</h2>
@@ -282,6 +293,11 @@ export class LivretAPage {
   private readonly service = inject(LivretAService);
   private readonly bouchons = inject(BouchonsIdentiteService);
 
+  /** CU-297 : ouverture lancée depuis l'espace client (/livret-a?depuis=espace). */
+  protected readonly depuisEspace = inject(ActivatedRoute).snapshot.queryParamMap.get('depuis') === DEPUIS_ESPACE.depuis;
+  /** CU-297 critère 8 : compte courant clôturé, aucune ouverture possible. */
+  protected readonly compteCloture = signal(false);
+  protected readonly messageCloture = COMPTE_CLOTURE;
   protected readonly casFiscaux = CAS_FISCAUX;
   protected readonly identifiant = signal('');
   protected readonly chargement = signal<Chargement>({ lu: false });
@@ -368,7 +384,8 @@ export class LivretAPage {
     this.service.etat().subscribe({
       next: (etat) => {
         this.demande.set(etat.demande);
-        if (etat.demande) {
+        this.compteCloture.set(etat.compteCloture === true);
+        if (etat.demande || etat.compteCloture) {
           this.chargement.set({ lu: true, erreur: false });
           return;
         }
@@ -483,7 +500,10 @@ export class LivretAPage {
     }
     this.envoi.set(true);
     this.message.set(null);
-    this.service.demander(true, partage).subscribe({
+    const demande = this.depuisEspace
+      ? this.service.demander(true, partage, 'ESPACE_CLIENT')
+      : this.service.demander(true, partage);
+    demande.subscribe({
       next: (demande) => {
         this.demande.set(demande);
         this.interroger(demande);
