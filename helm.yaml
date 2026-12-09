@@ -13,7 +13,7 @@ applications:
     # remplace tout jusqu'à la fin de la ligne.
     tag:
       dev: a61e93a
-      qualif: 2ba6949
+      qualif: a61e93a
       preprod: ""
       prod: ""
     containerPort: 8080
@@ -257,7 +257,7 @@ applications:
     # remplace tout jusqu'à la fin de la ligne.
     tag:
       dev: a61e93a
-      qualif: 2ba6949
+      qualif: a61e93a
       preprod: ""
       prod: ""
     containerPort: 8080
