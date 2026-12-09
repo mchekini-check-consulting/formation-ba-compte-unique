@@ -31,14 +31,15 @@ public class LogsControleur implements HandlerInterceptor {
     @Override
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler,
             Exception ex) {
-        if (!(handler instanceof HandlerMethod methode) || !methode.hasMethodAnnotation(LogMetier.class)) {
+        if (!(handler instanceof HandlerMethod methode) || !methode.hasMethodAnnotation(LogMetier.class)
+                || request.getDispatcherType() == jakarta.servlet.DispatcherType.ERROR) {
             return;
         }
         long dureeMs = request.getAttribute(ATTRIBUT_DEBUT) instanceof Long debut
                 ? Duration.ofNanos(System.nanoTime() - debut).toMillis()
                 : 0;
         Object modele = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
-        int statut = ex != null && response.getStatus() < 500 ? 500 : response.getStatus();
+        int statut = RequestLoggingInterceptor.statut(response, ex);
         @SuppressWarnings("unchecked")
         Map<String, String> valeurs = request.getAttribute(LogsMetierAspect.ATTRIBUT_CHAMPS) instanceof Map<?, ?> m
                 ? (Map<String, String>) m
@@ -51,11 +52,17 @@ public class LogsControleur implements HandlerInterceptor {
                 .avec("status", String.valueOf(statut))
                 .avec("durationMs", String.valueOf(dureeMs))
                 .avec(valeurs);
+        if (ex != null) {
+            contexte.avec("err", ex.getClass().getSimpleName());
+        }
+        // CU-543 : la ligne métier de l'action (couche service) dit ce qui s'est passé ; celle de la requête est
+        // un détail technique (debug), sauf une réponse 5xx, écrite en error.
         try (contexte) {
             if (statut >= 500) {
-                log.warn("http request failed");
+                log.error("{}", ex != null || statut == 500 ? RequestLoggingInterceptor.ERREUR_INATTENDUE
+                        : "service indisponible");
             } else {
-                log.info("http request handled");
+                log.debug("http request handled");
             }
         }
     }

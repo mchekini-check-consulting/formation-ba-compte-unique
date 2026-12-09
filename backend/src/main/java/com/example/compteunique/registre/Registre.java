@@ -24,6 +24,7 @@ import com.example.compteunique.catalogue.FondsEuros;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.evenements.ConfigurationKafka.Topic;
 import com.example.compteunique.evenements.Evenements;
+import com.example.compteunique.logging.Activite;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.registre.CalculPositions.Position;
 import com.example.compteunique.registre.MouvementRegistre.Operation;
@@ -312,6 +313,7 @@ public class Registre {
 		contenu.put("contrats", contrats);
 		contenu.put("positions", positions);
 		evenements.enregistrer(Topic.MOUVEMENTS, "PositionsCalculees", jour.toString(), contenu);
+		Activite.traitement("Registre.calculerSiComplet", "positions calculées", jour, contrats);
 	}
 
 	/** Mouvements connus à l'instantané : enregistrés avant lui, et pas datés d'un jour métier postérieur. */

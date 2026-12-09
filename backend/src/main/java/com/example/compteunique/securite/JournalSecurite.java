@@ -13,6 +13,7 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 
 import com.example.compteunique.compte.EvenementSecurite;
 import com.example.compteunique.compte.JournalSecuriteRepository;
+import com.example.compteunique.logging.Activite;
 import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
 
@@ -36,6 +37,8 @@ public class JournalSecurite {
 		adresseIpCourante().ifPresent(evenement::depuis);
 		try {
 			journal.saveAndFlush(evenement);
+			// CU-543 : écriture technique, en debug ; l'action (ex. « connexion réussie ») a sa propre ligne.
+			Activite.sansLigne();
 		} catch (DataAccessException e) {
 			// Ni identifiant ni adresse dans ce log : seulement le type d'événement et la cause.
 			log.error("Journal de sécurité indisponible, événement {} non enregistré : {}", evenement.getEvenement(),

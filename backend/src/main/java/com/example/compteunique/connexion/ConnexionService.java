@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -80,11 +81,13 @@ public class ConnexionService {
 		// blocage porte le numéro technique de la cliente. Le mot de passe n'est toujours pas vérifié.
 		Optional<IdentifiantConnexion> trouve = identifiants.findByIdentifiant(identifiant);
 		Long identifiantConnexionId = trouve.map(IdentifiantConnexion::getId).orElse(null);
+		// CU-543 : clé interne de la cliente sur les lignes de connexion, jamais l'identifiant saisi.
+		UUID cliente = cliente(identifiantConnexionId);
 		BlocageIdentifiant blocage;
 		try {
 			blocage = protection.verifierIdentifiant(identifiant, maintenant);
 		} catch (TropDeTentativesException refus) {
-			TracesConnexion.tentativePendantBlocage(identifiantConnexionId, refus.getRestantSecondes());
+			TracesConnexion.tentativePendantBlocage(identifiantConnexionId, cliente, refus.getRestantSecondes());
 			throw refus;
 		}
 
@@ -92,11 +95,11 @@ public class ConnexionService {
 		if (motif != null) {
 			journal.enregistrer(EvenementSecurite.authentification(EvenementSecurite.CONNEXION_ECHOUEE, identifiant,
 					identifiantConnexionId, motif, maintenant));
-			TracesConnexion.connexionRefusee(motif, identifiantConnexionId);
+			TracesConnexion.connexionRefusee(motif, identifiantConnexionId, cliente);
 			try {
 				protection.erreur(blocage, identifiantConnexionId, maintenant);
 			} catch (TropDeTentativesException refus) {
-				TracesConnexion.blocageIdentifiant(identifiantConnexionId, refus.getRestantSecondes());
+				TracesConnexion.blocageIdentifiant(identifiantConnexionId, cliente, refus.getRestantSecondes());
 				throw refus;
 			}
 			throw new ConnexionRefuseeException(ProtectionConnexion.COMPTE_NON_ACTIVE.equals(motif));
@@ -108,7 +111,7 @@ public class ConnexionService {
 		compte.connexionReussie();
 		String jeton = SecretsAleatoires.nouveauJeton();
 		sessions.save(new SessionClient(compte.getId(), SecretsAleatoires.empreinte(jeton), maintenant));
-		TracesConnexion.connexionReussie(identifiantConnexionId);
+		TracesConnexion.connexionReussie(identifiantConnexionId, cliente);
 		return new ResultatConnexion(compte.getIdentifiant(), jeton);
 	}
 
@@ -154,6 +157,11 @@ public class ConnexionService {
 		});
 	}
 
+	/** CU-543 : clé interne de la cliente (jamais son identifiant de connexion) ; null si inconnue. */
+	private UUID cliente(Long identifiantConnexionId) {
+		return identifiantConnexionId == null ? null : identifiants.cliente(identifiantConnexionId).orElse(null);
+	}
+
 	/**
 	 * CU-17 : déconnexion volontaire ; sans effet si la session est absente ou déjà fermée (CU-227 : pas de
 	 * trace L7 dans ce cas).
@@ -164,7 +172,8 @@ public class ConnexionService {
 			OffsetDateTime maintenant = maintenant();
 			session.revoquer(maintenant);
 			journaliserSession(EvenementSecurite.DECONNEXION, session, maintenant);
-			TracesConnexion.deconnexionVolontaire(session.getIdentifiantConnexionId());
+			TracesConnexion.deconnexionVolontaire(session.getIdentifiantConnexionId(),
+					cliente(session.getIdentifiantConnexionId()));
 		});
 	}
 
@@ -199,7 +208,8 @@ public class ConnexionService {
 			if (!session.estRevoquee()) {
 				session.revoquer(maintenant);
 				journaliserSession(EvenementSecurite.EXPIRATION_SESSION, session, maintenant);
-				TracesConnexion.sessionInactive(session.getIdentifiantConnexionId());
+				TracesConnexion.sessionInactive(session.getIdentifiantConnexionId(),
+						cliente(session.getIdentifiantConnexionId()));
 			}
 			return false;
 		});

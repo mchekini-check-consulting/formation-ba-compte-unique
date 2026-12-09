@@ -64,6 +64,9 @@ import com.example.compteunique.gestion.RepartitionGestionLibre;
 import com.example.compteunique.gestion.RepartitionGestionLibre.Choix;
 import com.example.compteunique.gestion.RepartitionGestionLibre.Repartition;
 import com.example.compteunique.ordres.OrdresService;
+import com.example.compteunique.recette.JournalRecette;
+import com.example.compteunique.recette.PanneVersement;
+import com.example.compteunique.recette.PanneVersement.PanneSimulee;
 import com.example.compteunique.versement.SignatureVersement.Resultat;
 import com.example.compteunique.versement.VersementsLibres.Demande;
 import com.example.compteunique.versement.VersementsLibres.Vue;
@@ -96,6 +99,8 @@ class VersementsLibresTest {
 	private final RepartitionGestionLibre libre = mock(RepartitionGestionLibre.class);
 	/** PER-08 (CU-315) : estimation fiscale ; ses règles sont testées dans FiscaliteTest. */
 	private final Fiscalite fiscalite = mock(Fiscalite.class);
+	/** CU-543 scénario 3 : panne simulée du prochain versement (outil de recette actif, comme en dev et qualif). */
+	private final PanneVersement pannes = new PanneVersement(comptes, mock(JournalRecette.class), true);
 	private final Compte compte = mock(Compte.class);
 	private final Dossier dossier = mock(Dossier.class);
 	private final AtomicReference<ZonedDateTime> maintenant = new AtomicReference<>(DEBUT);
@@ -104,7 +109,7 @@ class VersementsLibresTest {
 	private final AtomicReference<List<LigneVersementLibre>> repartition = new AtomicReference<>();
 
 	private final VersementsLibres service = new VersementsLibres(versements, signatures, gestion, ordres, catalogue,
-			comptes, comptesVerrouilles, mouvements, dossiers, codes, fonctionnalites, dateMetier, libre, fiscalite);
+			comptes, comptesVerrouilles, mouvements, dossiers, codes, fonctionnalites, dateMetier, libre, fiscalite, pannes);
 
 	@BeforeEach
 	void cliente() {
@@ -402,6 +407,40 @@ class VersementsLibresTest {
 		verify(fiscalite, never()).estimer(any(), any(), any(), any(), any(), any(), any());
 		verify(fiscalite, never()).confirmer(any(), any(), any(), any(), any(), any(), any());
 		verify(fiscalite, never()).signer(any(), any(), any());
+	}
+
+	@Test
+	@DisplayName("CU-543 scénario 3 : panne armée → erreur inattendue avant le débit (ni débit, ni ordre, ni "
+			+ "signature) ; elle ne vaut qu'une fois : le versement suivant est signé normalement")
+	void panneSimuleeAvantLeDebitPuisDesarmee() {
+		UUID id = UUID.randomUUID();
+		pannes.choisir(CLIENTE, true);
+		assertThat(pannes.armee(CLIENTE)).isTrue();
+		saisir(id, AV, "1000");
+		service.envoyerCode(JETON, id);
+
+		assertThatThrownBy(() -> service.signer(JETON, id, BON_CODE)).isInstanceOf(PanneSimulee.class);
+
+		verify(compte, never()).debiter(anyLong(), any());
+		verify(gestion, never()).passerVersementLibre(anyString(), any(), any());
+		verify(mouvements, never()).save(any());
+		assertThat(base.get(id).estSigne()).isFalse();
+		assertThat(pannes.armee(CLIENTE)).isFalse();
+
+		Vue confirmation = service.signer(JETON, id, BON_CODE);
+
+		assertThat(confirmation.statut()).isEqualTo(VersementLibre.SIGNE);
+		verify(compte, times(1)).debiter(eq(100_000L), any());
+	}
+
+	@Test
+	@DisplayName("CU-543 : la panne peut être annulée avant le versement")
+	void panneAnnulee() {
+		pannes.choisir(CLIENTE, true);
+		pannes.choisir(CLIENTE, false);
+
+		assertThat(pannes.armee(CLIENTE)).isFalse();
+		assertThat(verser(UUID.randomUUID(), AV, "1000").statut()).isEqualTo(VersementLibre.SIGNE);
 	}
 
 	@Test

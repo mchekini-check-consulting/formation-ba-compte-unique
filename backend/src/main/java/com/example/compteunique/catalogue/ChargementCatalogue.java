@@ -27,6 +27,8 @@ import com.example.compteunique.catalogue.LecteurCatalogue.LigneCatalogue;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.evenements.ConfigurationKafka.Topic;
 import com.example.compteunique.evenements.Evenements;
+import com.example.compteunique.logging.Activite;
+import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
 
 /**
@@ -86,26 +88,31 @@ public class ChargementCatalogue {
 	 * résultat null). Manuel (page de test) : autant de fois que voulu ; rejouer le même fichier ne change rien.
 	 */
 	@Transactional
+	@LogMetier(message = "catalogue chargé", messageEchec = "chargement du catalogue en échec")
 	public JournalBatch lancer(Declenchement declenchement) {
 		journaux.verrouiller();
 		OffsetDateTime debut = dateMetier.maintenant().toOffsetDateTime();
 		LocalDate jour = debut.toLocalDate();
+		Activite.date(jour);
 		if (!estOuvre(jour)) {
 			throw new JourNonOuvre();
 		}
 		if (declenchement == Declenchement.AUTOMATIQUE && dejaLance(jour)) {
+			Activite.sansLigne(); // déjà chargé aujourd'hui
 			return null;
 		}
 		String nomAttendu = "catalogue_uc_" + jour + ".csv";
 		JournalBatch journal = new JournalBatch(jour, declenchement, nomAttendu, debut);
 		var fichier = fichiers.findFirstByDateFichierOrderByIdDesc(jour);
 		if (fichier.isEmpty()) {
+			Activite.refus("chargement du catalogue en échec", "FICHIER_ABSENT");
 			return echec(journal, "Fichier absent : " + nomAttendu, "fichier absent");
 		}
 		Lecture lecture;
 		try {
 			lecture = LecteurCatalogue.lire(fichier.get().getContenu(), jour);
 		} catch (FichierIllisible illisible) {
+			Activite.refus("chargement du catalogue en échec", "FICHIER_ILLISIBLE");
 			return echec(journal, "Fichier illisible : " + illisible.getMessage(), "fichier illisible");
 		}
 		return charger(journal, lecture, debut);
@@ -147,6 +154,8 @@ public class ChargementCatalogue {
 				.map(rejet -> new LigneRejetee(rejet.numeroLigne(), rejet.codeIsin(), rejet.motif()))
 				.toList();
 		journal.terminer(ajoutes, modifies, retires, rejets, dateMetier.maintenant().toOffsetDateTime());
+		Activite.nombre(lecture.lignes().size());
+		Activite.rejetes(rejets.size());
 		JournalBatch enregistre = journaux.save(journal);
 		evenements.save(new EvenementCatalogue(enregistre));
 		// CU-382 : publié dans le topic catalogue, clé = date métier (événement de fin de traitement).

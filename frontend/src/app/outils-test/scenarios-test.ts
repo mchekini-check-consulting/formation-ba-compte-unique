@@ -8,6 +8,7 @@ import { SCENARIOS_SELFIE } from '../identification/etape-selfie';
 import { SCENARIOS_PIECE_LIVRET_A, SCENARIOS_SELFIE_LIVRET_A } from '../livret-a/etape-piece-livret-a';
 import { CODES_DE_TEST } from '../ouverture/etape-signature';
 import { ControlePpe } from './controle-ppe';
+import { PanneVersement } from './panne-versement';
 import { CleScenario, choisirScenario, scenarioChoisi, versionScenarios } from './scenarios';
 
 interface Groupe {
@@ -44,7 +45,7 @@ export const GROUPES: { parcours: string; ancre: string; groupes: Groupe[] }[] =
 // s'appliquent au prochain envoi de l'étape concernée. Sans choix : le cas nominal (premier de chaque liste).
 @Component({
   selector: 'app-scenarios-test',
-  imports: [RouterLink, ScenarioSocieteDeGestion, ControlePpe],
+  imports: [RouterLink, ScenarioSocieteDeGestion, ControlePpe, PanneVersement],
   template: `
     <main class="scenarios-test">
       <a routerLink="/test">← Outils de recette</a>
@@ -86,6 +87,8 @@ export const GROUPES: { parcours: string; ancre: string; groupes: Groupe[] }[] =
         tous les navigateurs.
       </p>
       <app-scenario-societe />
+      <h2 id="panne-versement">Erreur inattendue au prochain versement libre (CU-543)</h2>
+      <app-panne-versement />
     </main>
   `,
   styles: `

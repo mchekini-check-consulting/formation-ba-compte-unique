@@ -26,6 +26,8 @@ import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
 import com.example.compteunique.fonctionnalites.Fonctionnalites;
+import com.example.compteunique.logging.Activite;
+import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilKyc;
@@ -228,9 +230,11 @@ public class Fiscalite {
 	 * la liste. Ajoutée à l'historique, jamais d'écrasement ; elle devient la valeur en vigueur.
 	 */
 	@Transactional
+	@LogMetier(message = "situation fiscale mise à jour", messageEchec = "situation fiscale refusée")
 	public Vue saisir(String jetonSession, Saisie saisie) {
 		exigerActive();
 		Compte compte = comptes.compteCourant(jetonSession);
+		Activite.cliente(compte.getCustomerId());
 		int anneeEnCours = dateMetier.aujourdhui().getYear();
 		Map<String, String> erreurs = new LinkedHashMap<>();
 		BigDecimal plafond = saisie == null ? null : montant(saisie.plafondEuros());

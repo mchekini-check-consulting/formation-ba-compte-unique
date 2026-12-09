@@ -118,6 +118,9 @@ app:
     # CU-378 (TECH-10) : page /test/positions (mouvements, positions, primes nettes, recalcul) en test (local, dev, qualif) ;
     # false en preprod et prod (helm.yaml) : routes absentes.
     registre-simule: ${REGISTRE_SIMULE:true}
+    # CU-543 (US-LOG-04) scénario 3 : panne simulée du prochain versement libre d'une cliente (/test/panne-versement),
+    # en test (local, dev, qualif) ; false en preprod et prod (helm.yaml) : route absente, aucune panne possible.
+    pannes-simulees: ${PANNES_SIMULEES:true}
   ordres:
     # CU-376 : heure limite de prise en compte des ordres, selon la date métier (« 12 h, à confirmer », ADR-001 §7).
     heure-limite: ${ORDRES_HEURE_LIMITE:12:00}

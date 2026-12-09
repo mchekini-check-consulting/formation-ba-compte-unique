@@ -10,7 +10,9 @@ import org.aspectj.lang.reflect.MethodSignature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.aop.support.AopUtils;
+import org.springframework.core.Ordered;
 import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.core.annotation.Order;
 import org.springframework.data.repository.Repository;
 import org.springframework.stereotype.Component;
 import org.springframework.web.bind.annotation.RestController;
@@ -19,11 +21,14 @@ import org.springframework.web.context.request.RequestContextHolder;
 
 /**
  * Méthodes annotées {@link LogMetier}. Service et db : une ligne par appel (layer, method, durationMs, err en cas
- * d'échec, puis les champs approuvés). Contrôleur : les champs approuvés sont confiés à {@link LogsControleur},
+ * d'échec, puis les champs approuvés et ceux de l'action en cours, {@link Activite}). Contrôleur : les champs approuvés sont confiés à {@link LogsControleur},
  * qui écrit la ligne une fois le code HTTP connu.
  */
 @Aspect
 @Component
+// CU-543 : autour de la transaction (@Transactional), pour n'écrire « contrat souscrit » qu'une fois l'action
+// enregistrée en base ; un échec à l'enregistrement donne la ligne d'échec.
+@Order(Ordered.HIGHEST_PRECEDENCE)
 public class LogsMetierAspect {
 
     /** Au-delà, un appel db est écrit en warn (visible même avec LOG_LEVEL=warn). */
@@ -46,15 +51,18 @@ public class LogsMetierAspect {
         String nom = methode.getDeclaringClass().getSimpleName() + "." + methode.getName();
 
         long debut = System.nanoTime();
+        Activite.Ligne activite = Activite.ouvrir();
         try {
             Object resultat = executer(point, couche);
-            ecrire(new Appel(couche, nom, debut, logMetier), null,
+            ecrire(new Appel(couche, nom, debut, logMetier), null, activite,
                     Champs.extraire(champs, methode, point.getArgs(), resultat, true));
             return resultat;
         } catch (Throwable erreur) {
-            ecrire(new Appel(couche, nom, debut, logMetier), erreur,
+            ecrire(new Appel(couche, nom, debut, logMetier), erreur, activite,
                     Champs.extraire(champs, methode, point.getArgs(), null, false));
             throw erreur;
+        } finally {
+            Activite.fermer(activite);
         }
     }
 
@@ -109,20 +117,28 @@ public class LogsMetierAspect {
         }
     }
 
-    private static void ecrire(Appel appel, Throwable erreur, Map<String, String> valeurs) {
+    private static void ecrire(Appel appel, Throwable erreur, Activite.Ligne activite, Map<String, String> valeurs) {
         String couche = appel.couche();
         long dureeMs = Duration.ofNanos(System.nanoTime() - appel.debut()).toMillis();
         ContexteMdc contexte = ContexteMdc.ouvrir()
                 .avec("layer", couche)
                 .avec("method", appel.nom())
                 .avec("durationMs", String.valueOf(dureeMs))
-                .avec(valeurs);
+                .avec(valeurs)
+                .avec(activite.champs());
         if (erreur != null) {
             contexte.avec("err", erreur.getClass().getSimpleName());
         }
         try (contexte) {
             if (erreur != null) {
                 log.warn("{}", appel.message(true, couche + " call failed"));
+            } else if (activite.sansLigne()) {
+                log.debug("{}", appel.message(false, couche + " call completed"));
+            } else if (activite.refus()) {
+                log.warn("{}", activite.message());
+            } else if (activite.message() != null) {
+                // Résultat donné par la méthode (CU-543), ex. « souscription en attente ».
+                log.info("{}", activite.message());
             } else if ("db".equals(couche) && dureeMs >= SEUIL_DB_LENT_MS) {
                 log.warn("slow db call");
             } else {
