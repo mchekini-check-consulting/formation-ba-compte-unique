@@ -10,7 +10,15 @@ import { SupportsService, TauxAffiche, tauxFondsEurosAv, tauxFondsEurosPer } fro
 import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { GestionService, LIBELLE_MODE, LigneContrat, PROFILS } from '../gestion/gestion';
 import { pourcentage } from '../livret-a/parametres';
-import { DEPUIS_ESPACE, DemandeLivretA, LIBELLES_DEMANDE, LivretAService, demandeTerminee } from '../livret-a/livret-a';
+import {
+  DEPUIS_ESPACE,
+  DemandeLivretA,
+  LIBELLES_DEMANDE,
+  LivretAService,
+  MonLivretA,
+  SOLDE_INDISPONIBLE,
+  demandeTerminee,
+} from '../livret-a/livret-a';
 import { DocumentResume, DocumentsService, jourDeSignature } from '../documents/documents';
 import { CREDITS, EPARGNE, Produit } from './produits';
 import { SuiviService, Valorisation, jourMois, montant } from '../suivi/suivi';
@@ -67,6 +75,11 @@ export class Espace {
     const demande = this.demandeLivretA();
     return demande !== null && !demandeTerminee(demande);
   });
+  /** CU-37 : Livret A ouvert (solde, taux, intérêts), lu seulement quand la demande est signée. */
+  protected readonly monLivretA = signal<MonLivretA | null>(null);
+  protected readonly erreurMonLivretA = signal(false);
+  protected readonly soldeIndisponible = SOLDE_INDISPONIBLE;
+  protected readonly tauxLivret = pourcentage;
   /** CU-297 : les liens de l'espace indiquent à la page Livret A d'où vient la cliente. */
   protected readonly depuisEspace = DEPUIS_ESPACE;
   /** CU-34 : documents signés de « Mes documents » (vide sans document ou si la liste est indisponible). */
@@ -124,7 +137,18 @@ export class Espace {
         });
         this.gestions.contrats().subscribe({ next: (c) => this.contrats.set(c), error: () => this.erreurContrats.set(true) });
         this.suiviEpargne.contrats().subscribe({ next: (v) => this.valorisations.set(v), error: () => this.valorisations.set([]) });
-        this.livrets.etat().subscribe({ next: (e) => this.demandeLivretA.set(e.demande), error: () => undefined });
+        this.livrets.etat().subscribe({
+          next: (e) => {
+            this.demandeLivretA.set(e.demande);
+            if (e.demande?.statut === 'SIGNEE') {
+              this.livrets.monLivret().subscribe({
+                next: (m) => this.monLivretA.set(m),
+                error: (erreur: HttpErrorResponse) => this.erreurMonLivretA.set(erreur.status !== 401),
+              });
+            }
+          },
+          error: () => undefined,
+        });
         this.documents.mesDocuments().subscribe({ next: (d) => this.documentsSignes.set(d), error: () => undefined });
       },
       error: () => undefined,

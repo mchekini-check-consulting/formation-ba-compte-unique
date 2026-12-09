@@ -56,6 +56,27 @@ export interface CertificatCloture {
 }
 
 /** CU-296 : une demande annulée ou renoncée ne bloque plus une nouvelle demande. */
+/**
+ * CU-37 : « Mon Livret A », calculé par le backend : solde et sa dernière mise à jour, taux et sa date d'effet,
+ * intérêts acquis depuis le 1er janvier (règle des quinzaines), montant encore versable avant le plafond.
+ */
+export interface MonLivretA {
+  numero: string;
+  soldeCentimes: number;
+  soldeMisAJourLe: string;
+  ouvertLe: string;
+  tauxPct: number;
+  tauxDateEffet: string;
+  interetsAcquisCentimes: number;
+  interetsDepuis: string;
+  plafondCentimes: number;
+  versableCentimes: number;
+  plafondAtteint: boolean;
+}
+
+/** CU-37 : erreur de lecture, aucune valeur affichée. */
+export const SOLDE_INDISPONIBLE = 'Votre solde est momentanément indisponible';
+
 /** CU-297 : point d'entrée de l'ouverture (espace client ou site public). */
 export type CanalOuverture = 'ESPACE_CLIENT' | 'SITE';
 
@@ -223,6 +244,11 @@ export interface ReponsesQuestions {
 export class LivretAService {
   private readonly http = inject(HttpClient);
   private readonly base = apiBase('backend');
+
+  /** CU-37 : Livret A ouvert de la cliente (404 si elle n'en a pas). */
+  monLivret(): Observable<MonLivretA> {
+    return this.http.get<MonLivretA>(`${this.base}/livret-a/mon-livret`, { withCredentials: true });
+  }
 
   /** CU-297 : compteCloture vrai si le compte courant est clôturé (aucune ouverture possible). */
   etat(): Observable<EtatLivretA> {

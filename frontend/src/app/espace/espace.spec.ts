@@ -38,7 +38,7 @@ describe('Espace', () => {
     reponse: unknown,
     options?: { status: number; statusText: string },
     parametres: unknown = PARAMETRES_PUBLICS,
-    lot4: { profil?: string; contrats?: unknown; demande?: unknown; valorisations?: unknown; fonctionnalites?: unknown; documents?: unknown } = {},
+    lot4: { profil?: string; contrats?: unknown; demande?: unknown; monLivret?: unknown; valorisations?: unknown; fonctionnalites?: unknown; documents?: unknown } = {},
   ) {
     const fixture = TestBed.createComponent(Espace);
     // CU-17 : ouvrir l'espace est une action de la cliente (le délai de 10 minutes repart).
@@ -56,6 +56,10 @@ describe('Espace', () => {
     // Lot 4 : contrats et demande de Livret A de la cliente.
     http.match('/api/backend/gestion/contrats').forEach((r) => r.flush((lot4.contrats ?? []) as never));
     http.match('/api/backend/livret-a/demande').forEach((r) => r.flush({ demande: lot4.demande ?? null }));
+    // CU-37 : Livret A ouvert (seulement si la demande est signée).
+    http.match('/api/backend/livret-a/mon-livret').forEach((r) =>
+      lot4.monLivret === 'erreur' ? r.flush(null, { status: 503, statusText: 'Indisponible' }) : r.flush((lot4.monLivret ?? null) as never),
+    );
     // CU-34 : documents signés de « Mes documents ».
     http.match('/api/backend/documents').forEach((r) =>
       lot4.documents === 'erreur' ? r.flush(null, { status: 503, statusText: 'Indisponible' }) : r.flush((lot4.documents ?? []) as never),
@@ -135,7 +139,25 @@ describe('Espace', () => {
     const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { demande });
     const livrets = page.querySelector('[data-test="synthese-livrets"]')!;
     expect(livrets.textContent).toContain(`Livret A ouvert · solde ${formaterSolde(15050)}`);
-    expect(livrets.querySelector('a')?.getAttribute('href')).toBe('/livret-a?depuis=espace');
+    expect(livrets.querySelector('a')?.getAttribute('href')).toBe('/mon-livret-a');
+  });
+
+  // CU-37 : solde, taux et intérêts acquis lus par le backend ; erreur de lecture, aucune valeur affichée.
+  it('synthèse : Livret A avec son solde, son taux et ses intérêts acquis (CU-37)', async () => {
+    const demande = { statut: 'SIGNEE', livret: { numero: 'LA-1', soldeCentimes: 15050, ouvertLe: '2026-12-02T10:00:00Z' } };
+    const monLivret = { numero: 'LA-1', soldeCentimes: 124050, tauxPct: 1.7, interetsAcquisCentimes: 176 };
+    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { demande, monLivret });
+    const livrets = page.querySelector('[data-test="synthese-livrets"]')!;
+    expect(livrets.querySelector('[data-test="livret-solde"]')?.textContent).toBe(`Livret A · ${formaterSolde(124050)}`);
+    expect(livrets.querySelector('[data-test="livret-taux"]')?.textContent).toBe(`1,70 % net · intérêts acquis ${formaterSolde(176)}`);
+  });
+
+  it('synthèse : Livret A illisible, « Votre solde est momentanément indisponible » sans aucun chiffre (CU-37)', async () => {
+    const demande = { statut: 'SIGNEE', livret: { numero: 'LA-1', soldeCentimes: 15050, ouvertLe: '2026-12-02T10:00:00Z' } };
+    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { demande, monLivret: 'erreur' });
+    const livrets = page.querySelector('[data-test="synthese-livrets"]')!;
+    expect(livrets.querySelector('[data-test="livret-indisponible"]')?.textContent).toBe('Votre solde est momentanément indisponible');
+    expect(livrets.textContent).not.toContain('€');
   });
 
   // CU-34 : la convention de Livret A signée est consultable dans « Mes documents » ; les lignes de la maquette restent.
@@ -278,7 +300,12 @@ describe('Espace', () => {
     expect(page.querySelector('[data-test="ouvrir-livret-a"]')).toBeNull();
     const lien = page.querySelector<HTMLAnchorElement>('[data-test="mon-livret-a"]')!;
     expect(lien.textContent?.trim()).toBe('Mon Livret A');
-    expect(lien.getAttribute('href')).toBe('/livret-a?depuis=espace');
+    expect(lien.getAttribute('href')).toBe('/mon-livret-a');
+  });
+
+  it('demande en cours : « Mon Livret A » reprend la demande (CU-297 critère 7)', async () => {
+    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { demande: { statut: 'OUVERTURE_VALIDEE' } });
+    expect(page.querySelector('[data-test="mon-livret-a"]')!.getAttribute('href')).toBe('/livret-a?depuis=espace');
   });
 
   it('demande annulée : le bouton « Ouvrir mon Livret A » est de nouveau proposé (CU-297 critère 7)', async () => {

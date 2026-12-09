@@ -44,6 +44,10 @@ public class LivretA {
 	@Column(name = "ouvert_le", nullable = false, updatable = false)
 	private OffsetDateTime ouvertLe;
 
+	// CU-37 (V53) : dernière mise à jour du solde, affichée avec lui.
+	@Column(name = "solde_mis_a_jour_le", nullable = false)
+	private OffsetDateTime soldeMisAJourLe;
+
 	protected LivretA() {
 	}
 
@@ -58,6 +62,7 @@ public class LivretA {
 		this.conventionVersion = ConventionLivretA.VERSION;
 		this.conventionEmpreinte = ConventionLivretA.EMPREINTE;
 		this.ouvertLe = ouvertLe;
+		this.soldeMisAJourLe = ouvertLe;
 	}
 
 	public Long getId() {
@@ -94,6 +99,10 @@ public class LivretA {
 
 	public OffsetDateTime getOuvertLe() {
 		return ouvertLe;
+	}
+
+	public OffsetDateTime getSoldeMisAJourLe() {
+		return soldeMisAJourLe;
 	}
 
 }

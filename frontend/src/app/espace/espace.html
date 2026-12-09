@@ -32,13 +32,21 @@
             <div class="carte" data-test="synthese-livrets">
               <h2>Livrets</h2>
               @if (demandeLivretA(); as demande) {
-                @if (demande.statut === 'SIGNEE' && demande.livret; as livret) {
-                  <!-- CU-34 : Livret A ouvert, avec son solde. -->
-                  <p>Livret A ouvert · solde {{ soldeLivret(livret.soldeCentimes) }}</p>
+                @if (demande.statut === 'SIGNEE') {
+                  <!-- CU-37 : Livret A ouvert, solde, taux et intérêts acquis lus par le backend. -->
+                  @if (monLivretA(); as m) {
+                    <p data-test="livret-solde">Livret A · {{ soldeLivret(m.soldeCentimes) }}</p>
+                    <p class="muted" data-test="livret-taux">{{ tauxLivret(m.tauxPct) }} net · intérêts acquis {{ soldeLivret(m.interetsAcquisCentimes) }}</p>
+                  } @else if (erreurMonLivretA()) {
+                    <p class="erreur" data-test="livret-indisponible">{{ soldeIndisponible }}</p>
+                  } @else if (demande.livret; as livret) {
+                    <p>Livret A ouvert · solde {{ soldeLivret(livret.soldeCentimes) }}</p>
+                  }
+                  <a routerLink="/mon-livret-a">Mon Livret A</a>
                 } @else {
                   <p>Livret A : {{ libelleDemande(demande) }}</p>
+                  <a routerLink="/livret-a" [queryParams]="depuisEspace">Mon Livret A</a>
                 }
-                <a routerLink="/livret-a" [queryParams]="depuisEspace">Mon Livret A</a>
               } @else {
                 <p>Aucun livret pour le moment.</p>
                 <a routerLink="/livret-a" [queryParams]="depuisEspace">Ouvrir mon Livret A</a>
@@ -238,8 +246,11 @@
                   <div class="foot">
                     <span class="note">{{ produit.note }}</span>
                     @if (produit.nom === 'Livret A') {
-                      @if (livretAEnCours()) {
-                        <!-- CU-297 critère 2 : Livret A ouvert ou demande en cours, plus de bouton « Ouvrir ». -->
+                      @if (demandeLivretA()?.statut === 'SIGNEE') {
+                        <!-- CU-297 critère 2 et CU-37 : Livret A ouvert, la carte renvoie vers lui. -->
+                        <a class="btn o sm" routerLink="/mon-livret-a" data-test="mon-livret-a">Mon Livret A</a>
+                      } @else if (livretAEnCours()) {
+                        <!-- CU-297 critère 2 : demande en cours, plus de bouton « Ouvrir ». -->
                         <a class="btn o sm" routerLink="/livret-a" [queryParams]="depuisEspace" data-test="mon-livret-a">Mon Livret A</a>
                       } @else {
                         <!-- CU-31 / CU-297 : ouverture d'un Livret A depuis l'espace client. -->

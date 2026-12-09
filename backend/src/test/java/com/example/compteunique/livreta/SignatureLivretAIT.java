@@ -28,6 +28,7 @@ import com.example.compteunique.livreta.LivretAController.Confirmation;
 import com.example.compteunique.livreta.LivretAController.Eligibilite;
 import com.example.compteunique.livreta.LivretAController.ResultatControle;
 import com.example.compteunique.livreta.LivretAController.ResultatInterrogation;
+import com.example.compteunique.livreta.MonLivretAService.MonLivretA;
 import com.example.compteunique.livreta.SignatureLivretAController.CodeSignature;
 import com.example.compteunique.livreta.VersementInitialLivretAController.VersementInitial;
 import com.example.compteunique.messagerie.Canal;
@@ -69,6 +70,9 @@ class SignatureLivretAIT {
 
 	@Autowired
 	private DocumentsController documents;
+
+	@Autowired
+	private MonLivretAController monLivretA;
 
 	@Autowired
 	private JdbcTemplate base;
@@ -138,6 +142,17 @@ class SignatureLivretAIT {
 		String autreCliente = connexion.connecter("TEST-CLIENTE-B", MOT_DE_PASSE, null).jetonSession();
 		assertThat(documents.lister(autreCliente)).isEmpty();
 		assertThrows(DocumentIntrouvable.class, () -> documents.lire(autreCliente, copie.reference()));
+
+		// CU-37 : « Mon Livret A » de la seule cliente, solde mis à jour à l'ouverture, plafond restant.
+		MonLivretA monLivret = monLivretA.monLivret(jeton);
+		assertEquals(signee.livret().numero(), monLivret.numero());
+		assertEquals(15_050L, monLivret.soldeCentimes());
+		assertEquals(signee.livret().ouvertLe().toInstant(), monLivret.soldeMisAJourLe().toInstant());
+		assertEquals(ParametresLivretA.DATE_EFFET, monLivret.tauxDateEffet());
+		assertEquals(2_295_000L - 15_050L, monLivret.versableCentimes());
+		assertEquals(0L, monLivret.interetsAcquisCentimes());
+		assertEquals(MonLivretAController.SANS_LIVRET_A,
+				assertThrows(DemandeRefusee.class, () -> monLivretA.monLivret(autreCliente)).getMessage());
 
 		// La demande relue par l'écran montre le Livret A ouvert ; il ne peut plus être signé ni redemandé.
 		assertEquals(signee.livret(), livretA.etat(jeton).demande().livret());
