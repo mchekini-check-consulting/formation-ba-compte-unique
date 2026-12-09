@@ -99,6 +99,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     loadComponent: () => import('./livret-a/livret-a-page').then((m) => m.LivretAPage),
     data: ariane({ rubrique: 'Épargne et placements', page: 'Ouvrir mon Livret A', retour: EPARGNE }),
   },
+  // CU-37 : Livret A ouvert, solde, taux, intérêts acquis et plafond.
+  {
+    path: 'mon-livret-a',
+    loadComponent: () => import('./livret-a/mon-livret-a').then((m) => m.MonLivretAPage),
+    data: ariane({ rubrique: 'Épargne et placements', page: 'Mon Livret A', retour: ACCUEIL }),
+  },
   // CU-10 : profil client, requis avant une souscription de PER ou d'assurance vie.
   {
     path: 'profil',

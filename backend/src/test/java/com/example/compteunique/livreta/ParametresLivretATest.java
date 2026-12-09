@@ -33,6 +33,10 @@ class ParametresLivretATest {
 		assertEquals(ParametresLivretA.TAUX, Double.parseDouble(valeur(source, "taux")));
 		assertEquals(ParametresLivretA.PLAFOND, Long.parseLong(valeur(source, "plafond")));
 		assertEquals(ParametresLivretA.VERSEMENT_MINIMUM, Long.parseLong(valeur(source, "versementMinimum")));
+		// CU-37 : date d'effet du taux.
+		Matcher dateEffet = Pattern.compile("\\bdateEffet:\\s*'([0-9-]+)'").matcher(source);
+		assertTrue(dateEffet.find(), "paramètre « dateEffet » introuvable dans " + PARAMETRES_ECRAN);
+		assertEquals(ParametresLivretA.DATE_EFFET.toString(), dateEffet.group(1));
 	}
 
 	@Test
