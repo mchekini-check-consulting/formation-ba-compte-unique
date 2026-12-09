@@ -371,19 +371,7 @@ public class VersementsLibres {
 		// Tous les contrôles avant le débit : un refus ici ne débite rien et ne crée aucun ordre.
 		signatures.save(new SignatureVersement(fiche.getId(), Resultat.CORRECT, maintenant));
 		ModeGestion mode = contrat(compte, fiche.getNumeroContrat()).mode();
-		List<LigneVersementLibre> lignes;
-		try {
-			lignes = repartir(fiche.getNumeroContrat(), mode, fiche.getMontant(), demandeDe(fiche)).lignes();
-		} catch (SupportInadapte | RepartitionRefusee refus) {
-			if (mode != ModeGestion.LIBRE || fiche.getModeGestion() != ModeGestion.LIBRE) {
-				throw refus;
-			}
-			// GL-01 (PO 03/12/2026) : support devenu inadapté ou retiré depuis le récapitulatif : versement abandonné, ni
-			// débit ni ordre, message selon le cas.
-			abandonner(fiche, maintenant);
-			Activite.motif(refus instanceof SupportInadapte ? "SUPPORT_INADAPTE" : "REPARTITION_REFUSEE");
-			throw new DemandeRefusee(HttpStatus.GONE, refus.getMessage());
-		}
+		List<LigneVersementLibre> lignes = repartirALaSignature(fiche, mode, maintenant);
 		if (mode != fiche.getModeGestion() || !memeRepartition(lignes, fiche.getLignes())) {
 			fiche.codeExpire();
 			throw new DemandeRefusee(HttpStatus.CONFLICT, REPARTITION_CHANGEE);
@@ -540,6 +528,23 @@ public class VersementsLibres {
 	private static List<VersementLibre.Ligne> lignes(List<LigneVersementLibre> lignes) {
 		return lignes.stream().map(l -> new VersementLibre.Ligne(l.codeIsin(), l.montant(), l.nonCote(), l.partPct()))
 				.toList();
+	}
+
+	/** Répartition refaite à la signature, avec le choix enregistré au récapitulatif. */
+	private List<LigneVersementLibre> repartirALaSignature(VersementLibre fiche, ModeGestion mode,
+			OffsetDateTime maintenant) {
+		try {
+			return repartir(fiche.getNumeroContrat(), mode, fiche.getMontant(), demandeDe(fiche)).lignes();
+		} catch (SupportInadapte | RepartitionRefusee refus) {
+			if (mode != ModeGestion.LIBRE || fiche.getModeGestion() != ModeGestion.LIBRE) {
+				throw refus;
+			}
+			// GL-01 (PO 03/12/2026) : support devenu inadapté ou retiré depuis le récapitulatif : versement abandonné, ni
+			// débit ni ordre, message selon le cas.
+			abandonner(fiche, maintenant);
+			Activite.motif(refus instanceof SupportInadapte ? "SUPPORT_INADAPTE" : "REPARTITION_REFUSEE");
+			throw new DemandeRefusee(HttpStatus.GONE, refus.getMessage());
+		}
 	}
 
 	/** Gestion libre : choix de la cliente (GL-01) ; gestion pilotée ou mandat : allocation du profil (V4, V6). */

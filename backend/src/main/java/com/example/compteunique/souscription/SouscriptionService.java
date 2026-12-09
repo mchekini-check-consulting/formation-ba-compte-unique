@@ -337,7 +337,7 @@ public class SouscriptionService {
 		if (DEJA_SOUSCRIT.containsValue(message)) {
 			return "DEJA_SOUSCRIT";
 		}
-		return MOTIFS.getOrDefault(message, "AUTRE");
+		return MOTIFS.getOrDefault(message, AUTRE);
 	}
 
 	private Etat signerControle(String jetonSession, Produit produit, String code, String versionVue) {

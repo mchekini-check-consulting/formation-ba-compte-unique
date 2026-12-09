@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.RequestContextHolder;
 
 /**
  * CU-543 (PO 09/12/2026) : la ligne « … : echec » d'un service passe en debug quand l'échec est un refus métier déjà
@@ -146,6 +147,8 @@ class EchecsDesServicesTest {
 	@Test
 	@DisplayName("Hors requête HTTP (événement Kafka, tâche planifiée) : un échec reste en warn")
 	void horsRequeteEnWarn() {
+		// Aucune requête en cours sur ce fil (un test précédent peut en avoir laissé une).
+		RequestContextHolder.resetRequestAttributes();
 		ServiceDeTest service = proxy();
 
 		try (CaptureLogs logs = CaptureLogs.de(LoggableAspect.class)) {
