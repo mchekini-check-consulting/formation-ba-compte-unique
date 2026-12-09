@@ -32,21 +32,21 @@ public final class Activite {
         PROFIL("profil"), ANCIEN_MODE("ancienMode"), NOUVEAU_MODE("nouveauMode"), DATE("date"), NOMBRE("nombre"),
         REJETES("rejetes"), MONTANT_TOTAL("montantTotal");
 
-        private final String nom;
+        private final String nomDansGrafana;
 
         Champ(String nom) {
-            this.nom = nom;
+            this.nomDansGrafana = nom;
         }
 
         public String nom() {
-            return nom;
+            return nomDansGrafana;
         }
     }
 
     /** Valeur écrite quand un code ou un numéro n'a pas la forme attendue : rien d'autre n'entre dans les logs. */
     static final String INVALIDE = "invalide";
 
-    private static final Pattern CODE = Pattern.compile("[A-Za-z0-9_-]{1,40}");
+    private static final Pattern FORMAT_CODE = Pattern.compile("[A-Za-z0-9_-]{1,40}");
     private static final ThreadLocal<Deque<Ligne>> EN_COURS = ThreadLocal.withInitial(ArrayDeque::new);
     private static final Logger log = LoggerFactory.getLogger(Activite.class);
 
@@ -56,25 +56,25 @@ public final class Activite {
     /** Ligne de l'action en cours : champs, et message de résultat s'il remplace celui de l'annotation. */
     static final class Ligne {
 
-        private final Map<String, String> champs = new LinkedHashMap<>();
-        private String message;
-        private boolean refus;
-        private boolean sansLigne;
+        private final Map<String, String> valeurs = new LinkedHashMap<>();
+        private String messageResultat;
+        private boolean estUnRefus;
+        private boolean enDebug;
 
         boolean sansLigne() {
-            return sansLigne;
+            return enDebug;
         }
 
         Map<String, String> champs() {
-            return champs;
+            return valeurs;
         }
 
         String message() {
-            return message;
+            return messageResultat;
         }
 
         boolean refus() {
-            return refus;
+            return estUnRefus;
         }
     }
 
@@ -136,8 +136,8 @@ public final class Activite {
      */
     public static void motifSiAbsent(String code) {
         Ligne ligne = EN_COURS.get().peek();
-        if (code != null && ligne != null && !ligne.champs.containsKey(Champ.MOTIF.nom())) {
-            ligne.champs.put(Champ.MOTIF.nom(), code(code));
+        if (code != null && ligne != null && !ligne.valeurs.containsKey(Champ.MOTIF.nom())) {
+            ligne.valeurs.put(Champ.MOTIF.nom(), code(code));
         }
     }
 
@@ -181,7 +181,7 @@ public final class Activite {
     public static void resultat(String message) {
         Ligne ligne = EN_COURS.get().peek();
         if (ligne != null) {
-            ligne.message = message;
+            ligne.messageResultat = message;
         }
     }
 
@@ -189,7 +189,7 @@ public final class Activite {
     public static void sansLigne() {
         Ligne ligne = EN_COURS.get().peek();
         if (ligne != null) {
-            ligne.sansLigne = true;
+            ligne.enDebug = true;
         }
     }
 
@@ -199,7 +199,7 @@ public final class Activite {
         motif(motifCode);
         Ligne ligne = EN_COURS.get().peek();
         if (ligne != null) {
-            ligne.refus = true;
+            ligne.estUnRefus = true;
         }
     }
 
@@ -254,12 +254,12 @@ public final class Activite {
     private static void poser(Champ champ, String valeur) {
         Ligne ligne = EN_COURS.get().peek();
         if (ligne != null) {
-            ligne.champs.put(champ.nom(), valeur);
+            ligne.valeurs.put(champ.nom(), valeur);
         }
     }
 
     static String code(String valeur) {
-        return CODE.matcher(valeur).matches() ? valeur : INVALIDE;
+        return FORMAT_CODE.matcher(valeur).matches() ? valeur : INVALIDE;
     }
 
     private static String euros(BigDecimal euros) {
