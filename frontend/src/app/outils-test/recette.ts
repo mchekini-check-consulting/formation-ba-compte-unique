@@ -258,6 +258,15 @@ export class RecetteService {
     return this.http.put<{ resultat: ResultatControle }>(`${this.base}/controle-ppe`, { identifiant, resultat });
   }
 
+  /** CU-543 scénario 3 : panne du prochain versement libre de la cliente (local, dev, qualif). */
+  panneVersement(identifiant: string): Observable<{ armee: boolean }> {
+    return this.http.get<{ armee: boolean }>(`${this.base}/panne-versement`, { params: { identifiant } });
+  }
+
+  choisirPanneVersement(identifiant: string, armee: boolean): Observable<{ armee: boolean }> {
+    return this.http.put<{ armee: boolean }>(`${this.base}/panne-versement`, { identifiant, armee });
+  }
+
   ppe(): Observable<EtatPpe> {
     return this.http.get<EtatPpe>(`${this.base}/ppe`);
   }

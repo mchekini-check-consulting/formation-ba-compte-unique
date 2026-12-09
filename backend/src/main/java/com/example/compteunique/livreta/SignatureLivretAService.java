@@ -24,6 +24,8 @@ import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.documents.MesDocuments;
 import com.example.compteunique.documents.NouveauDocument;
 import com.example.compteunique.documents.TypeDocument;
+import com.example.compteunique.logging.Activite;
+import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
 
 // CU-34 : signature de la convention du Livret A, une fois l'ouverture validée (CU-31 ou CU-296) et le versement
@@ -95,8 +97,10 @@ public class SignatureLivretAService {
 	 * (code erroné, expiré, blocage) est enregistré et la cliente peut demander un nouveau code.
 	 */
 	@Transactional(noRollbackFor = DemandeRefusee.class)
+	@LogMetier(message = "Livret A ouvert", messageEchec = "ouverture du Livret A refusée")
 	public DemandeLivretA signer(String jetonSession, String reference, String code) {
 		Compte compte = LivretAService.compteOuvert(comptes.compteCourant(jetonSession));
+		Activite.cliente(compte.getCustomerId());
 		// Compte verrouillé dès le début : deux signatures simultanées de la même cliente passent l'une après l'autre.
 		Compte aDebiter = comptesVerrouilles.verrouiller(compte.getId()).orElseThrow(CompteInaccessibleException::new);
 		DemandeLivretA demande = demandeASigner(reference, compte);

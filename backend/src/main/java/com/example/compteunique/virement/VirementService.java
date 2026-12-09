@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.Map;
 import java.util.Optional;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +25,8 @@ import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.compte.Mouvement;
 import com.example.compteunique.compte.MouvementRepository;
 import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.logging.Activite;
+import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
 
 // CU-147 (US-21) : virement depuis le compte courant de la cliente vers un de ses bénéficiaires actifs (CU-146).
@@ -64,6 +67,14 @@ public class VirementService {
 	static final String BENEFICIAIRE_CLOTURE = "Compte clôturé (AC04)";
 	static final String REFUSE_BENEFICIAIRE_CLOTURE = "Virement refusé : le compte du bénéficiaire est clôturé (AC04). "
 			+ "Le montant a été recrédité.";
+
+	/** CU-543 (PO 09/12/2026) : code lisible de chaque refus, pour le champ motif de la ligne « virement refusé ». */
+	private static final Map<String, String> MOTIFS = Map.ofEntries(Map.entry(COMPTE_CLOTURE, "COMPTE_CLOTURE"),
+			Map.entry(IBAN_DE_TEST, "IBAN_INTROUVABLE"), Map.entry(MONTANT_INVALIDE, "MONTANT_INVALIDE"),
+			Map.entry(LIBELLE_TROP_LONG, "LIBELLE_TROP_LONG"), Map.entry(PLAFOND_DEPASSE, "PLAFOND_DEPASSE"),
+			Map.entry(PREMIER_VIREMENT, "PREMIER_VIREMENT_LIMITE"), Map.entry(SOLDE_INSUFFISANT, "SOLDE_INSUFFISANT"),
+			Map.entry(CODE_INCORRECT, "CODE_SMS_FAUX"), Map.entry(VIREMENT_ANNULE, "TROIS_CODES_FAUX"),
+			Map.entry(CODE_EXPIRE, "CODE_EXPIRE"));
 
 	private final CompteService compteService;
 	private final CompteRepository comptes;
@@ -111,8 +122,22 @@ public class VirementService {
 
 	/** Critères 1 à 9 et 17 : contrôles, puis code SMS. montant : en euros, tel que saisi (« 12,50 »). */
 	@Transactional
+	@LogMetier(message = "virement préparé", messageEchec = "virement refusé")
 	public Recapitulatif preparer(String jetonSession, Long beneficiaireId, String montant, String libelle) {
+		// CU-543 (PO 09/12/2026) : une préparation acceptée n'a pas de ligne (l'action est la signature) ; un refus
+		// (plafond, solde, montant...) a sa ligne warn avec son motif.
+		Activite.sansLigne();
+		try {
+			return preparerControle(jetonSession, beneficiaireId, montant, libelle);
+		} catch (RuntimeException refus) {
+			Activite.motifSiAbsent(motif(refus));
+			throw refus;
+		}
+	}
+
+	private Recapitulatif preparerControle(String jetonSession, Long beneficiaireId, String montant, String libelle) {
 		Compte compte = compteService.compteCourant(jetonSession);
+		Activite.cliente(compte.getCustomerId());
 		if (!compte.isActif()) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, COMPTE_CLOTURE);
 		}
@@ -149,7 +174,28 @@ public class VirementService {
 
 	/** Critères 10 à 13 : exécution avec le bon code saisi dans les 5 minutes. */
 	@Transactional(noRollbackFor = DemandeRefusee.class)
+	@LogMetier(message = "virement émis", messageEchec = "virement refusé")
 	public Execution signer(String jetonSession, Long virementId, String code) {
+		try {
+			return signerControle(jetonSession, virementId, code);
+		} catch (RuntimeException refus) {
+			Activite.motifSiAbsent(motif(refus));
+			throw refus;
+		}
+	}
+
+	/**
+	 * CU-543 (PO 09/12/2026) : motif lisible d'un refus de virement, pour la ligne « virement refusé » (jamais de
+	 * donnée de la cliente ni d'IBAN). null : pas un refus métier (erreur technique : seul son type, err, est écrit).
+	 */
+	static String motif(RuntimeException refus) {
+		if (!(refus instanceof DemandeRefusee demande)) {
+			return null;
+		}
+		return MOTIFS.getOrDefault(demande.getMessage(), "AUTRE");
+	}
+
+	private Execution signerControle(String jetonSession, Long virementId, String code) {
 		Long compteId = compteService.compteCourantId(jetonSession);
 		Virement virement = virements.verrouiller(virementId, compteId)
 				.filter(Virement::isEnAttenteDeSignature)
@@ -183,6 +229,8 @@ public class VirementService {
 			destinataire = verrouiller(interneId.get());
 		}
 		Compte compte = verrouiller(compteId);
+		Activite.cliente(compte.getCustomerId());
+		Activite.montantCentimes(virement.getMontantCentimes());
 		if (interneId.isPresent() && destinataire == null) {
 			destinataire = interneId.get().equals(compteId) ? compte : verrouiller(interneId.get());
 		}
@@ -218,9 +266,11 @@ public class VirementService {
 			virement.refuser(BENEFICIAIRE_CLOTURE);
 			mouvements.save(Mouvement.recredit(compte.getId(), montant, virement.getLibelle(),
 					virement.getNomBeneficiaire(), virement.getIbanBeneficiaire(), virement.getId(), maintenant));
+			Activite.refus("virement refusé", "AC04");
 			return new Execution(REFUSE_BENEFICIAIRE_CLOTURE, compte.getSoldeCentimes());
 		}
 		destinataire.crediter(montant, maintenant);
+		Activite.autreCliente("VirementService.signer", "virement reçu", destinataire.getCustomerId(), montant);
 		mouvements.save(new Mouvement(destinataire.getId(), montant, virement.getLibelle(), emettrice(compte), false,
 				maintenant));
 		return new Execution(VIREMENT_EXECUTE, compte.getSoldeCentimes());

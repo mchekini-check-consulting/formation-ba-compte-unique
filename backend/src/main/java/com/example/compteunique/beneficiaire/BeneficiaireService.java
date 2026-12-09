@@ -13,6 +13,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.example.compteunique.compte.Compte;
 import com.example.compteunique.compte.CompteService;
+import com.example.compteunique.logging.Activite;
+import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.virement.IbanBeneficiaire;
 
@@ -121,8 +123,10 @@ public class BeneficiaireService {
 
 	/** Critères 8 à 10 : le bénéficiaire n'est enregistré qu'avec le bon code, saisi dans les 5 minutes. */
 	@Transactional(noRollbackFor = DemandeRefusee.class)
+	@LogMetier(message = "bénéficiaire ajouté", messageEchec = "ajout de bénéficiaire refusé")
 	public Beneficiaire confirmerAjout(String jetonSession, Long ajoutId, String code) {
 		UUID customerId = customerId(jetonSession);
+		Activite.cliente(customerId);
 		AjoutBeneficiaire ajout = ajouts.verrouiller(ajoutId, customerId)
 				.filter(AjoutBeneficiaire::isEnAttente)
 				.orElseThrow(() -> new DemandeRefusee(HttpStatus.GONE, CODE_EXPIRE, true));
@@ -169,8 +173,11 @@ public class BeneficiaireService {
 
 	/** Critères 15 et 16 : statut « supprimé », la ligne reste ; une seconde suppression est refusée. */
 	@Transactional
+	@LogMetier(message = "bénéficiaire supprimé", messageEchec = "suppression de bénéficiaire refusée")
 	public void supprimer(String jetonSession, Long id) {
-		actif(customerId(jetonSession), id).supprimer(maintenant());
+		UUID customerId = customerId(jetonSession);
+		Activite.cliente(customerId);
+		actif(customerId, id).supprimer(maintenant());
 	}
 
 	/** CU-147 : bénéficiaire actif de la cliente, sinon « Bénéficiaire introuvable » (autre cliente, supprimé). */

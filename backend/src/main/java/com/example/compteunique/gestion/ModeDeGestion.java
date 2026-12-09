@@ -30,6 +30,8 @@ import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.gestion.Allocation.AllocationImpossible;
 import com.example.compteunique.gestion.Allocation.Ligne;
 import com.example.compteunique.gestion.Allocation.Montant;
+import com.example.compteunique.logging.Activite;
+import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.ordres.OrdresService;
 import com.example.compteunique.ordres.OrdresService.DemandeOrdre;
@@ -245,10 +247,14 @@ public class ModeDeGestion {
 	 * pas respecter ses parts minimales. Au passage en gestion pilotée, les positions sont rééquilibrées.
 	 */
 	@Transactional
+	@LogMetier(message = "mode de gestion changé", messageEchec = "changement de mode de gestion refusé")
 	public Etat choisir(String jetonSession, Produit produit, ModeGestion mode, ProfilGestion profilDemande) {
 		UUID cliente = customerId(jetonSession);
 		ContratGestion contrat = contrats.findWithLockByCustomerIdAndProduit(cliente, produit)
 				.orElseThrow(ContratIntrouvable::new);
+		Activite.cliente(cliente);
+		Activite.contrat(contrat.getNumeroContrat());
+		Activite.produit(produit);
 		// CU-460 : en gestion libre, le profil de gestion n'est pas utilisé (champ masqué à l'écran) : celui en vigueur
 		// est conservé, sans contrôle du profil envoyé.
 		ProfilGestion profil = profilDemande != null && mode != ModeGestion.LIBRE ? profilDemande : contrat.getProfil();
@@ -265,12 +271,15 @@ public class ModeDeGestion {
 		}
 		ModeGestion avant = contrat.getMode();
 		if (avant == mode && profil == contrat.getProfil()) {
+			Activite.sansLigne(); // rien ne change
 			return etat(cliente, produit, Optional.of(contrat));
 		}
 		Integer anneeRetraite = produit == Produit.PER
 				? kyc.map(k -> k.getReponses().anneeDepartRetraite()).orElse(null)
 				: null;
 		OffsetDateTime maintenant = maintenant();
+		Activite.modes(avant, mode);
+		Activite.profil(profil.name());
 		contrat.changer(mode, profil, anneeRetraite, maintenant);
 		Allocation allocation = mode == ModeGestion.PILOTEE ? allocation(contrat) : null;
 		changements.save(new ChangementGestion(contrat.getNumeroContrat(), mode, profil, horizon(contrat), maintenant));

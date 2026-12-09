@@ -20,6 +20,7 @@ import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
@@ -469,6 +470,42 @@ class LogsConnexionFinitionsTest {
 				assertThat(ligne.mdc()).containsEntry("layer", "controller").containsEntry("route", "/connexion")
 						.containsEntry("status", "200");
 			});
+		}
+	}
+
+
+	// CU-543 (PO 09/12/2026) : la clé interne de la cliente (jamais son identifiant de connexion) sur la déconnexion,
+	// l'inactivité et le blocage quand elle est connue ; evenementConnexion et niveaux inchangés (I1 à I6).
+	@Test
+	void clienteSurDeconnexionInactiviteEtBlocage() {
+		UUID cliente = UUID.fromString("00000000-0000-4000-8000-00000000000e");
+		when(identifiants.cliente(NUMERO)).thenReturn(Optional.of(cliente));
+		compteActif();
+		BlocageIdentifiant compteur = new BlocageIdentifiant(IDENTIFIANT);
+		compteur.erreur(MAINTENANT.minusMinutes(1));
+		compteur.erreur(MAINTENANT.minusMinutes(1));
+		when(blocagesIdentifiant.findWithLockByIdentifiant(IDENTIFIANT)).thenReturn(Optional.of(compteur));
+
+		try (CaptureLogs logs = CaptureLogs.de(TracesConnexion.class)) {
+			assertThatThrownBy(() -> service.connecter(IDENTIFIANT, "mauvais", IP))
+					.isInstanceOf(TropDeTentativesException.class);
+			when(sessions.findByJetonHache(any()))
+					.thenReturn(Optional.of(new SessionClient(NUMERO, "empreinte", MAINTENANT)));
+			service.deconnecter("jeton");
+			when(sessions.findByJetonHache(any())).thenReturn(Optional.of(new SessionClient(NUMERO, "empreinte",
+					MAINTENANT.minus(SessionClient.DELAI_INACTIVITE).minusMinutes(1))));
+			assertThat(service.etatSession("jeton-expire")).isEmpty();
+
+			assertThat(logs.lignes()).filteredOn(ligne -> List.of(TracesConnexion.BLOCAGE_IDENTIFIANT,
+					TracesConnexion.DECONNEXION, TracesConnexion.SESSION_INACTIVE)
+					.contains(ligne.mdc().get("evenementConnexion")))
+					.extracting(Ligne::niveau, ligne -> ligne.mdc().get("evenementConnexion"),
+							ligne -> ligne.mdc().get("cliente"))
+					.containsExactly(
+							tuple("WARN", TracesConnexion.BLOCAGE_IDENTIFIANT, cliente.toString()),
+							tuple("INFO", TracesConnexion.DECONNEXION, cliente.toString()),
+							tuple("INFO", TracesConnexion.SESSION_INACTIVE, cliente.toString()));
+			sansDonneeSensible(logs.lignes(), IDENTIFIANT, MOT_DE_PASSE, IP);
 		}
 	}
 

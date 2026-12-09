@@ -12,6 +12,7 @@ import { ClientesTest } from './clientes-test';
 import { ControlePpe } from './controle-ppe';
 import { FraisMandatTestPage } from './frais-mandat-test';
 import { JournalRecettePage } from './journal-recette';
+import { PanneVersement } from './panne-versement';
 import { ParametresTestPage } from './parametres-test';
 import { PpeTest } from './ppe-test';
 import { enEuros, nombreSaisi } from './recette';
@@ -287,6 +288,26 @@ describe('Outils de recette', () => {
     expect(alerte()).toContain('indisponible');
     await cliente('1');
     await repondre('/controle-ppe', { message: 'Aucune cliente' }, 404);
+    expect(alerte()).toBe('Aucune cliente');
+  });
+
+  it('CU-543 : panne du prochain versement libre d’une cliente, affichée, armée puis annulée', async () => {
+    const { page, repondre, cliente, cliquer, alerte } = await ouvrir(PanneVersement);
+    await cliente('00000001');
+    await repondre('/panne-versement', { armee: false });
+    expect(page.querySelector('[data-test="etat-panne"]')?.textContent).toContain('aucune panne');
+    await cliquer('[data-test="armer-panne"]');
+    expect((await repondre('/panne-versement', { armee: true })).body).toEqual({ identifiant: '00000001', armee: true });
+    expect(page.querySelector('[data-test="etat-panne"]')?.textContent).toContain('panne armée');
+    expect(page.querySelector('[role=status]')?.textContent).toContain('Panne armée');
+    await cliquer('[data-test="annuler-panne"]');
+    expect((await repondre('/panne-versement', { armee: false })).body).toEqual({ identifiant: '00000001', armee: false });
+    expect(page.querySelector('[role=status]')?.textContent).toContain('Panne annulée');
+    await cliquer('[data-test="armer-panne"]');
+    await repondre('/panne-versement', {}, 404);
+    expect(alerte()).toContain('indisponible');
+    await cliente('2');
+    await repondre('/panne-versement', { message: 'Aucune cliente' }, 404);
     expect(alerte()).toBe('Aucune cliente');
   });
 

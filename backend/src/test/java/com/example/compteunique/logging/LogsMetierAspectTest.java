@@ -11,6 +11,7 @@ import com.example.compteunique.logging.CaptureLogs.Ligne;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
 import org.springframework.data.repository.Repository;
@@ -223,7 +224,8 @@ class LogsMetierAspectTest {
             assertThat(logs.lignes().get(1).mdc()).containsEntry("status", "404")
                     .containsEntry("formule", "inconnue")
                     .doesNotContainKey("resultat.prix");
-            assertThat(logs.lignes().get(1).niveau()).isEqualTo("INFO");
+            // CU-543 : la ligne de requête est un détail technique (debug) ; le refus est porté par la ligne métier.
+            assertThat(logs.lignes()).extracting(CaptureLogs.Ligne::niveau).containsOnly("DEBUG");
         }
     }
 
@@ -236,9 +238,10 @@ class LogsMetierAspectTest {
                     .hasRootCauseInstanceOf(IllegalStateException.class);
 
             assertThat(logs.lignes()).singleElement().satisfies(ligne -> {
-                assertThat(ligne.niveau()).isEqualTo("WARN");
-                assertThat(ligne.message()).isEqualTo("http request failed");
-                assertThat(ligne.mdc()).containsEntry("status", "500").containsEntry("route", "/tarifs/erreur");
+                assertThat(ligne.niveau()).isEqualTo("ERROR");
+                assertThat(ligne.message()).isEqualTo("erreur inattendue");
+                assertThat(ligne.mdc()).containsEntry("status", "500").containsEntry("route", "/tarifs/erreur")
+                        .containsEntry("err", "IllegalStateException");
             });
         }
     }
@@ -295,6 +298,79 @@ class LogsMetierAspectTest {
                     tuple("WARN", "abonnement refusé"),
                     tuple("WARN", "service call failed"));
             assertThat(logs.lignes().get(1).mdc()).containsEntry("err", "IllegalArgumentException");
+        }
+    }
+
+    /** CU-543 : un versement qui donne ses champs pendant l'appel (cliente, contrat, montant) et son résultat. */
+    class Versement {
+
+        @LogMetier(message = "versement signé", messageEchec = "versement refusé")
+        public void signer(String issue) {
+            Activite.cliente(java.util.UUID.fromString("00000000-0000-0000-0000-00000000000b"));
+            Activite.contrat("AV-0001");
+            Activite.montant(new java.math.BigDecimal("100"));
+            switch (issue) {
+                case "refus" -> throw new IllegalArgumentException("solde insuffisant");
+                case "code" -> {
+                    Activite.motifSiAbsent("CODE_SMS_FAUX");
+                    throw new IllegalArgumentException("code faux");
+                }
+                case "renvoye" -> Activite.refus("versement renvoyé", "COMPTE_CLOTURE");
+                case "attente" -> Activite.resultat("versement en attente");
+                case "doublon" -> Activite.sansLigne();
+                default -> {
+                    // versement signé
+                }
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("CU-543 : une ligne par action, avec ses champs ; refus en warn ; résultat, doublon en debug")
+    void ligneDActionAvecSesChamps() {
+        Versement versement = avecLogs(new Versement());
+
+        try (CaptureLogs logs = CaptureLogs.de(LogsMetierAspect.class)) {
+            versement.signer("ok");
+            assertThatThrownBy(() -> versement.signer("refus")).isInstanceOf(IllegalArgumentException.class);
+            versement.signer("renvoye");
+            versement.signer("attente");
+            versement.signer("doublon");
+
+            assertThat(logs.lignes()).extracting(Ligne::niveau, Ligne::message).containsExactly(
+                    tuple("INFO", "versement signé"),
+                    tuple("WARN", "versement refusé"),
+                    tuple("WARN", "versement renvoyé"),
+                    tuple("INFO", "versement en attente"),
+                    tuple("DEBUG", "versement signé"));
+            assertThat(logs.lignes().getFirst().mdc()).containsAllEntriesOf(Map.of(
+                    "layer", "service",
+                    "method", "Versement.signer",
+                    "cliente", "00000000-0000-0000-0000-00000000000b",
+                    "contrat", "AV-0001",
+                    "montant", "100.00"));
+            assertThat(logs.lignes().get(1).mdc()).containsEntry("err", "IllegalArgumentException")
+                    .containsEntry("cliente", "00000000-0000-0000-0000-00000000000b");
+            assertThat(logs.lignes().get(2).mdc()).containsEntry("motif", "COMPTE_CLOTURE");
+            assertThat(logs.lignesInfo()).hasSize(4);
+        }
+    }
+
+    @Test
+    @DisplayName("CU-543 (PO 09/12/2026) : un refus porte son motif, code lisible, sur la ligne warn de l'action")
+    void refusAvecSonMotif() {
+        Versement versement = avecLogs(new Versement());
+
+        try (CaptureLogs logs = CaptureLogs.de(LogsMetierAspect.class)) {
+            assertThatThrownBy(() -> versement.signer("code")).isInstanceOf(IllegalArgumentException.class);
+
+            assertThat(logs.lignes()).singleElement().satisfies(ligne -> {
+                assertThat(ligne.niveau()).isEqualTo("WARN");
+                assertThat(ligne.message()).isEqualTo("versement refusé");
+                assertThat(ligne.mdc()).containsEntry("motif", "CODE_SMS_FAUX")
+                        .containsEntry("err", "IllegalArgumentException")
+                        .containsEntry("cliente", "00000000-0000-0000-0000-00000000000b");
+            });
         }
     }
 }

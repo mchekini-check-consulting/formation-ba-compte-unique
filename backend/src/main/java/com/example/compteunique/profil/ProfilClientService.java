@@ -15,6 +15,8 @@ import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.logging.Activite;
+import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
 
 /**
@@ -128,6 +130,7 @@ public class ProfilClientService {
 
 	/** Valide le questionnaire : nouvelle version et consentement tracé, ou refus listant les champs à corriger. */
 	@Transactional
+	@LogMetier(message = "profil validé", messageEchec = "profil refusé")
 	public ProfilKyc valider(String jetonSession, Reponses reponses, Boolean consentement) {
 		return valider(customerId(jetonSession), reponses, consentement);
 	}
@@ -148,6 +151,8 @@ public class ProfilClientService {
 			default -> 3;
 		};
 		String profil = List.of("PRUDENT", "EQUILIBRE", "DYNAMIQUE").get(score - 1);
+		Activite.cliente(customerId); // sans effet hors de valider(jetonSession) : cliente de test
+		Activite.profil(profil);
 		Statut avant = etat(customerId).statut();
 		consentements.save(new Consentement(customerId, CONSENTEMENT, true, VERSION_TEXTE_CONSENTEMENT, maintenant));
 		ProfilKyc enregistre = profils.save(new ProfilKyc(customerId, version, VERSION_QUESTIONNAIRE, maintenant,

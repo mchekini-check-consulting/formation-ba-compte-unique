@@ -37,6 +37,8 @@ import com.example.compteunique.fiscalite.Fiscalite.Estimation;
 import com.example.compteunique.fiscalite.Fiscalite.Origine;
 import com.example.compteunique.gestion.ModeDeGestion;
 import com.example.compteunique.gestion.ProfilGestion;
+import com.example.compteunique.logging.Activite;
+import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilClientService.Statut;
@@ -102,6 +104,17 @@ public class SouscriptionService {
 	static final String BENEFICIAIRE_INCOMPLET = "Indiquez le nom, le prénom, la date de naissance et la quote-part de "
 			+ "chaque bénéficiaire.";
 	static final String TROP_DE_BENEFICIAIRES = "10 bénéficiaires au plus.";
+
+	/** CU-543 (PO 09/12/2026) : code lisible de chaque refus, pour le champ motif de la ligne « souscription refusée ». */
+	private static final Map<String, String> MOTIFS = Map.ofEntries(Map.entry(DOCUMENTS_REQUIS, "DOCUMENTS_NON_LUS"),
+			Map.entry(PROFIL_REQUIS, "PROFIL_NON_VALIDE"), Map.entry(MONTANT_INVALIDE, "MONTANT_INVALIDE"),
+			Map.entry(ORIGINE_REQUISE, "ORIGINE_FONDS_MANQUANTE"), Map.entry(PRECISION_REQUISE, "ORIGINE_FONDS_MANQUANTE"),
+			Map.entry(SOLDE_INSUFFISANT, "SOLDE_INSUFFISANT"), Map.entry(VERSEMENT_REQUIS, "VERSEMENT_MANQUANT"),
+			Map.entry(CODE_REQUIS, "CODE_NON_DEMANDE"), Map.entry(ESTIMATION_CHANGEE, "ESTIMATION_CHANGEE"),
+			Map.entry(FRAIS_MIS_A_JOUR, "FRAIS_MIS_A_JOUR"), Map.entry(CODE_EXPIRE, "CODE_EXPIRE"),
+			Map.entry(CODE_INCORRECT, "CODE_SMS_FAUX"), Map.entry(QUOTES_PARTS, "QUOTES_PARTS_INVALIDES"),
+			Map.entry(BENEFICIAIRE_INCOMPLET, "BENEFICIAIRE_INCOMPLET"),
+			Map.entry(TROP_DE_BENEFICIAIRES, "TROP_DE_BENEFICIAIRES"));
 
 	private static final Map<Produit, String> NOMS = Map.of(Produit.PER, "PER", Produit.AV, "assurance vie");
 	private static final DateTimeFormatter HEURE = DateTimeFormatter.ofPattern("H 'h' mm", Locale.FRENCH);
@@ -223,9 +236,24 @@ public class SouscriptionService {
 	 * vie, la clause bénéficiaire. Une nouvelle saisie remplace la précédente et annule le code déjà envoyé.
 	 */
 	@Transactional
+	@LogMetier(message = "versement initial choisi", messageEchec = "souscription refusée")
 	public Etat choisirVersement(String jetonSession, Produit produit, DemandeVersement demande) {
+		// CU-543 (PO 09/12/2026) : un choix accepté n'a pas de ligne (l'action est la signature) ; un refus (montant
+		// sous le minimum, solde, profil, documents...) a sa ligne warn avec son motif.
+		Activite.sansLigne();
+		Activite.produit(produit);
+		try {
+			return choisirVersementControle(jetonSession, produit, demande);
+		} catch (RuntimeException refus) {
+			Activite.motifSiAbsent(motif(refus));
+			throw refus;
+		}
+	}
+
+	private Etat choisirVersementControle(String jetonSession, Produit produit, DemandeVersement demande) {
 		Compte compte = comptes.compteCourant(jetonSession);
 		UUID cliente = compte.getCustomerId();
+		Activite.cliente(cliente);
 		exigerDocumentsLus(cliente, produit);
 		exigerProfilValide(cliente);
 		BigDecimal montant = montantValide(demande.montant(), produit);
@@ -281,9 +309,42 @@ public class SouscriptionService {
 	 * blocage) est enregistré et la cliente peut demander un nouveau code.
 	 */
 	@Transactional(noRollbackFor = DemandeRefusee.class)
+	@LogMetier(message = "contrat souscrit", messageEchec = "souscription refusée")
 	public Etat signer(String jetonSession, Produit produit, String code, String versionVue) {
+		try {
+			return signerControle(jetonSession, produit, code, versionVue);
+		} catch (RuntimeException refus) {
+			Activite.motifSiAbsent(motif(refus));
+			throw refus;
+		}
+	}
+
+	/**
+	 * CU-543 (PO 09/12/2026) : motif lisible d'un refus de souscription, pour la ligne « souscription refusée » (jamais
+	 * de donnée de la cliente). null : pas un refus métier (erreur technique : seul son type, err, est écrit).
+	 */
+	static String motif(RuntimeException refus) {
+		if (!(refus instanceof DemandeRefusee demande)) {
+			return null;
+		}
+		String message = demande.getMessage();
+		if (message != null && message.startsWith(BLOQUEE.substring(0, BLOQUEE.indexOf('%')))) {
+			return "SIGNATURE_BLOQUEE";
+		}
+		if (MESSAGE_MINIMUM.containsValue(message)) {
+			return "MONTANT_SOUS_MINIMUM";
+		}
+		if (DEJA_SOUSCRIT.containsValue(message)) {
+			return "DEJA_SOUSCRIT";
+		}
+		return MOTIFS.getOrDefault(message, AUTRE);
+	}
+
+	private Etat signerControle(String jetonSession, Produit produit, String code, String versionVue) {
 		Compte compte = comptes.compteCourant(jetonSession);
 		UUID cliente = compte.getCustomerId();
+		Activite.cliente(cliente);
+		Activite.produit(produit);
 		Souscription souscription = enCoursAvecVersement(cliente, produit);
 		OffsetDateTime maintenant = maintenant();
 		refuserSiBloquee(souscription, maintenant);
@@ -335,6 +396,8 @@ public class SouscriptionService {
 			souscription.ageTitulaire(age(compte, maintenant.toLocalDate()));
 		}
 		String numero = produit.name() + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+		Activite.contrat(numero);
+		Activite.montant(souscription.getMontant());
 		String nom = NOMS.get(produit);
 		aDebiter.debiter(centimes, maintenant);
 		mouvements.save(Mouvement.versementEpargne(aDebiter.getId(), centimes,

@@ -32,6 +32,8 @@ import com.example.compteunique.execution.OrdreNet.ReponseNet;
 import com.example.compteunique.execution.OrdreNonExecute.Resultat;
 import com.example.compteunique.execution.SocieteDeGestion.Reponse;
 import com.example.compteunique.gestion.ModeDeGestion;
+import com.example.compteunique.logging.Activite;
+import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.ordres.PositionsContrat;
 import com.example.compteunique.ordres.SuiviOrdres;
@@ -110,8 +112,11 @@ public class ExecutionDesOrdres {
 
 	/** Exécute les ordres du jour ; rien si ce jour l'a déjà été (faux). */
 	@Transactional
+	@LogMetier(message = "ordres exécutés", messageEchec = "exécution des ordres en échec")
 	public boolean executer(LocalDate jour, UUID evenementId) {
+		Activite.date(jour);
 		if (jours.ouvrir(jour, evenementId, maintenant()) == 0) {
+			Activite.sansLigne(); // jour déjà exécuté
 			return false;
 		}
 		ExecutionDuJour execution = jours.findByDateMetier(jour).orElseThrow();
@@ -147,6 +152,8 @@ public class ExecutionDesOrdres {
 		private int executes;
 		private int rejetes;
 		private int enCours;
+		/** CU-543 : montant total des exécutions du passage (ligne « ordres exécutés »). */
+		private BigDecimal montantTotal = BigDecimal.ZERO;
 
 		private Passage(ExecutionDuJour execution, LocalDate jour) {
 			this.execution = execution;
@@ -163,6 +170,9 @@ public class ExecutionDesOrdres {
 			}
 			parSupport.forEach(this::compenser);
 			execution.terminer(executes, rejetes, enCours, maintenant());
+			Activite.nombre(executes);
+			Activite.rejetes(rejetes);
+			Activite.montantTotal(montantTotal);
 			Map<String, Object> contenu = new LinkedHashMap<>();
 			contenu.put("ordresExecutes", executes);
 			contenu.put("ordresRejetes", rejetes);
@@ -385,6 +395,7 @@ public class ExecutionDesOrdres {
 			executions.save(new ExecutionOrdre(id, execution.getId(), jambe, produit(ordre.numeroContrat()), netId,
 					evenementId, maintenant()));
 			executes++;
+			montantTotal = montantTotal.add(jambe.montant());
 		}
 
 		private void rejeter(OrdreAExecuter ordre, String motif) {

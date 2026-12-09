@@ -37,10 +37,12 @@ import com.example.compteunique.fiscalite.Fiscalite;
 import com.example.compteunique.fiscalite.Fiscalite.Estimation;
 import com.example.compteunique.fiscalite.Fiscalite.Origine;
 import com.example.compteunique.fonctionnalites.Fonctionnalites;
+import com.example.compteunique.gestion.Allocation.AllocationImpossible;
 import com.example.compteunique.gestion.ModeDeGestion;
 import com.example.compteunique.gestion.ModeDeGestion.ContratIntrouvable;
 import com.example.compteunique.gestion.ModeDeGestion.ContratVersement;
 import com.example.compteunique.gestion.ModeDeGestion.LigneVersementLibre;
+import com.example.compteunique.gestion.ModeDeGestion.ProfilNonValide;
 import com.example.compteunique.gestion.ModeGestion;
 import com.example.compteunique.gestion.ProfilGestion;
 import com.example.compteunique.gestion.RepartitionGestionLibre;
@@ -50,8 +52,11 @@ import com.example.compteunique.gestion.RepartitionGestionLibre.Repartition;
 import com.example.compteunique.gestion.RepartitionGestionLibre.RepartitionRefusee;
 import com.example.compteunique.gestion.RepartitionGestionLibre.Saisie;
 import com.example.compteunique.catalogue.Adequation.SupportInadapte;
+import com.example.compteunique.logging.Activite;
+import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.ordres.OrdresService;
+import com.example.compteunique.recette.PanneVersement;
 import com.example.compteunique.versement.SignatureVersement.Resultat;
 
 /**
@@ -98,6 +103,15 @@ public class VersementsLibres {
 	static final String REPARTITION_CHANGEE = "Votre versement a changé depuis le récapitulatif (mode de gestion, profil "
 			+ "ou supports) : vérifiez le nouveau récapitulatif avant de signer.";
 
+	/** CU-543 (PO 09/12/2026) : code lisible de chaque refus, pour le champ motif de la ligne « versement refusé ». */
+	private static final Map<String, String> MOTIFS = Map.ofEntries(Map.entry(INDISPONIBLE, "FONCTION_INDISPONIBLE"),
+			Map.entry(CONTRAT_INACCESSIBLE, "CONTRAT_INACCESSIBLE"), Map.entry(DEMANDE_INCOMPLETE, "DEMANDE_INCOMPLETE"),
+			Map.entry(MONTANT_INVALIDE, "MONTANT_INVALIDE"), Map.entry(MESSAGE_MINIMUM, "MONTANT_SOUS_MINIMUM"),
+			Map.entry(SOLDE_INSUFFISANT, "SOLDE_INSUFFISANT"), Map.entry(INCONNU, "VERSEMENT_INCONNU"),
+			Map.entry(CODE_REQUIS, "CODE_NON_DEMANDE"), Map.entry(ABANDON, "CODE_EXPIRE"),
+			Map.entry(CODE_INCORRECT, "CODE_SMS_FAUX"), Map.entry(ESTIMATION_CHANGEE, "ESTIMATION_CHANGEE"),
+			Map.entry(REPARTITION_CHANGEE, "REPARTITION_CHANGEE"));
+
 	private static final String NOM_FONDS_EUROS = "Fonds en euros";
 	private static final Map<Produit, String> NOMS = Map.of(Produit.PER, "PER", Produit.AV, "Assurance vie");
 	private static final DateTimeFormatter HEURE = DateTimeFormatter.ofPattern("H 'h' mm", Locale.FRENCH);
@@ -141,13 +155,15 @@ public class VersementsLibres {
 	private final DateMetier dateMetier;
 	private final RepartitionGestionLibre libre;
 	private final Fiscalite fiscalite;
+	private final PanneVersement pannes;
 
 	@SuppressWarnings("java:S107") // un service de module qui appelle plusieurs fonctions publiques (ADR-001)
 	public VersementsLibres(VersementLibreRepository versements, SignatureVersementRepository signatures,
 			ModeDeGestion gestion, OrdresService ordres, CatalogueService catalogue, CompteService comptes,
 			CompteRepository comptesVerrouilles, MouvementRepository mouvements, DossierRepository dossiers,
 			CodesSms codes, Fonctionnalites fonctionnalites, DateMetier dateMetier, RepartitionGestionLibre libre,
-			Fiscalite fiscalite) {
+			Fiscalite fiscalite, PanneVersement pannes) {
+		this.pannes = pannes;
 		this.libre = libre;
 		this.fiscalite = fiscalite;
 		this.versements = versements;
@@ -184,14 +200,30 @@ public class VersementsLibres {
 	 * renvoyé tel quel (même demande reçue deux fois).
 	 */
 	@Transactional
+	@LogMetier(message = "versement saisi", messageEchec = "versement refusé")
 	public Vue saisir(String jetonSession, Demande demande) {
+		// CU-543 (PO 09/12/2026) : une saisie acceptée n'a pas de ligne (l'action est la signature) ; un refus (montant
+		// sous le minimum, solde, profil...) a sa ligne warn avec son motif.
+		Activite.sansLigne();
+		try {
+			return saisirControle(jetonSession, demande);
+		} catch (RuntimeException refus) {
+			Activite.motifSiAbsent(motif(refus));
+			throw refus;
+		}
+	}
+
+	private Vue saisirControle(String jetonSession, Demande demande) {
 		exigerOuvert();
 		if (demande == null || demande.id() == null) {
 			throw new DemandeRefusee(HttpStatus.BAD_REQUEST, DEMANDE_INCOMPLETE);
 		}
-		BigDecimal montant = montantValide(demande.montant());
 		Compte compte = comptes.compteCourant(jetonSession);
+		Activite.cliente(compte.getCustomerId());
+		BigDecimal montant = montantValide(demande.montant());
 		ContratVersement contrat = contrat(compte, demande.numeroContrat());
+		Activite.contrat(contrat.numeroContrat());
+		Activite.produit(contrat.produit());
 		VersementLibre existant = versements.verrouiller(demande.id()).orElse(null);
 		if (existant != null) {
 			exigerA(existant, compte, contrat.numeroContrat());
@@ -257,11 +289,53 @@ public class VersementsLibres {
 	 * sans débit ni ordre. Déjà signé (double clic) : renvoyé tel quel.
 	 */
 	@Transactional(noRollbackFor = DemandeRefusee.class)
+	@LogMetier(message = "versement signé", messageEchec = "versement refusé")
 	public Vue signer(String jetonSession, UUID id, String code) {
+		try {
+			return signerControle(jetonSession, id, code);
+		} catch (RuntimeException refus) {
+			Activite.motifSiAbsent(motif(refus));
+			throw refus;
+		}
+	}
+
+	/**
+	 * CU-543 (PO 09/12/2026) : motif lisible d'un refus de versement, pour la ligne « versement refusé » (jamais de
+	 * donnée de la cliente). null : pas un refus métier connu (erreur technique : seul son type, err, est écrit).
+	 */
+	static String motif(RuntimeException refus) {
+		if (refus instanceof DemandeRefusee demande) {
+			String message = demande.getMessage();
+			if (message != null && message.startsWith(BLOQUE.substring(0, BLOQUE.indexOf('%')))) {
+				return "SIGNATURE_BLOQUEE";
+			}
+			return MOTIFS.getOrDefault(message, "AUTRE");
+		}
+		if (refus instanceof ProfilNonValide) {
+			return "PROFIL_NON_VALIDE";
+		}
+		if (refus instanceof RepartitionRefusee) {
+			return "REPARTITION_REFUSEE";
+		}
+		if (refus instanceof SupportInadapte) {
+			return "SUPPORT_INADAPTE";
+		}
+		if (refus instanceof AllocationImpossible) {
+			return "ALLOCATION_IMPOSSIBLE";
+		}
+		return null;
+	}
+
+	private Vue signerControle(String jetonSession, UUID id, String code) {
 		exigerOuvert();
 		Compte compte = comptes.compteCourant(jetonSession);
 		VersementLibre fiche = fiche(compte, id);
+		Activite.cliente(compte.getCustomerId());
+		Activite.contrat(fiche.getNumeroContrat());
+		Activite.produit(fiche.getProduit());
+		Activite.montant(fiche.getMontant());
 		if (fiche.estSigne()) {
+			Activite.sansLigne(); // double clic : la ligne « versement signé » est déjà écrite
 			return vue(fiche, compte);
 		}
 		OffsetDateTime maintenant = maintenant();
@@ -297,24 +371,15 @@ public class VersementsLibres {
 		// Tous les contrôles avant le débit : un refus ici ne débite rien et ne crée aucun ordre.
 		signatures.save(new SignatureVersement(fiche.getId(), Resultat.CORRECT, maintenant));
 		ModeGestion mode = contrat(compte, fiche.getNumeroContrat()).mode();
-		List<LigneVersementLibre> lignes;
-		try {
-			lignes = repartir(fiche.getNumeroContrat(), mode, fiche.getMontant(), demandeDe(fiche)).lignes();
-		} catch (SupportInadapte | RepartitionRefusee refus) {
-			if (mode != ModeGestion.LIBRE || fiche.getModeGestion() != ModeGestion.LIBRE) {
-				throw refus;
-			}
-			// GL-01 (PO 03/12/2026) : support devenu inadapté ou retiré depuis le récapitulatif : versement abandonné, ni
-			// débit ni ordre, message selon le cas.
-			abandonner(fiche, maintenant);
-			throw new DemandeRefusee(HttpStatus.GONE, refus.getMessage());
-		}
+		List<LigneVersementLibre> lignes = repartirALaSignature(fiche, mode, maintenant);
 		if (mode != fiche.getModeGestion() || !memeRepartition(lignes, fiche.getLignes())) {
 			fiche.codeExpire();
 			throw new DemandeRefusee(HttpStatus.CONFLICT, REPARTITION_CHANGEE);
 		}
 		LocalDate encaissement = encaissement(maintenant);
 		exigerEstimationInchangee(fiche, compte, encaissement);
+		// CU-543 scénario 3 : panne simulée (local, dev, qualif) avant le débit ; la transaction est annulée.
+		pannes.declencherSiArmee(compte.getCustomerId());
 		Compte aDebiter = comptesVerrouilles.verrouiller(compte.getId()).orElseThrow(CompteInaccessibleException::new);
 		long centimes = centimes(fiche.getMontant());
 		if (!aDebiter.isActif() || centimes > aDebiter.getSoldeCentimes()) {
@@ -463,6 +528,23 @@ public class VersementsLibres {
 	private static List<VersementLibre.Ligne> lignes(List<LigneVersementLibre> lignes) {
 		return lignes.stream().map(l -> new VersementLibre.Ligne(l.codeIsin(), l.montant(), l.nonCote(), l.partPct()))
 				.toList();
+	}
+
+	/** Répartition refaite à la signature, avec le choix enregistré au récapitulatif. */
+	private List<LigneVersementLibre> repartirALaSignature(VersementLibre fiche, ModeGestion mode,
+			OffsetDateTime maintenant) {
+		try {
+			return repartir(fiche.getNumeroContrat(), mode, fiche.getMontant(), demandeDe(fiche)).lignes();
+		} catch (SupportInadapte | RepartitionRefusee refus) {
+			if (mode != ModeGestion.LIBRE || fiche.getModeGestion() != ModeGestion.LIBRE) {
+				throw refus;
+			}
+			// GL-01 (PO 03/12/2026) : support devenu inadapté ou retiré depuis le récapitulatif : versement abandonné, ni
+			// débit ni ordre, message selon le cas.
+			abandonner(fiche, maintenant);
+			Activite.motif(refus instanceof SupportInadapte ? "SUPPORT_INADAPTE" : "REPARTITION_REFUSEE");
+			throw new DemandeRefusee(HttpStatus.GONE, refus.getMessage());
+		}
 	}
 
 	/** Gestion libre : choix de la cliente (GL-01) ; gestion pilotée ou mandat : allocation du profil (V4, V6). */

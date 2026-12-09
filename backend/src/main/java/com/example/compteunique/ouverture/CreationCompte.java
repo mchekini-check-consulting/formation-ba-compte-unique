@@ -16,6 +16,8 @@ import com.example.compteunique.connexion.IdentifiantConnexionService;
 import com.example.compteunique.dossier.Categories.StatutDossier;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.logging.Activite;
+import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
 
 // CU-13 : compte (IBAN de CU-88, solde 0 €, customer_id, ACTIF) et identifiant de connexion
@@ -49,9 +51,12 @@ public class CreationCompte {
 
 	/** Renvoie false si le compte existait déjà (création relancée : sans doublon). */
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	@LogMetier(message = "compte ouvert", messageEchec = "ouverture de compte en échec")
 	public boolean creer(Long dossierId) {
 		Dossier dossier = dossiers.findById(dossierId).orElseThrow();
+		Activite.cliente(dossier.getCustomerId());
 		if (comptes.findByDossierId(dossierId).isPresent()) {
+			Activite.resultat("compte déjà ouvert");
 			return false;
 		}
 		if (dossier.getStatut() != StatutDossier.CONVENTION_SIGNEE) {

@@ -23,6 +23,8 @@ import com.example.compteunique.evenements.ConfigurationKafka;
 import com.example.compteunique.evenements.Evenements;
 import com.example.compteunique.evenements.MessageEvenement;
 import com.example.compteunique.gestion.ModeDeGestion;
+import com.example.compteunique.logging.Activite;
+import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.souscription.ContratsSouscrits;
 
@@ -72,22 +74,29 @@ public class RemboursementVersements {
 	@KafkaListener(id = "versement-remboursements", topics = "#{@configurationKafka.nomDe('ORDRES_EXECUTES')}",
 			groupId = "#{@configurationKafka.groupe('" + MODULE + "')}")
 	@Transactional
+	@LogMetier(message = "versement remboursé", messageEchec = "remboursement en échec")
 	public void recevoir(ConsumerRecord<String, String> message) {
 		MessageEvenement evenement = MessageEvenement.lire(message.value());
 		if (!REJETE.equals(evenement.type()) || !evenements.premiereFois(configuration.groupe(MODULE), evenement.id())) {
+			Activite.sansLigne(); // autre événement que le rejet d'un ordre, ou déjà traité
 			return;
 		}
 		Map<String, Object> contenu = evenement.contenu();
 		if (VERSEMENT.equals(contenu.get("type"))) {
 			rembourser(UUID.fromString(texte(contenu, "ordreId")), texte(contenu, "numeroContrat"),
 					new BigDecimal(texte(contenu, "montant")), texte(contenu, "motif"));
+		} else {
+			Activite.sansLigne(); // rejet d'un autre type d'ordre : rien à rembourser
 		}
 	}
 
 	/** Rembourse un ordre de versement rejeté, s'il avait été débité et pas encore remboursé. */
 	@Transactional
 	public void rembourser(UUID ordreId, String numeroContrat, BigDecimal montant, String motif) {
+		Activite.contrat(numeroContrat);
+		Activite.montant(montant);
 		if (remboursements.existsById(ordreId)) {
+			Activite.sansLigne();
 			return;
 		}
 		Optional<VersementLibre> libre = versements.parOrdre(ordreId);
@@ -101,17 +110,20 @@ public class RemboursementVersements {
 					.map(Compte::getId);
 			libelle = "Remboursement versement initial rejeté";
 		} else {
+			Activite.sansLigne();
 			return; // contrat de test : rien n'a été débité
 		}
 		OffsetDateTime maintenant = dateMetier.maintenant().toOffsetDateTime();
 		String motifCourt = motif == null ? null : motif.substring(0, Math.min(motif.length(), MOTIF_LONGUEUR_MAX));
 		Optional<Compte> compte = compteId.flatMap(comptes::verrouiller);
+		compte.ifPresent(c -> Activite.cliente(c.getCustomerId()));
 		long centimes = montant.movePointRight(2).longValueExact();
 		if (compte.isEmpty() || !compte.get().isActif() || centimes <= 0) {
 			remboursements.save(new Remboursement(ordreId, numeroContrat, montant, motifCourt, Remboursement.ECHEC,
 					compteId.orElse(null), maintenant));
 			alertes.signaler(ORIGINE_ALERTE, "Remboursement automatique impossible (compte courant absent ou inactif) : "
 					+ "contrat " + numeroContrat + ", " + montant.toPlainString() + " €, à rembourser à la main.");
+			Activite.refus("remboursement impossible", "COMPTE_INACTIF");
 			return;
 		}
 		compte.get().crediter(centimes, maintenant);

@@ -86,4 +86,14 @@ class InterrupteursHelmTest {
 				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
 	}
 
+	@Test
+	@DisplayName("CU-543 (PO 09/12/2026) : panne simulée du versement libre en dev et qualif, jamais en preprod ni en prod")
+	void pannesSimuleesHorsPreprodEtProd() throws IOException {
+		String helm = Files.readString(Path.of("..", "helm.yaml")).replace("\r\n", "\n");
+		Matcher m = Pattern.compile("- key: PANNES_SIMULEES\\s*\\n\\s*value: ([^\\n]+)").matcher(helm);
+
+		assertThat(m.find()).isTrue();
+		assertThat(m.group(1)).isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
+	}
+
 }

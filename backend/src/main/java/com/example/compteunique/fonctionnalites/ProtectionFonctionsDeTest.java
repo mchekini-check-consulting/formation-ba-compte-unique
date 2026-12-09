@@ -25,7 +25,8 @@ public class ProtectionFonctionsDeTest implements EnvironmentPostProcessor {
 	static final List<String> INTERRUPTEURS = List.of("app.test.journal-consultable", "app.test.virements-simules",
 			"app.test.livret-a-simule", "app.test.date-metier-modifiable", "app.test.catalogue-simule",
 			"app.test.evenements-simules", "app.test.ordres-simules", "app.test.execution-simulee",
-			"app.test.registre-simule", "app.messages.capture", "app.fonctionnalites.outils-test");
+			"app.test.registre-simule", "app.test.pannes-simulees", "app.messages.capture",
+			"app.fonctionnalites.outils-test");
 
 	private static final Pattern AUTORISES = Pattern.compile("(^|-)(local|dev|qualif|test)$");
 

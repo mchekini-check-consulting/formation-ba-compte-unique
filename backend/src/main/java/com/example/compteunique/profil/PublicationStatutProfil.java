@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.evenements.ConfigurationKafka.Topic;
 import com.example.compteunique.evenements.Evenements;
+import com.example.compteunique.logging.Activite;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.profil.ProfilClientService.Statut;
 
@@ -58,6 +59,9 @@ public class PublicationStatutProfil {
 		}
 		evenements.enregistrer(Topic.PROFIL_CLIENT, TYPE, customerId.toString(),
 				Map.of("statut", nouveau.name(), "ancienStatut", ancien.name()));
+		if (nouveau == Statut.A_REVALIDER) {
+			Activite.changement("PublicationStatutProfil.changer", "profil à revalider", customerId);
+		}
 	}
 
 	/**

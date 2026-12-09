@@ -1,5 +1,6 @@
 package com.example.compteunique.logging;
 
+import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.AppenderBase;
@@ -8,17 +9,23 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.slf4j.LoggerFactory;
 
-/** Lignes écrites par un logger, avec le contexte MDC copié au moment du log (il est restauré juste après). */
+/**
+ * Lignes écrites par un logger, avec le contexte MDC copié au moment du log (il est restauré juste après). Le niveau
+ * debug est capté pendant la capture (CU-543 : détail technique en debug), puis le niveau d'origine est remis.
+ */
 public final class CaptureLogs extends AppenderBase<ILoggingEvent> implements AutoCloseable {
 
     public record Ligne(String niveau, String message, Map<String, String> mdc) {
     }
 
     private final Logger logger;
+    private final Level niveauOrigine;
     private final List<Ligne> lignes = new CopyOnWriteArrayList<>();
 
     private CaptureLogs(Class<?> source) {
         logger = (Logger) LoggerFactory.getLogger(source);
+        niveauOrigine = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
         start();
         logger.addAppender(this);
     }
@@ -37,9 +44,15 @@ public final class CaptureLogs extends AppenderBase<ILoggingEvent> implements Au
         return List.copyOf(lignes);
     }
 
+    /** Lignes visibles au niveau info (qualif, preprod) : sans le détail technique debug. */
+    public List<Ligne> lignesInfo() {
+        return lignes.stream().filter(ligne -> !"DEBUG".equals(ligne.niveau())).toList();
+    }
+
     @Override
     public void close() {
         logger.detachAppender(this);
+        logger.setLevel(niveauOrigine);
         stop();
     }
 }

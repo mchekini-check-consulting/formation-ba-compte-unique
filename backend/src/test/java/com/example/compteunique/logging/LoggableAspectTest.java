@@ -47,6 +47,25 @@ class LoggableAspectTest {
 	}
 
 	@Test
+	@org.junit.jupiter.api.DisplayName("CU-543 : « début / fin » en debug ; échec en warn avec le type d'erreur (visible en prod)")
+	void debutFinEnDebugEchecEnWarn() {
+		ServiceDeTest service = proxy();
+
+		try (CaptureLogs logs = CaptureLogs.de(LoggableAspect.class)) {
+			service.operation("ok");
+			assertThatThrownBy(() -> service.operation("echec")).isInstanceOf(IllegalStateException.class);
+
+			assertThat(logs.lignes()).extracting(CaptureLogs.Ligne::niveau)
+					.containsExactly("DEBUG", "DEBUG", "DEBUG", "WARN");
+			assertThat(logs.lignesInfo()).singleElement().satisfies(ligne -> {
+				assertThat(ligne.message()).contains("operation", "echec");
+				assertThat(ligne.mdc()).containsEntry("layer", "service").containsEntry("err", "IllegalStateException");
+			});
+		}
+		assertThat(MDC.get("err")).isNull();
+	}
+
+	@Test
 	void laisseLesMethodesLogMetierALogsMetierAspect() {
 		ServiceDeTest service = proxy();
 
