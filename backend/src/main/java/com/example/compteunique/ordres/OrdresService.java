@@ -224,6 +224,18 @@ public class OrdresService {
 	}
 
 	/**
+	 * CU-544 (règle 6) : date de demande du plus ancien ordre d'arbitrage du contrat pas encore exécuté (« demandé » ou
+	 * « en cours ») ; vide si aucun (lecture seule, aucune nouvelle donnée).
+	 */
+	@Transactional(readOnly = true)
+	public Optional<OffsetDateTime> arbitrageEnAttenteDepuis(String numeroContrat) {
+		return ordres.findByNumeroContrat(numeroContrat).stream()
+				.filter(o -> o.getType() == TypeOrdre.ARBITRAGE
+						&& StatutOrdre.EN_COURS_D_EXECUTION.contains(o.getStatut()))
+				.map(Ordre::getDemandeLe).min(Comparator.naturalOrder());
+	}
+
+	/**
 	 * Suivi (PO 04/12/2026, « Versé le … ») : date de demande de chaque versement du contrat, c'est-à-dire de son
 	 * encaissement (débit du compte courant à la signature), par ordre (lecture seule).
 	 */

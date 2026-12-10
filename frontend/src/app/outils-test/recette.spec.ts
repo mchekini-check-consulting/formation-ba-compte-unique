@@ -100,23 +100,28 @@ describe('Outils de recette', () => {
   it('CU-467 : grille et quota modifiés, saisie invalide refusée, retour aux valeurs par défaut', async () => {
     const donnees = {
       grille: [
-        { id: 12, profil: 'DYNAMIQUE', anneesMin: 10, partMinFaibleRisquePct: 10, partMinNonCotePct: 8, defautFaibleRisquePct: 10, defautNonCotePct: 8 },
-        { id: 13, profil: 'PRUDENT', anneesMin: 0, partMinFaibleRisquePct: 90, partMinNonCotePct: 0, defautFaibleRisquePct: null, defautNonCotePct: null },
+        { id: 12, profil: 'DYNAMIQUE', anneesMin: 10, partMinFaibleRisquePct: 10, partMinNonCotePct: 8, partFondsEurosPct: 25, defautFaibleRisquePct: 10, defautNonCotePct: 8, defautFondsEurosPct: 25 },
+        { id: 13, profil: 'PRUDENT', anneesMin: 0, partMinFaibleRisquePct: 90, partMinNonCotePct: 0, partFondsEurosPct: 75, defautFaibleRisquePct: null, defautNonCotePct: null, defautFondsEurosPct: null },
       ],
-      quotas: [{ profil: 'DYNAMIQUE', partMinNonCotePct: 8, defautNonCotePct: 8 }, { profil: 'PRUDENT', partMinNonCotePct: 0, defautNonCotePct: null }],
+      quotas: [{ profil: 'DYNAMIQUE', partMinNonCotePct: 8, partFondsEurosPct: 25, defautNonCotePct: 8, defautFondsEurosPct: 25 }, { profil: 'PRUDENT', partMinNonCotePct: 0, partFondsEurosPct: 75, defautNonCotePct: null, defautFondsEurosPct: null }],
     };
     const { page, http, repondre, cliquer, alerte } = await ouvrir(ParametresTestPage);
     await repondre('/tarifs', []);
     await repondre('/gestion', donnees);
-    expect(page.querySelector('[data-test="grille"] tbody tr')!.textContent).toContain('10 % et 8 %');
+    expect(page.querySelector('[data-test="grille"] tbody tr')!.textContent).toContain('10 % et 8 %, fonds en euros 25 %');
+    // CU-544 scénario 6 : part du fonds en euros lue et modifiable (PER et assurance vie).
+    expect(page.querySelector<HTMLInputElement>('[data-test="grille"] input[aria-label="Fonds en euros, Dynamique, 10 ans"]')?.value).toBe('25');
+    expect(page.querySelector<HTMLInputElement>('[data-test="quotas"] input[aria-label="Fonds en euros, Prudent"]')?.value).toBe('75');
+    expect(page.querySelector('[data-test="quotas"] tbody tr')!.textContent).toContain('8 %, fonds en euros 25 %');
     const champ = (n: number) => page.querySelectorAll<HTMLInputElement>('[data-test="grille"] input')[n];
     champ(0).value = 'abc';
     await cliquer('[data-test="grille"] button');
     expect(alerte()).toContain('pourcentage entre 0 et 100');
     champ(0).value = '25';
     champ(1).value = '12,5';
+    champ(2).value = '30';
     await cliquer('[data-test="grille"] button');
-    expect((await repondre('/gestion/grille/12', {})).body).toEqual({ partMinFaibleRisquePct: 25, partMinNonCotePct: 12.5 });
+    expect((await repondre('/gestion/grille/12', {})).body).toEqual({ partMinFaibleRisquePct: 25, partMinNonCotePct: 12.5, partFondsEurosPct: 30 });
     await repondre('/tarifs', []);
     await repondre('/gestion', donnees);
     expect(page.querySelector('[role=status]')?.textContent).toContain('Grille modifiée');
@@ -125,7 +130,7 @@ describe('Outils de recette', () => {
     expect(alerte()).toContain('pourcentage');
     page.querySelector<HTMLInputElement>('[data-test="quotas"] input')!.value = '10';
     await cliquer('[data-test="quotas"] button');
-    expect((await repondre('/gestion/quotas/DYNAMIQUE', { message: 'Refus du serveur' }, 400)).body).toEqual({ partMinNonCotePct: 10 });
+    expect((await repondre('/gestion/quotas/DYNAMIQUE', { message: 'Refus du serveur' }, 400)).body).toEqual({ partMinNonCotePct: 10, partFondsEurosPct: 25 });
     expect(alerte()).toBe('Refus du serveur');
     await cliquer('[data-test="defaut"]');
     await repondre('/gestion/valeurs-par-defaut', donnees);

@@ -9,6 +9,9 @@ import {
 
 const INVALIDE = 'Saisissez un pourcentage entre 0 et 100, par exemple 25 ou 12,5.';
 
+/** CU-544 : part du fonds en euros par défaut, à la suite des autres valeurs par défaut. */
+const defautFonds = (valeur: number | null) => (valeur === null ? '' : `, fonds en euros ${enPourcent(valeur)}`);
+
 // CU-467 : page /test/parametres (local, dev et qualif). Grille PER par horizon et quotas de non coté de l'assurance vie :
 // les mêmes paramètres que l'application, appliqués aux allocations suivantes sans redéploiement.
 @Component({
@@ -35,7 +38,7 @@ const INVALIDE = 'Saisissez un pourcentage entre 0 et 100, par exemple 25 ou 12,
             <thead>
               <tr>
                 <th scope="col">Profil</th><th scope="col">Années avant la retraite</th>
-                <th scope="col">Part minimale à faible risque (%)</th><th scope="col">Part minimale de non coté (%)</th>
+                <th scope="col">Part minimale à faible risque (%)</th><th scope="col">Part minimale de non coté (%)</th><th scope="col">Fonds en euros (%)</th>
                 <th scope="col">Valeurs par défaut</th><th scope="col"><span class="masque">Action</span></th>
               </tr>
             </thead>
@@ -46,8 +49,9 @@ const INVALIDE = 'Saisissez un pourcentage entre 0 et 100, par exemple 25 ou 12,
                   <td>{{ l.anneesMin }} ans et plus</td>
                   <td><input #faible class="court" inputmode="decimal" [value]="l.partMinFaibleRisquePct" [attr.aria-label]="'Faible risque, ' + profils[l.profil] + ', ' + l.anneesMin + ' ans'" /></td>
                   <td><input #nonCote class="court" inputmode="decimal" [value]="l.partMinNonCotePct" [attr.aria-label]="'Non coté, ' + profils[l.profil] + ', ' + l.anneesMin + ' ans'" /></td>
+                  <td><input #fondsGrille class="court" inputmode="decimal" [value]="l.partFondsEurosPct" [attr.aria-label]="'Fonds en euros, ' + profils[l.profil] + ', ' + l.anneesMin + ' ans'" /></td>
                   <td>{{ defautGrille(l) }}</td>
-                  <td><button type="button" class="secondaire" [disabled]="envoi()" (click)="grille(l, faible.value, nonCote.value)">Enregistrer</button></td>
+                  <td><button type="button" class="secondaire" [disabled]="envoi()" (click)="grille(l, faible.value, nonCote.value, fondsGrille.value)">Enregistrer</button></td>
                 </tr>
               }
             </tbody>
@@ -56,14 +60,15 @@ const INVALIDE = 'Saisissez un pourcentage entre 0 et 100, par exemple 25 ou 12,
         <h2>Assurance vie : quota minimal de non coté</h2>
         <div class="tableau">
           <table data-test="quotas">
-            <thead><tr><th scope="col">Profil</th><th scope="col">Quota (%)</th><th scope="col">Valeur par défaut</th><th scope="col"><span class="masque">Action</span></th></tr></thead>
+            <thead><tr><th scope="col">Profil</th><th scope="col">Quota de non coté (%)</th><th scope="col">Fonds en euros (%)</th><th scope="col">Valeurs par défaut</th><th scope="col"><span class="masque">Action</span></th></tr></thead>
             <tbody>
               @for (q of d.quotas; track q.profil) {
                 <tr>
                   <td>{{ profils[q.profil] }}</td>
                   <td><input #quota class="court" inputmode="decimal" [value]="q.partMinNonCotePct" [attr.aria-label]="'Quota, ' + profils[q.profil]" /></td>
-                  <td>{{ q.defautNonCotePct === null ? '—' : pourcent(q.defautNonCotePct) }}</td>
-                  <td><button type="button" class="secondaire" [disabled]="envoi()" (click)="modifierQuota(q, quota.value)">Enregistrer</button></td>
+                  <td><input #fondsQuota class="court" inputmode="decimal" [value]="q.partFondsEurosPct" [attr.aria-label]="'Fonds en euros, ' + profils[q.profil]" /></td>
+                  <td>{{ defautQuota(q) }}</td>
+                  <td><button type="button" class="secondaire" [disabled]="envoi()" (click)="modifierQuota(q, quota.value, fondsQuota.value)">Enregistrer</button></td>
                 </tr>
               }
             </tbody>
@@ -131,26 +136,32 @@ export class ParametresTestPage {
   protected defautGrille(l: LigneGrille): string {
     return l.defautFaibleRisquePct === null || l.defautNonCotePct === null
       ? '—'
-      : `${enPourcent(l.defautFaibleRisquePct)} et ${enPourcent(l.defautNonCotePct)}`;
+      : `${enPourcent(l.defautFaibleRisquePct)} et ${enPourcent(l.defautNonCotePct)}${defautFonds(l.defautFondsEurosPct)}`;
   }
 
-  protected grille(l: LigneGrille, faible: string, nonCote: string): void {
+  protected defautQuota(q: QuotaTest): string {
+    return q.defautNonCotePct === null ? '—' : `${enPourcent(q.defautNonCotePct)}${defautFonds(q.defautFondsEurosPct)}`;
+  }
+
+  protected grille(l: LigneGrille, faible: string, nonCote: string, fonds: string): void {
     const a = nombreSaisi(faible);
     const b = nombreSaisi(nonCote);
-    if (a === null || b === null) {
+    const c = nombreSaisi(fonds);
+    if (a === null || b === null || c === null) {
       this.refuser(INVALIDE);
       return;
     }
-    this.appeler(this.service.modifierGrille(l.id, a, b), 'Grille modifiée : les allocations suivantes l’appliquent.');
+    this.appeler(this.service.modifierGrille(l.id, a, b, c), 'Grille modifiée : les allocations suivantes l’appliquent.');
   }
 
-  protected modifierQuota(q: QuotaTest, saisie: string): void {
+  protected modifierQuota(q: QuotaTest, saisie: string, fonds: string): void {
     const part = nombreSaisi(saisie);
-    if (part === null) {
+    const fondsEuros = nombreSaisi(fonds);
+    if (part === null || fondsEuros === null) {
       this.refuser(INVALIDE);
       return;
     }
-    this.appeler(this.service.modifierQuota(q.profil, part), 'Quota modifié : les versements suivants l’appliquent.');
+    this.appeler(this.service.modifierQuota(q.profil, part, fondsEuros), 'Quota modifié : les versements suivants l’appliquent.');
   }
 
   protected modifierMinimum(saisie: string): void {

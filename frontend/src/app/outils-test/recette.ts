@@ -19,14 +19,19 @@ export interface LigneGrille {
   anneesMin: number;
   partMinFaibleRisquePct: number;
   partMinNonCotePct: number;
+  /** CU-544 : part du fonds en euros (75, 50 ou 25 % par défaut selon le profil). */
+  partFondsEurosPct: number;
   defautFaibleRisquePct: number | null;
   defautNonCotePct: number | null;
+  defautFondsEurosPct: number | null;
 }
 
 export interface QuotaTest {
   profil: ProfilTest;
   partMinNonCotePct: number;
+  partFondsEurosPct: number;
   defautNonCotePct: number | null;
+  defautFondsEurosPct: number | null;
 }
 
 /** GL-01 (CU-525) : minimum par support d'une répartition en gestion libre. */
@@ -182,12 +187,12 @@ export class RecetteService {
     return this.http.get<ParametresTest>(`${this.base}/gestion`);
   }
 
-  modifierGrille(id: number, partMinFaibleRisquePct: number, partMinNonCotePct: number): Observable<unknown> {
-    return this.http.put(`${this.base}/gestion/grille/${id}`, { partMinFaibleRisquePct, partMinNonCotePct });
+  modifierGrille(id: number, partMinFaibleRisquePct: number, partMinNonCotePct: number, partFondsEurosPct: number): Observable<unknown> {
+    return this.http.put(`${this.base}/gestion/grille/${id}`, { partMinFaibleRisquePct, partMinNonCotePct, partFondsEurosPct });
   }
 
-  modifierQuota(profil: ProfilTest, partMinNonCotePct: number): Observable<unknown> {
-    return this.http.put(`${this.base}/gestion/quotas/${profil}`, { partMinNonCotePct });
+  modifierQuota(profil: ProfilTest, partMinNonCotePct: number, partFondsEurosPct: number): Observable<unknown> {
+    return this.http.put(`${this.base}/gestion/quotas/${profil}`, { partMinNonCotePct, partFondsEurosPct });
   }
 
   modifierMinimumParSupport(minimumParSupport: number): Observable<unknown> {

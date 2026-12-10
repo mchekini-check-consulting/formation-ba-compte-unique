@@ -396,8 +396,8 @@ class ModeDeGestionTest {
 		assertThat(signales.getAllValues()).extracting(SignalementNonCote::getCodeIsin).containsExactly("FCPR", "FCPR");
 		assertThat(signales.getAllValues()).extracting(SignalementNonCote::getProfil)
 				.containsExactly(ProfilGestion.EQUILIBRE, ProfilGestion.PRUDENT);
-		// Le rééquilibrage, lui, n'a lieu qu'au passage en gestion pilotée.
-		verify(reequilibrages, times(1)).save(any());
+		// CU-544 (PO du 10/12/2026) : le changement de profil en pilotée est rééquilibré lui aussi.
+		verify(reequilibrages, times(2)).save(any());
 		when(signalements.findTop50ByOrderByIdDesc()).thenReturn(List.of());
 		assertThat(service.signalements()).isEmpty();
 	}
@@ -685,14 +685,15 @@ class ModeDeGestionTest {
 	}
 
 	@Test
-	@DisplayName("V4 : gestion pilotée PER : grille du profil, aucune part non cotée imposée")
+	@DisplayName("CU-544 (remplace V4) : gestion pilotée PER : grille du profil, part minimale de non coté de l'horizon "
+			+ "respectée (Dynamique à 15 ans : 8 %)")
 	void versementLibrePiloteePer() {
 		String numero = contratVersement(Produit.PER, ModeGestion.PILOTEE, "DYNAMIQUE");
 
 		List<LigneVersementLibre> lignes = service.repartirVersementLibre(numero, new BigDecimal("1000.00"));
 
 		assertThat(total(lignes)).isEqualByComparingTo("1000");
-		assertThat(nonCote(lignes)).isLessThan(new BigDecimal("80.00"));
+		assertThat(nonCote(lignes)).isGreaterThanOrEqualTo(new BigDecimal("80.00"));
 	}
 
 	@Test

@@ -270,7 +270,8 @@ public class ModeDeGestion {
 			verifierMinimumDuMandat(contrat);
 		}
 		ModeGestion avant = contrat.getMode();
-		if (avant == mode && profil == contrat.getProfil()) {
+		ProfilGestion profilAvant = contrat.getProfil();
+		if (avant == mode && profil == profilAvant) {
 			Activite.sansLigne(); // rien ne change
 			return etat(cliente, produit, Optional.of(contrat));
 		}
@@ -283,7 +284,9 @@ public class ModeDeGestion {
 		contrat.changer(mode, profil, anneeRetraite, maintenant);
 		Allocation allocation = mode == ModeGestion.PILOTEE ? allocation(contrat) : null;
 		changements.save(new ChangementGestion(contrat.getNumeroContrat(), mode, profil, horizon(contrat), maintenant));
-		if (allocation != null && avant != ModeGestion.PILOTEE) {
+		// CU-544 (PO du 10/12/2026) : un changement de profil en gestion pilotée est rééquilibré comme un passage en
+		// pilotée (AV : non cotés détenus laissés en place ; PER : tout le contrat), par des ordres exécutés la nuit.
+		if (allocation != null && (avant != ModeGestion.PILOTEE || profil != profilAvant)) {
 			reequilibrer(contrat, maintenant);
 		}
 		// Décision PO du 30/11/2026 : au passage en gestion pilotée et au changement de profil en gestion pilotée.
@@ -385,7 +388,9 @@ public class ModeDeGestion {
 			throw new ProfilNonValide();
 		}
 		Contraintes c = contraintes(contrat);
-		boolean nonCoteImpose = contrat.getMode() == ModeGestion.PILOTEE && contrat.getProduit() == Produit.AV;
+		// CU-544 (recette PO du 10/12/2026, remplace V4 du 02/12) : en gestion pilotée, la part minimale de non coté vaut
+		// pour l'assurance vie (quota) comme pour le PER (grille par horizon), comme au rééquilibrage. Mandat inchangé (V6).
+		boolean nonCoteImpose = contrat.getMode() == ModeGestion.PILOTEE;
 		Allocation allocation = Allocation.calculer(supports.lister(contrat.getProduit(), contrat.getProfil().name()),
 				nonCoteImpose ? c.partMinNonCotePct() : BigDecimal.ZERO, c.partMinFaibleRisquePct(),
 				c.partFondsEurosPct());

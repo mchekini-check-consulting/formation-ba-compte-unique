@@ -20,6 +20,10 @@ export const MODES: { code: ModeGestion; titre: string; texte: string; terme?: T
 
 export { PROFILS } from './gestion';
 
+// CU-544 règle 6 : texte exact du PO (10/12/2026).
+export const ANNONCE_REEQUILIBRAGE = 'Le rééquilibrage de votre contrat sera effectué sous quelques jours ouvrés, '
+  + 'aux prochaines valeurs liquidatives. Votre répartition actuelle reste affichée jusque-là.';
+
 const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
 
 // CU-314 (PER-07) et CU-338 (AV-07) : choisir son mode de gestion (?produit=PER|AV), après « Continuer » sur la page
@@ -38,6 +42,9 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
 
       @if (message()) {
         <p class="succes" role="status">{{ message() }}</p>
+        @if (annonce()) {
+          <p class="annonce" data-test="annonce-reequilibrage">{{ annonce() }}</p>
+        }
       }
       @if (erreur()) {
         <p class="erreur" role="alert">{{ erreur() }}</p>
@@ -166,7 +173,7 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
               </ul>
               @for (r of contrat.reequilibrages; track $index) {
                 <p class="detail" data-test="reequilibrage">
-                  Rééquilibrage du {{ date(r.demandeLe) }} : {{ r.arbitrages.length }} arbitrage(s) gratuit(s), {{ eurosAuCentime(r.montantArbitre) }}, au prochain cours.
+                  Rééquilibrage du {{ date(r.demandeLe) }} : {{ r.arbitrages.length }} arbitrage(s) gratuit(s), {{ eurosAuCentime(r.montantArbitre) }}, exécution sous quelques jours ouvrés.
                 </p>
               }
             </section>
@@ -193,6 +200,7 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
     .mandat p { margin: 0 0 4px; }
     .badge { margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: #fff4e5; color: #8a4b00; font-size: 12px; font-weight: 700; white-space: nowrap; }
     .versement { margin-top: 12px; }
+    .annonce { margin: -4px 0 12px; line-height: 1.6; color: #5d6887; }
   `,
 })
 export class GestionPage {
@@ -211,6 +219,7 @@ export class GestionPage {
   protected readonly profil = signal<ProfilGestion>('EQUILIBRE');
   protected readonly envoi = signal(false);
   protected readonly message = signal('');
+  protected readonly annonce = signal('');
   protected readonly erreur = signal('');
   protected readonly inchange = computed(() => {
     const contrat = this.donnees()?.contrat;
@@ -250,25 +259,28 @@ export class GestionPage {
 
   protected valider(event: Event): void {
     event.preventDefault();
-    const avant = this.donnees()?.contrat?.mode;
+    const contrat = this.donnees()?.contrat;
+    const avant = contrat?.mode;
     const vers = this.mode();
     let texte = 'Votre choix est enregistré, sans frais.';
-    if (vers === 'PILOTEE' && avant !== 'PILOTEE') {
-      texte += ' Vos positions seront rééquilibrées au prochain cours, sans frais.';
-    } else if (avant === 'MANDAT' && vers !== 'MANDAT') {
+    if (avant === 'MANDAT' && vers !== 'MANDAT') {
       texte = 'Votre sortie du mandat est enregistrée, sans préavis ni frais.';
     }
+    // CU-544 règle 6 : passage en pilotée ou changement de profil en pilotée → rééquilibrage annoncé, pas immédiat.
+    const reequilibre = vers === 'PILOTEE' && (avant !== 'PILOTEE' || this.profil() !== contrat?.profil);
     // CU-460 : en gestion libre, le profil (champ masqué) n'est pas envoyé.
-    this.envoyer(this.service.choisir(this.produit, vers, vers === 'LIBRE' ? null : this.profil()), texte);
+    this.envoyer(this.service.choisir(this.produit, vers, vers === 'LIBRE' ? null : this.profil()), texte,
+      reequilibre ? ANNONCE_REEQUILIBRAGE : '');
   }
 
-  private envoyer(appel: Observable<EtatGestion>, texte: string): void {
+  private envoyer(appel: Observable<EtatGestion>, texte: string, annonce = ''): void {
     this.debut();
     appel.subscribe({
       next: (donnees) => {
         this.afficher(donnees);
         this.envoi.set(false);
         this.message.set(texte);
+        this.annonce.set(annonce);
       },
       error: (refus: HttpErrorResponse) => this.echec(refus, 'Votre choix n’a pas pu être enregistré. Réessayez.'),
     });
@@ -278,6 +290,7 @@ export class GestionPage {
     this.envoi.set(true);
     this.erreur.set('');
     this.message.set('');
+    this.annonce.set('');
   }
 
   private echec(refus: HttpErrorResponse, parDefaut: string): void {

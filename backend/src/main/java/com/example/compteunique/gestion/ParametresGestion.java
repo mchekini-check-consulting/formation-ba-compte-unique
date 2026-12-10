@@ -143,27 +143,35 @@ public class ParametresGestion {
 
 	/**
 	 * CU-467 : la grille PER, les quotas de non coté et le minimum par support de la gestion libre reprennent leurs
-	 * valeurs par défaut (fonds en euros inchangé).
+	 * valeurs par défaut, part du fonds en euros comprise (CU-544).
 	 */
 	@Transactional
 	public void revenirAuxValeursParDefaut() {
 		for (GrilleHorizonPer ligne : grille.findAll()) {
 			if (ligne.getDefautFaibleRisquePct() != null && ligne.getDefautNonCotePct() != null
-					&& (ligne.getPartMinFaibleRisquePct().compareTo(ligne.getDefautFaibleRisquePct()) != 0
-							|| ligne.getPartMinNonCotePct().compareTo(ligne.getDefautNonCotePct()) != 0)) {
-				modifierGrille(ligne.getId(), ligne.getDefautFaibleRisquePct(), ligne.getDefautNonCotePct(), null);
+					&& (differe(ligne.getPartMinFaibleRisquePct(), ligne.getDefautFaibleRisquePct())
+							|| differe(ligne.getPartMinNonCotePct(), ligne.getDefautNonCotePct())
+							|| differe(ligne.getPartFondsEurosPct(), ligne.getDefautFondsEurosPct()))) {
+				modifierGrille(ligne.getId(), ligne.getDefautFaibleRisquePct(), ligne.getDefautNonCotePct(),
+						ligne.getDefautFondsEurosPct());
 			}
 		}
 		for (QuotaNonCoteAv quota : quotas.findAll()) {
 			if (quota.getDefautNonCotePct() != null
-					&& quota.getPartMinNonCotePct().compareTo(quota.getDefautNonCotePct()) != 0) {
-				modifierQuota(quota.getProfil(), quota.getDefautNonCotePct(), null);
+					&& (differe(quota.getPartMinNonCotePct(), quota.getDefautNonCotePct())
+							|| differe(quota.getPartFondsEurosPct(), quota.getDefautFondsEurosPct()))) {
+				modifierQuota(quota.getProfil(), quota.getDefautNonCotePct(), quota.getDefautFondsEurosPct());
 			}
 		}
 		ParametreGestionLibre libre = gestionLibre();
 		if (libre.getMinimumParSupport().compareTo(libre.getDefautMinimumParSupport()) != 0) {
 			modifierMinimumParSupport(libre.getDefautMinimumParSupport());
 		}
+	}
+
+	/** Vrai si la valeur par défaut existe et diffère de la valeur en vigueur. */
+	private static boolean differe(BigDecimal valeur, BigDecimal defaut) {
+		return defaut != null && valeur.compareTo(defaut) != 0;
 	}
 
 	private static String texte(GrilleHorizonPer l) {

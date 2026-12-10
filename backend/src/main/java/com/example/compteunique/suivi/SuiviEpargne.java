@@ -95,7 +95,7 @@ public class SuiviEpargne {
 	public record Detail(String numeroContrat, Produit produit, ModeGestion mode, ProfilGestion profil,
 			LocalDate dateValorisation, BigDecimal total, BigDecimal sommeInvestie, List<LigneSupport> supports,
 			List<Versement> versements, List<VersementEnCours> versementsEnCours, List<Frais> frais,
-			List<VersementRejete> versementsRejetes) {
+			List<VersementRejete> versementsRejetes, OffsetDateTime reequilibrageDemandeLe) {
 	}
 
 	/** Valeur d'un contrat, pour sa ligne dans l'espace. */
@@ -158,7 +158,8 @@ public class SuiviEpargne {
 				.toList();
 		return new Detail(contrat.numeroContrat(), contrat.produit(), contrat.mode(), contrat.profil(),
 				dateValorisation(lignes, jour), total(lignes), Arrondi.euros(sommeInvestie), lignes, versements, enCours,
-				frais(contrat.numeroContrat(), contrat.mode()), rejetes(contrat.numeroContrat()));
+				frais(contrat.numeroContrat(), contrat.mode()), rejetes(contrat.numeroContrat()),
+				ordres.arbitrageEnAttenteDepuis(contrat.numeroContrat()).map(DateMetier::heureDeParis).orElse(null));
 	}
 
 	/** Versements investis, avec leur date d'encaissement : événement « ordre exécuté » → ordre → date de demande. */

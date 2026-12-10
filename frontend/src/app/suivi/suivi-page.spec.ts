@@ -96,6 +96,20 @@ describe('SuiviPage', () => {
     return [...page.querySelectorAll(`[data-support="${support}"] th, [data-support="${support}"] td`)].map((c) => c.textContent!.trim());
   }
 
+  it('CU-544 scénario 5 : ordres d’arbitrage en attente → « Rééquilibrage en cours » avec la date de la demande, au-dessus de la répartition actuelle ; plus rien une fois exécutés', async () => {
+    const page = await ouvrir('AV-1A2B3C4D', detail({ mode: 'PILOTEE', reequilibrageDemandeLe: '2026-12-10T23:30:00+01:00' }));
+    const mention = page.querySelector('[data-test="reequilibrage-en-cours"]');
+    expect(mention?.textContent?.trim()).toBe('Rééquilibrage en cours depuis le 10/12/2026');
+    // Répartition actuelle toujours affichée, sous la mention.
+    expect(mention!.compareDocumentPosition(page.querySelector('[data-support="FONDS_EUROS"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('CU-544 scénario 5 : ordres exécutés → plus de mention, nouvelle répartition avec la ligne « Fonds en euros »', async () => {
+    const apres = await ouvrir('AV-1A2B3C4D', detail({ mode: 'PILOTEE', reequilibrageDemandeLe: null }));
+    expect(apres.querySelector('[data-test="reequilibrage-en-cours"]')).toBeNull();
+    expect(cellules(apres, 'FONDS_EUROS')[0]).toBe('Fonds en euros');
+  });
+
   it('AV-09 critères 1, 2, 6 et 9 : somme investie, valeur actuelle, gain, variation « du 01/12 au 02/12 », part et total', async () => {
     const page = await ouvrir('AV-1A2B3C4D', detail());
     // PER-08 : le lien « Ma situation fiscale » n'apparaît que sur un PER.

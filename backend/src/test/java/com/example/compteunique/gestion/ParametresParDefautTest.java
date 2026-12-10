@@ -79,4 +79,46 @@ class ParametresParDefautTest {
 		verify(journal, times(6)).enregistrer(eq("/test/parametres"), any(), any(), any());
 	}
 
+	@Test
+	@DisplayName("CU-544 : seule la part du fonds en euros a changé ; « Revenir aux valeurs par défaut » la remet "
+			+ "(75 % au PER, 25 % en assurance vie), sans défaut connu elle reste telle quelle")
+	void fondsEurosParDefaut() {
+		GrilleHorizonPerRepository grille = mock(GrilleHorizonPerRepository.class);
+		QuotaNonCoteAvRepository quotas = mock(QuotaNonCoteAvRepository.class);
+		DateMetier dateMetier = mock(DateMetier.class);
+		JournalRecette journal = mock(JournalRecette.class);
+		when(dateMetier.maintenant()).thenReturn(ZonedDateTime.of(2026, 12, 10, 15, 0, 0, 0, DateMetier.PARIS));
+		OffsetDateTime avant = OffsetDateTime.parse("2026-12-10T10:00:00+01:00");
+		GrilleHorizonPer ligne = new GrilleHorizonPer(ProfilGestion.PRUDENT, 2, new BigDecimal("70"), BigDecimal.ONE,
+				avant);
+		ReflectionTestUtils.setField(ligne, "id", 2L);
+		ReflectionTestUtils.setField(ligne, "defautFondsEurosPct", new BigDecimal("75.00"));
+		ligne.fondsEuros(new BigDecimal("60"));
+		GrilleHorizonPer sansDefaut = new GrilleHorizonPer(ProfilGestion.PRUDENT, 0, new BigDecimal("90"),
+				BigDecimal.ZERO, avant);
+		sansDefaut.fondsEuros(new BigDecimal("40"));
+		QuotaNonCoteAv quota = new QuotaNonCoteAv(ProfilGestion.DYNAMIQUE, new BigDecimal("8"), avant);
+		ReflectionTestUtils.setField(quota, "defautFondsEurosPct", new BigDecimal("25.00"));
+		quota.fondsEuros(BigDecimal.ZERO);
+		when(grille.findAll()).thenReturn(List.of(ligne, sansDefaut));
+		when(grille.findById(2L)).thenReturn(Optional.of(ligne));
+		when(quotas.findAll()).thenReturn(List.of(quota));
+		when(quotas.findById(ProfilGestion.DYNAMIQUE)).thenReturn(Optional.of(quota));
+		ParametreGestionLibreRepository gestionLibre = mock(ParametreGestionLibreRepository.class);
+		when(gestionLibre.findById(ParametreGestionLibre.UNIQUE))
+				.thenReturn(Optional.of(new ParametreGestionLibre(new BigDecimal("50.00"), avant)));
+		ParametresGestion parametres = new ParametresGestion(grille, quotas, mock(ParametreMandatRepository.class),
+				mock(ContratGestionRepository.class), dateMetier, journal, mock(ParametresTarifaires.class),
+				gestionLibre);
+
+		parametres.revenirAuxValeursParDefaut();
+
+		assertThat(ligne.getPartFondsEurosPct()).isEqualByComparingTo("75");
+		assertThat(sansDefaut.getPartFondsEurosPct()).isEqualByComparingTo("40");
+		assertThat(quota.getPartFondsEurosPct()).isEqualByComparingTo("25");
+		verify(journal).enregistrer("/test/parametres", "Quota de non coté AV, DYNAMIQUE",
+				"non coté 8 %, fonds en euros 0 %", "non coté 8 %, fonds en euros 25.00 %");
+		verify(journal, times(2)).enregistrer(eq("/test/parametres"), any(), any(), any());
+	}
+
 }
