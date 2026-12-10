@@ -37,6 +37,27 @@ class EchecsDesServicesTest {
 
 	}
 
+	/** Panne simulée par un outil de recette (comme PanneSimulee). */
+	static class PanneSimuleeDeTest extends RuntimeException implements NatureEchec {
+
+		private static final long serialVersionUID = 1L;
+
+		PanneSimuleeDeTest() {
+			super("panne simulée");
+		}
+
+		@Override
+		public boolean technique() {
+			return true;
+		}
+
+		@Override
+		public boolean simulee() {
+			return true;
+		}
+
+	}
+
 	/** Panne de l'application (comme PanneSimulee, JournalIndisponibleException...). */
 	static class PanneDeTest extends RuntimeException {
 
@@ -56,6 +77,7 @@ class EchecsDesServicesTest {
 				case "refus" -> throw new RefusDeTest();
 				case "panne" -> throw new PanneDeTest();
 				case "base" -> throw new DataAccessResourceFailureException("base");
+				case "simulee" -> throw new PanneSimuleeDeTest();
 				default -> {
 					return "ok";
 				}
@@ -156,6 +178,20 @@ class EchecsDesServicesTest {
 
 			assertThat(logs.lignesInfo()).singleElement()
 					.satisfies(ligne -> assertThat(ligne.niveau()).isEqualTo("WARN"));
+		}
+	}
+
+
+	@Test
+	@DisplayName("Outil de panne (PO 10/12/2026) : sa propre ligne « … : echec » reste en debug, même si la réponse est un 500")
+	void panneSimuleeEnDebug() {
+		try (CaptureLogs logs = CaptureLogs.de(LoggableAspect.class)) {
+			assertThatThrownBy(() -> mockMvc.perform(get("/operation/simulee")))
+					.hasRootCauseInstanceOf(PanneSimuleeDeTest.class);
+
+			assertThat(logs.lignesInfo()).isEmpty();
+			assertThat(logs.lignes()).filteredOn(ligne -> ligne.message().contains("echec")).singleElement()
+					.satisfies(ligne -> assertThat(ligne.niveau()).isEqualTo("DEBUG"));
 		}
 	}
 

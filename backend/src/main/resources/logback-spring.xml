@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
+	<!-- Nos lignes (paquet com.example.compteunique) : avec tout le contexte, dont layer (Grafana « Logs métier »). -->
 	<appender name="STDOUT" class="ch.qos.logback.core.ConsoleAppender">
+		<filter class="com.example.compteunique.logging.FiltreApplication">
+			<application>true</application>
+		</filter>
 		<encoder class="net.logstash.logback.encoder.LogstashEncoder">
 			<fieldNames>
 				<timestamp>time</timestamp>
@@ -9,7 +13,31 @@
 		</encoder>
 	</appender>
 
+	<!--
+		CU-543 (PO 10/12/2026, scénario 6) : lignes des bibliothèques (Hibernate, Spring, Kafka...), sans le champ
+		layer même écrites pendant une action : elles restent dans les journaux du serveur, jamais dans Grafana.
+	-->
+	<appender name="BIBLIOTHEQUES" class="ch.qos.logback.core.ConsoleAppender">
+		<filter class="com.example.compteunique.logging.FiltreApplication">
+			<application>false</application>
+		</filter>
+		<encoder class="net.logstash.logback.encoder.LogstashEncoder">
+			<fieldNames>
+				<timestamp>time</timestamp>
+				<message>msg</message>
+			</fieldNames>
+			<excludeMdcKeyName>layer</excludeMdcKeyName>
+		</encoder>
+	</appender>
+
+	<!--
+		Hibernate plafonné au niveau info, quel que soit LOG_LEVEL : en debug, il écrit le contenu des fiches
+		(« Listing entities » : IBAN, solde, nom, date de naissance...) et les requêtes.
+	-->
+	<logger name="org.hibernate" level="INFO" />
+
 	<root level="INFO">
 		<appender-ref ref="STDOUT" />
+		<appender-ref ref="BIBLIOTHEQUES" />
 	</root>
 </configuration>

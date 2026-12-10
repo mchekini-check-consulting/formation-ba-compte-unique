@@ -117,6 +117,22 @@ public class LogsMetierAspect {
         }
     }
 
+    /**
+     * CU-543 (PO 10/12/2026) : échec technique (exception imprévue, service indisponible) ou refus métier. Erreur de
+     * Java, de Spring ou de la base : technique ; erreur de l'application : refus, sauf si elle se déclare technique.
+     */
+    static boolean technique(Throwable erreur) {
+        if (erreur instanceof NatureEchec nature) {
+            return nature.technique();
+        }
+        return !erreur.getClass().getName().startsWith(FiltreApplication.PAQUET_APPLICATION);
+    }
+
+    /** « versement refusé » → « versement en échec » : « refusé » est réservé aux refus métier. */
+    static String enEchec(String messageEchec) {
+        return messageEchec.replaceFirst(" refusée?s?$", " en échec");
+    }
+
     private static void ecrire(Appel appel, Throwable erreur, Activite.Ligne activite, Map<String, String> valeurs) {
         String couche = appel.couche();
         long dureeMs = Duration.ofNanos(System.nanoTime() - appel.debut()).toMillis();
@@ -131,7 +147,8 @@ public class LogsMetierAspect {
         }
         try (contexte) {
             if (erreur != null) {
-                log.warn("{}", appel.message(true, couche + " call failed"));
+                String echec = appel.message(true, couche + " call failed");
+                log.warn("{}", technique(erreur) ? enEchec(echec) : echec);
             } else if (activite.sansLigne()) {
                 log.debug("{}", appel.message(false, couche + " call completed"));
             } else if (activite.refus()) {
