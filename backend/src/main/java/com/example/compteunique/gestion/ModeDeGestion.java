@@ -284,9 +284,7 @@ public class ModeDeGestion {
 		contrat.changer(mode, profil, anneeRetraite, maintenant);
 		Allocation allocation = mode == ModeGestion.PILOTEE ? allocation(contrat) : null;
 		changements.save(new ChangementGestion(contrat.getNumeroContrat(), mode, profil, horizon(contrat), maintenant));
-		// CU-544 (PO du 10/12/2026) : un changement de profil en gestion pilotée est rééquilibré comme un passage en
-		// pilotée (AV : non cotés détenus laissés en place ; PER : tout le contrat), par des ordres exécutés la nuit.
-		if (allocation != null && (avant != ModeGestion.PILOTEE || profil != profilAvant)) {
+		if (allocation != null && aReequilibrer(avant, profilAvant, profil)) {
 			reequilibrer(contrat, maintenant);
 		}
 		// Décision PO du 30/11/2026 : au passage en gestion pilotée et au changement de profil en gestion pilotée.
@@ -294,6 +292,14 @@ public class ModeDeGestion {
 			signalerNonCotesHorsProfil(contrat, maintenant);
 		}
 		return etat(cliente, produit, Optional.of(contrat));
+	}
+
+	/**
+	 * CU-544 (PO du 10/12/2026) : vers la gestion pilotée, rééquilibrage au passage en pilotée et au changement de profil
+	 * en pilotée (AV : non cotés détenus laissés en place ; PER : tout le contrat), par des ordres exécutés la nuit.
+	 */
+	private static boolean aReequilibrer(ModeGestion avant, ProfilGestion profilAvant, ProfilGestion profil) {
+		return avant != ModeGestion.PILOTEE || profil != profilAvant;
 	}
 
 	/** Gestion pilotée : un versement réparti selon l'allocation, un ordre de versement par support (doublon ignoré). */
