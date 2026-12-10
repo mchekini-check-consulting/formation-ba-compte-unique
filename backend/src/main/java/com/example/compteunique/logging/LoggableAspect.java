@@ -40,7 +40,9 @@ public class LoggableAspect {
 			return resultat;
 		} catch (Throwable erreur) {
 			Echec echec = new Echec(methode, System.currentTimeMillis() - debut, erreur.getClass().getSimpleName());
-			if (!differer(echec, erreur)) {
+			if (erreur instanceof NatureEchec nature && nature.simulee()) {
+				echec.ecrire(false); // outil de recette (PO 10/12/2026) : la ligne de l'action suffit
+			} else if (!differer(echec, erreur)) {
 				echec.ecrire(true);
 			}
 			throw erreur;

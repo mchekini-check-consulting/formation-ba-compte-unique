@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.logging.Loggable;
+import com.example.compteunique.logging.NatureEchec;
 
 /**
  * CU-543, scénario 3 (PO 09/12/2026) : panne simulée du prochain versement libre d'une cliente, pour vérifier qu'un
@@ -43,12 +44,24 @@ public class PanneVersement {
 	}
 
 	/** Erreur inattendue simulée : ni refus métier ni message prévu, la cliente voit le message générique. */
-	public static class PanneSimulee extends IllegalStateException {
+	public static class PanneSimulee extends IllegalStateException implements NatureEchec {
 
 		private static final long serialVersionUID = 1L;
 
 		PanneSimulee() {
 			super("panne simulée (outil de recette CU-543)");
+		}
+
+		/** Échec technique : « versement en échec » sur la ligne de l'action (PO 10/12/2026). */
+		@Override
+		public boolean technique() {
+			return true;
+		}
+
+		/** Sa propre ligne « … : echec » reste en debug (PO 10/12/2026). */
+		@Override
+		public boolean simulee() {
+			return true;
 		}
 	}
 

@@ -12,9 +12,9 @@ son identifiant interne (champ `cliente`) ; pour une demande précise, son ident
 
 | Niveau | Contenu | Visible en |
 |---|---|---|
-| debug | détail technique : « début / fin » des services, ligne de chaque requête HTTP réussie ou refusée (4xx), ligne « … : echec » d'un refus métier (déjà porté par la ligne de l'action) | dev |
+| debug | détail technique : « début / fin » des services, ligne de chaque requête HTTP réussie ou refusée (4xx), ligne « … : echec » d'un refus métier (déjà porté par la ligne de l'action) ou de l'outil de panne | dev |
 | info | une ligne par action réussie (tableau ci-dessous) | dev, qualif, preprod |
-| warn | refus métier (ex. « connexion refusée », « versement refusé »), avec son `motif` ; échec technique d'un service (« … : echec », exception imprévue, service indisponible, erreur de base) avec son type d'erreur (`err`) ; appel lent à la base | partout, prod comprise |
+| warn | refus métier (ex. « connexion refusée », « versement refusé »), avec son `motif` ; échec technique d'une action (exception imprévue, service indisponible, erreur de base) : « <action> en échec » (ex. « versement en échec ») et « … : echec », avec son type d'erreur (`err`) ; appel lent à la base | partout, prod comprise |
 | error | panne ou bug inattendu : « erreur inattendue », code 500 réel, route (modèle, sans valeurs), `err`, `requestId` | partout |
 
 Niveau par environnement inchangé (`LOG_LEVEL` dans `helm.yaml`) : dev debug, qualif et preprod info, prod warn.
@@ -40,7 +40,7 @@ son téléphone, son adresse, son IBAN, un mot de passe, un code SMS, un jeton n
 | | ordres exécutés | exécution des ordres en échec | `date`, `nombre`, `rejetes`, `montantTotal` |
 | | positions calculées | | `date`, `nombre` (contrats) |
 
-Montants en euros, deux décimales (`100.00`). Un refus porte aussi `err` (type d'erreur) et `motif`, un code lisible, jamais une donnée de la cliente : `CODE_SMS_FAUX`, `CODE_EXPIRE`, `SIGNATURE_BLOQUEE`, `MONTANT_SOUS_MINIMUM`, `SOLDE_INSUFFISANT`, `PROFIL_NON_VALIDE`, `PLAFOND_DEPASSE`, `DEJA_SOUSCRIT`, `ESTIMATION_CHANGEE`… (`AUTRE` pour un refus sans code dédié). Le refus d'une saisie (montant, solde, profil) a aussi sa ligne « versement refusé », « souscription refusée » ou « virement refusé ».
+Montants en euros, deux décimales (`100.00`). Un refus porte aussi `err` (type d'erreur) et `motif`, un code lisible, jamais une donnée de la cliente : `CODE_SMS_FAUX`, `CODE_EXPIRE`, `SIGNATURE_BLOQUEE`, `MONTANT_SOUS_MINIMUM`, `SOLDE_INSUFFISANT`, `PROFIL_NON_VALIDE`, `PLAFOND_DEPASSE`, `DEJA_SOUSCRIT`, `ESTIMATION_CHANGEE`… (`AUTRE` pour un refus sans code dédié). Le refus d'une saisie (montant, solde, profil) a aussi sa ligne « versement refusé », « souscription refusée » ou « virement refusé ». « … refusé » est réservé aux refus métier : un échec technique de la même action s'écrit « … en échec » (« versement en échec », « souscription en échec », « virement en échec »…), sans motif.
 
 Exemple :
 
@@ -66,4 +66,13 @@ Exemple :
 Page `/test/scenarios#panne-versement` (local, dev et qualif seulement, `PANNES_SIMULEES` dans `helm.yaml`) : saisir
 l'identifiant de la cliente de test, « Armer la panne ». Son prochain versement libre échoue avant le débit (rien
 n'est débité ni enregistré), puis la panne s'arrête toute seule. La cliente voit « Une erreur est survenue, réessayez
-plus tard. » ; Grafana montre la ligne error. La panne est gardée en mémoire du serveur : un redémarrage l'annule.
+plus tard. » ; Grafana montre « versement en échec » (warn, `err` = `PanneSimulee`) et la ligne error ; la ligne « … : echec » de l'outil reste en debug. La panne est gardée en mémoire du serveur : un redémarrage l'annule.
+
+## Lignes des bibliothèques (PO 10/12/2026, scénario 6)
+
+Seules les lignes de l'application (actions, « début / fin », requêtes lentes) portent le champ `layer` et partent
+vers Grafana « Logs métier ». Les lignes des bibliothèques (Hibernate, Spring, Kafka…) restent dans les journaux du
+serveur, sans `layer`, même écrites pendant une action et quel que soit `LOG_LEVEL`. Hibernate est plafonné au niveau
+info : il n'écrit jamais le contenu des fiches (IBAN, solde, nom, date de naissance…) ni les requêtes. Le test
+`LignesVersGrafanaTest` échoue si une ligne envoyée vers Grafana contient un IBAN, un nom, des prénoms, une date de
+naissance ou un solde.

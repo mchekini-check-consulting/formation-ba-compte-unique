@@ -40,7 +40,8 @@ class PanneVersementTest {
 		pannes.choisir(CLIENTE, true);
 
 		assertThatCode(() -> pannes.declencherSiArmee(AUTRE)).doesNotThrowAnyException();
-		assertThatThrownBy(() -> pannes.declencherSiArmee(CLIENTE)).isInstanceOf(PanneSimulee.class);
+		assertThatThrownBy(() -> pannes.declencherSiArmee(CLIENTE)).isInstanceOfSatisfying(PanneSimulee.class,
+				panne -> assertThat(panne.technique() && panne.simulee()).isTrue());
 		assertThatCode(() -> pannes.declencherSiArmee(CLIENTE)).doesNotThrowAnyException();
 		assertThat(pannes.armee(CLIENTE)).isFalse();
 		verify(journal).enregistrer(PanneVersement.PAGE,

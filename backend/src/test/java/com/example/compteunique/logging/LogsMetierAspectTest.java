@@ -29,6 +29,16 @@ import org.springframework.web.bind.annotation.RestController;
 /** Classes d'exemple internes (non statiques) : jamais détectées par le scan des composants des autres tests. */
 class LogsMetierAspectTest {
 
+    /** Refus métier de l'application (comme DemandeRefusee en 4xx). */
+    static class RefusDeTest extends RuntimeException {
+
+        private static final long serialVersionUID = 1L;
+
+        RefusDeTest(String message) {
+            super(message);
+        }
+    }
+
     record Tarif(String formule, int prix) {
     }
 
@@ -251,7 +261,7 @@ class LogsMetierAspectTest {
         @LogMetier(message = "abonnement souscrit", messageEchec = "abonnement refusé")
         public void souscrire(String formule) {
             if ("inconnue".equals(formule)) {
-                throw new IllegalArgumentException("formule inconnue");
+                throw new RefusDeTest("formule inconnue");
             }
         }
 
@@ -290,14 +300,14 @@ class LogsMetierAspectTest {
 
         try (CaptureLogs logs = CaptureLogs.de(LogsMetierAspect.class)) {
             abonnement.souscrire("confort");
-            assertThatThrownBy(() -> abonnement.souscrire("inconnue")).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> abonnement.souscrire("inconnue")).isInstanceOf(RefusDeTest.class);
             assertThatThrownBy(() -> abonnement.resilier("confort")).isInstanceOf(IllegalStateException.class);
 
             assertThat(logs.lignes()).extracting(Ligne::niveau, Ligne::message).containsExactly(
                     tuple("INFO", "abonnement souscrit"),
                     tuple("WARN", "abonnement refusé"),
                     tuple("WARN", "service call failed"));
-            assertThat(logs.lignes().get(1).mdc()).containsEntry("err", "IllegalArgumentException");
+            assertThat(logs.lignes().get(1).mdc()).containsEntry("err", "RefusDeTest");
         }
     }
 
@@ -310,10 +320,11 @@ class LogsMetierAspectTest {
             Activite.contrat("AV-0001");
             Activite.montant(new java.math.BigDecimal("100"));
             switch (issue) {
-                case "refus" -> throw new IllegalArgumentException("solde insuffisant");
+                case "refus" -> throw new RefusDeTest("solde insuffisant");
+                case "panne" -> throw new IllegalStateException("base indisponible");
                 case "code" -> {
                     Activite.motifSiAbsent("CODE_SMS_FAUX");
-                    throw new IllegalArgumentException("code faux");
+                    throw new RefusDeTest("code faux");
                 }
                 case "renvoye" -> Activite.refus("versement renvoyé", "COMPTE_CLOTURE");
                 case "attente" -> Activite.resultat("versement en attente");
@@ -332,7 +343,7 @@ class LogsMetierAspectTest {
 
         try (CaptureLogs logs = CaptureLogs.de(LogsMetierAspect.class)) {
             versement.signer("ok");
-            assertThatThrownBy(() -> versement.signer("refus")).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> versement.signer("refus")).isInstanceOf(RefusDeTest.class);
             versement.signer("renvoye");
             versement.signer("attente");
             versement.signer("doublon");
@@ -349,7 +360,7 @@ class LogsMetierAspectTest {
                     "cliente", "00000000-0000-0000-0000-00000000000b",
                     "contrat", "AV-0001",
                     "montant", "100.00"));
-            assertThat(logs.lignes().get(1).mdc()).containsEntry("err", "IllegalArgumentException")
+            assertThat(logs.lignes().get(1).mdc()).containsEntry("err", "RefusDeTest")
                     .containsEntry("cliente", "00000000-0000-0000-0000-00000000000b");
             assertThat(logs.lignes().get(2).mdc()).containsEntry("motif", "COMPTE_CLOTURE");
             assertThat(logs.lignesInfo()).hasSize(4);
@@ -362,15 +373,66 @@ class LogsMetierAspectTest {
         Versement versement = avecLogs(new Versement());
 
         try (CaptureLogs logs = CaptureLogs.de(LogsMetierAspect.class)) {
-            assertThatThrownBy(() -> versement.signer("code")).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> versement.signer("code")).isInstanceOf(RefusDeTest.class);
 
             assertThat(logs.lignes()).singleElement().satisfies(ligne -> {
                 assertThat(ligne.niveau()).isEqualTo("WARN");
                 assertThat(ligne.message()).isEqualTo("versement refusé");
                 assertThat(ligne.mdc()).containsEntry("motif", "CODE_SMS_FAUX")
-                        .containsEntry("err", "IllegalArgumentException")
+                        .containsEntry("err", "RefusDeTest")
                         .containsEntry("cliente", "00000000-0000-0000-0000-00000000000b");
             });
         }
+    }
+
+    /** Erreur de l'application qui se déclare panne (comme une indisponibilité en 503, ou la panne simulée). */
+    static class IndisponibleDeTest extends RuntimeException implements NatureEchec {
+
+        private static final long serialVersionUID = 1L;
+
+        IndisponibleDeTest() {
+            super("indisponible");
+        }
+
+        @Override
+        public boolean technique() {
+            return true;
+        }
+    }
+
+    class Souscription {
+
+        @LogMetier(message = "contrat souscrit", messageEchec = "souscription refusée")
+        public void signer(String issue) {
+            switch (issue) {
+                case "refus" -> throw new RefusDeTest("code faux");
+                case "indisponible" -> throw new IndisponibleDeTest();
+                default -> throw new IllegalStateException("bug");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("CU-543 (PO 10/12/2026) : échec technique « … en échec » avec err ; « … refusé » réservé aux refus métier")
+    void echecTechniqueEnEchecRefusMetierRefuse() {
+        Souscription souscription = avecLogs(new Souscription());
+        Versement versement = avecLogs(new Versement());
+
+        try (CaptureLogs logs = CaptureLogs.de(LogsMetierAspect.class)) {
+            assertThatThrownBy(() -> souscription.signer("refus")).isInstanceOf(RefusDeTest.class);
+            assertThatThrownBy(() -> souscription.signer("indisponible")).isInstanceOf(IndisponibleDeTest.class);
+            assertThatThrownBy(() -> souscription.signer("bug")).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> versement.signer("panne")).isInstanceOf(IllegalStateException.class);
+
+            assertThat(logs.lignes()).extracting(Ligne::niveau, Ligne::message, ligne -> ligne.mdc().get("err"))
+                    .containsExactly(
+                            tuple("WARN", "souscription refusée", "RefusDeTest"),
+                            tuple("WARN", "souscription en échec", "IndisponibleDeTest"),
+                            tuple("WARN", "souscription en échec", "IllegalStateException"),
+                            tuple("WARN", "versement en échec", "IllegalStateException"));
+        }
+        assertThat(LogsMetierAspect.enEchec("chargement du catalogue en échec"))
+                .isEqualTo("chargement du catalogue en échec");
+        assertThat(LogsMetierAspect.enEchec("ouverture du Livret A refusée")).isEqualTo("ouverture du Livret A en échec");
     }
 }

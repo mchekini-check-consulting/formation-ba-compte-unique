@@ -35,4 +35,12 @@ class MotifsVersementTest {
 		assertThat(VersementsLibres.motif(new IllegalStateException("panne"))).isNull();
 	}
 
+
+	@Test
+	@DisplayName("Refus en 5xx (service indisponible) : échec technique ; autres refus : refus métier")
+	void natureDuRefus() {
+		assertThat(new DemandeRefusee(HttpStatus.SERVICE_UNAVAILABLE, "indisponible").technique()).isTrue();
+		assertThat(new DemandeRefusee(HttpStatus.BAD_REQUEST, VersementsLibres.CODE_INCORRECT).technique()).isFalse();
+	}
+
 }
