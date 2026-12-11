@@ -71,7 +71,12 @@ public class Fiscalite {
 	static final String SAISIE = "SAISIE";
 	static final String AVIS_IMPOSITION = "AVIS_IMPOSITION";
 	static final Set<String> METHODES = Set.of("TEXTE", "OCR");
-	static final Set<String> CHAMPS_IMPORT = Set.of("plafondEuros", "anneePlafond", "tmi", "methode");
+	/** Noms des champs reçus (corps de l'import, refus par champ). */
+	static final String CHAMP_PLAFOND = "plafondEuros";
+	static final String CHAMP_ANNEE = "anneePlafond";
+	static final String CHAMP_TMI = "tmi";
+	static final String CHAMP_METHODE = "methode";
+	static final Set<String> CHAMPS_IMPORT = Set.of(CHAMP_PLAFOND, CHAMP_ANNEE, CHAMP_TMI, CHAMP_METHODE);
 	static final String MESSAGE_CHAMP_INTERDIT = "Seuls le plafond, l'année, la TMI et la méthode de lecture sont "
 			+ "acceptés.";
 	static final String MESSAGE_METHODE = "Méthode de lecture inconnue.";
@@ -124,9 +129,9 @@ public class Fiscalite {
 			if (!CHAMPS_IMPORT.containsAll(corps.keySet())) {
 				throw new SaisieRefusee(Map.of("corps", MESSAGE_CHAMP_INTERDIT));
 			}
-			Object plafond = corps.get("plafondEuros");
-			return new Import(plafond == null ? null : plafond.toString(), entier(corps.get("anneePlafond")),
-					entier(corps.get("tmi")), corps.get("methode") instanceof String m ? m : null);
+			Object plafond = corps.get(CHAMP_PLAFOND);
+			return new Import(plafond == null ? null : plafond.toString(), entier(corps.get(CHAMP_ANNEE)),
+					entier(corps.get(CHAMP_TMI)), corps.get(CHAMP_METHODE) instanceof String m ? m : null);
 		}
 
 		private static Integer entier(Object valeur) {
@@ -289,7 +294,7 @@ public class Fiscalite {
 		Activite.cliente(compte.getCustomerId());
 		Map<String, String> erreurs = erreurs(avis.plafondEuros(), avis.anneePlafond(), avis.tmi());
 		if (avis.methode() == null || !METHODES.contains(avis.methode())) {
-			erreurs.put("methode", MESSAGE_METHODE);
+			erreurs.put(CHAMP_METHODE, MESSAGE_METHODE);
 		} else {
 			Activite.methode(avis.methode());
 		}
@@ -309,13 +314,13 @@ public class Fiscalite {
 		int anneeEnCours = dateMetier.aujourdhui().getYear();
 		Map<String, String> erreurs = new LinkedHashMap<>();
 		if (montant(plafondSaisi) == null) {
-			erreurs.put("plafondEuros", MESSAGE_PLAFOND);
+			erreurs.put(CHAMP_PLAFOND, MESSAGE_PLAFOND);
 		}
 		if (annee == null || annee > anneeEnCours || annee < anneeEnCours - 1) {
-			erreurs.put("anneePlafond", MESSAGE_ANNEE);
+			erreurs.put(CHAMP_ANNEE, MESSAGE_ANNEE);
 		}
 		if (tmi == null || !TMI.contains(tmi)) {
-			erreurs.put("tmi", MESSAGE_TMI);
+			erreurs.put(CHAMP_TMI, MESSAGE_TMI);
 		}
 		return erreurs;
 	}
