@@ -1,9 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
 import { lireMontant } from '../souscription/souscription-page';
 import { jourMois, montant } from '../suivi/suivi';
-import { FiscaliteService, SituationFiscale, TMI } from './fiscalite';
+import { FiscaliteService, Situation, SituationFiscale, TMI } from './fiscalite';
+import { ImportAvis } from './import-avis';
 
 const CHARGEMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être chargée. Réessayez.';
 /** Recette PO du 04/12/2026 : avertissement non bloquant au-dessus de ce montant. */
@@ -16,7 +18,7 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
 // (TMI en vigueur). Ouverte depuis le suivi d'un PER, l'invitation des récapitulatifs et la page « Mon profil ».
 @Component({
   selector: 'app-situation-fiscale-page',
-  imports: [ErreurChamp],
+  imports: [ErreurChamp, ImportAvis],
   template: `
     <div class="page situation-fiscale">
       <h1>Ma situation fiscale</h1>
@@ -28,6 +30,8 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
           <button class="btn p" type="button" data-test="reessayer" (click)="charger()">Réessayer</button>
         </section>
       } @else if (situation(); as s) {
+        <!-- CU-545 (PER-26) : import de l'avis d'imposition, ouvert depuis « Mon profil » (?import=avis). -->
+        <app-import-avis [anneeEnCours]="s.annee" (enregistre)="afficher($event)" />
         <section class="carte" data-test="en-vigueur">
           <h2>Ma situation en vigueur</h2>
           @if (s.enVigueur; as v) {
@@ -35,7 +39,7 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
               <dt>Plafond épargne retraite</dt><dd data-test="plafond">{{ euros(v.plafondEuros) }}</dd>
               <dt>Versements concernés</dt><dd data-test="annee-plafond">{{ v.anneePlafond }}</dd>
               <dt>Taux marginal d'imposition (TMI)</dt><dd data-test="tmi">{{ v.tmi }} %</dd>
-              <dt>Mis à jour</dt><dd data-test="date-saisie">{{ quand(v.saisieLe) }}{{ v.origine === 'QUESTIONNAIRE' ? ' (questionnaire investisseur)' : '' }}</dd>
+              <dt>Mis à jour</dt><dd data-test="date-saisie">{{ quand(v.saisieLe) }}{{ v.origine === 'QUESTIONNAIRE' ? ' (questionnaire investisseur)' : v.origine === 'AVIS_IMPOSITION' ? ' (avis d’imposition)' : '' }}</dd>
             </dl>
           } @else {
             <p data-test="sans-situation">Vous n’avez pas encore renseigné votre plafond d’épargne retraite.</p>
@@ -124,7 +128,7 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
               <tbody>
                 @for (h of s.historique; track $index) {
                   <tr><td>{{ quand(h.saisieLe) }}</td><td class="montant">{{ euros(h.plafondEuros) }}</td><td>{{ h.anneePlafond }}</td>
-                    <td>{{ h.tmi }} %</td><td>{{ h.origine === 'QUESTIONNAIRE' ? 'Questionnaire investisseur' : 'Saisie' }}</td></tr>
+                    <td>{{ h.tmi }} %</td><td>{{ origine(h) }}</td></tr>
                 }
               </tbody>
             </table>
@@ -152,6 +156,8 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
 })
 export class SituationFiscalePage implements OnInit {
   private readonly service = inject(FiscaliteService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly importAvis = viewChild(ImportAvis);
 
   protected readonly taux = TMI;
   protected readonly chargement = signal(true);
@@ -187,6 +193,9 @@ export class SituationFiscalePage implements OnInit {
       next: (s) => {
         this.afficher(s);
         this.chargement.set(false);
+        if (this.route.snapshot.queryParamMap.get('import') === 'avis') {
+          setTimeout(() => this.importAvis()?.ouvrir());
+        }
       },
       error: (refus: HttpErrorResponse) => {
         this.erreurPage.set(refus.error?.message ?? CHARGEMENT_IMPOSSIBLE);
@@ -223,6 +232,18 @@ export class SituationFiscalePage implements OnInit {
     return [anneeEnCours, anneeEnCours - 1];
   }
 
+  /** CU-545 : origine affichée dans l'historique. */
+  protected origine(h: Situation): string {
+    switch (h.origine) {
+      case 'QUESTIONNAIRE':
+        return 'Questionnaire investisseur';
+      case 'AVIS_IMPOSITION':
+        return h.methode === 'OCR' ? 'Avis d’imposition (image)' : 'Avis d’imposition (texte)';
+      default:
+        return 'Saisie';
+    }
+  }
+
   protected jour(date: string): string {
     return jourMois(date);
   }
@@ -241,7 +262,7 @@ export class SituationFiscalePage implements OnInit {
   }
 
   /** Le formulaire repart des valeurs en vigueur : la cliente ne change que ce qui a changé. */
-  private afficher(s: SituationFiscale): void {
+  protected afficher(s: SituationFiscale): void {
     this.situation.set(s);
     const v = s.enVigueur;
     this.plafond.set(v ? String(v.plafondEuros).replace('.', ',') : '');

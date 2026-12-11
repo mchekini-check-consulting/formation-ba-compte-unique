@@ -60,6 +60,10 @@ export function formaterJour(date: string): string {
               <p data-test="lien-situation-fiscale">
                 <app-bouton-fonctionnalite cle="situation-fiscale" classe="lien">Mettre à jour mon plafond d’épargne retraite et ma TMI</app-bouton-fonctionnalite>
               </p>
+              <!-- CU-545 (PER-26) : l'avis est lu dans le navigateur, sur la page « Ma situation fiscale ». -->
+              <p data-test="importer-avis">
+                <app-bouton-fonctionnalite cle="situation-fiscale" classe="btn o sm" [parametres]="{ import: 'avis' }">Importer mon avis d'imposition (PDF)</app-bouton-fonctionnalite>
+              </p>
 
               @if (message(); as m) {
                 <p class="message" [class.ko]="m.erreur" [attr.role]="m.erreur ? 'alert' : 'status'">{{ m.texte }}</p>

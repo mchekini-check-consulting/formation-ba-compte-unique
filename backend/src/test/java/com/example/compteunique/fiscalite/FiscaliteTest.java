@@ -35,6 +35,7 @@ import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
 import com.example.compteunique.fiscalite.Fiscalite.Estimation;
+import com.example.compteunique.fiscalite.Fiscalite.Import;
 import com.example.compteunique.fiscalite.Fiscalite.Motif;
 import com.example.compteunique.fiscalite.Fiscalite.Origine;
 import com.example.compteunique.fiscalite.Fiscalite.Saisie;
@@ -42,6 +43,9 @@ import com.example.compteunique.fiscalite.Fiscalite.SaisieRefusee;
 import com.example.compteunique.fiscalite.Fiscalite.Situation;
 import com.example.compteunique.fiscalite.Fiscalite.Vue;
 import com.example.compteunique.fonctionnalites.Fonctionnalites;
+import com.example.compteunique.logging.CaptureLogs;
+import com.example.compteunique.logging.LogsMetierAspect;
+import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilKyc;
 import com.example.compteunique.profil.Reponses;
@@ -56,7 +60,7 @@ class FiscaliteTest {
 	private static final UUID CLIENTE = UUID.randomUUID();
 
 	private static Situation situation(long plafond, int annee, int tmi) {
-		return new Situation(BigDecimal.valueOf(plafond), annee, tmi, null, Fiscalite.SAISIE);
+		return new Situation(BigDecimal.valueOf(plafond), annee, tmi, null, Fiscalite.SAISIE, null);
 	}
 
 	@Test
@@ -539,6 +543,111 @@ class FiscaliteTest {
 			assertThatThrownBy(() -> service.situation("jeton")).isInstanceOf(DemandeRefusee.class)
 					.hasMessage(Fiscalite.INDISPONIBLE);
 			verify(versements, never()).save(any());
+		}
+
+		@Test
+		@DisplayName("CU-545 scénario 2 : import de l'avis → nouvelle version, origine « avis d'imposition », méthode de lecture")
+		void importDepuisAvis() {
+			saisir("3000", 2026, 11);
+			maintenant.set(maintenant.get().plusMinutes(1));
+
+			Vue vue = service.importer("jeton", new Import("4710", 2026, 30, "TEXTE"));
+
+			assertThat(vue.enVigueur()).satisfies(s -> {
+				assertThat(s.plafondEuros()).isEqualByComparingTo("4710");
+				assertThat(s.tmi()).isEqualTo(30);
+				assertThat(s.origine()).isEqualTo(Fiscalite.AVIS_IMPOSITION);
+				assertThat(s.methode()).isEqualTo("TEXTE");
+				assertThat(s.saisieLe()).isNotNull();
+			});
+			assertThat(vue.plafondRestant()).isEqualByComparingTo("4710");
+			assertThat(vue.historique()).extracting(Situation::origine)
+					.containsExactly(Fiscalite.AVIS_IMPOSITION, Fiscalite.SAISIE);
+			assertThat(vue.apres70Ans()).isFalse();
+			assertThat(historique.getFirst().getMethodeLecture()).isEqualTo("TEXTE");
+		}
+
+		@Test
+		@DisplayName("CU-545 : mêmes contrôles que la saisie, plus la méthode (TEXTE ou OCR) ; rien d'enregistré si refus")
+		void importRefuse() {
+			assertThatThrownBy(() -> service.importer("jeton", new Import(null, 2024, 12, "PHOTO")))
+					.isInstanceOf(SaisieRefusee.class)
+					.satisfies(r -> assertThat(((SaisieRefusee) r).getChamps())
+							.containsOnlyKeys("plafondEuros", "anneePlafond", "tmi", "methode"));
+			assertThatThrownBy(() -> service.importer("jeton", new Import("4710", 2026, 30, null)))
+					.isInstanceOf(SaisieRefusee.class).hasMessage(Fiscalite.MESSAGE_METHODE);
+			assertThatThrownBy(() -> service.importer("jeton", new Import("4710", null, 30, "OCR")))
+					.isInstanceOf(SaisieRefusee.class);
+			verify(situations, never()).save(any());
+		}
+
+		@Test
+		@DisplayName("CU-545 scénario 8 : cliente de 70 ans ou plus → situation enregistrée, indicateur pour l'économie à 0 €")
+		void importApres70Ans() {
+			when(dossier.getDateNaissance()).thenReturn(LocalDate.of(1956, 1, 1));
+
+			Vue vue = service.importer("jeton", new Import("4710", 2026, 30, "OCR"));
+
+			assertThat(historique).hasSize(1);
+			assertThat(vue.apres70Ans()).isTrue();
+			assertThat(vue.enVigueur().methode()).isEqualTo("OCR");
+		}
+
+		@Test
+		@DisplayName("CU-545 scénario 5 : la ligne de log de l'import ne porte ni montant ni donnée de l'avis")
+		void logDeLImport() {
+			AspectJProxyFactory fabrique = new AspectJProxyFactory(service);
+			fabrique.setProxyTargetClass(true);
+			fabrique.addAspect(new LogsMetierAspect());
+			Fiscalite avecLogs = fabrique.getProxy();
+
+			try (CaptureLogs logs = CaptureLogs.de(LogsMetierAspect.class)) {
+				avecLogs.importer("jeton", new Import("4710", 2026, 30, "OCR"));
+
+				assertThat(logs.lignes()).singleElement().satisfies(ligne -> {
+					assertThat(ligne.niveau()).isEqualTo("INFO");
+					assertThat(ligne.message()).isEqualTo("situation fiscale importée depuis l'avis");
+					assertThat(ligne.mdc()).containsEntry("cliente", CLIENTE.toString())
+							.containsEntry("methode", "OCR").containsEntry("annee", "2026")
+							.doesNotContainKeys("montant", "montantTotal");
+					assertThat(ligne.mdc().values()).noneMatch(v -> v.contains("4710"));
+				});
+			}
+		}
+
+		@Test
+		@DisplayName("CU-545 : accès au barème réservé à la cliente connectée, page ouverte")
+		void verifierAcces() {
+			service.verifierAcces("jeton");
+			verify(comptes).compteCourant("jeton");
+			when(fonctionnalites.etats()).thenReturn(Map.of(Fiscalite.INTERRUPTEUR, false));
+			assertThatThrownBy(() -> service.verifierAcces("jeton")).isInstanceOf(DemandeRefusee.class);
+		}
+
+	}
+
+	@Nested
+	@DisplayName("CU-545 : corps reçu de l'import de l'avis")
+	class CorpsImport {
+
+		@Test
+		@DisplayName("Seuls plafond, année, TMI et méthode sont acceptés ; un champ en plus (ex. revenu) refuse l'envoi")
+		void champEnPlusRefuse() {
+			Map<String, Object> corps = new HashMap<>(Map.of("plafondEuros", "4710", "anneePlafond", 2026, "tmi", 30,
+					"methode", "TEXTE"));
+			assertThat(Import.depuis(corps)).isEqualTo(new Import("4710", 2026, 30, "TEXTE"));
+
+			corps.put("revenuNetImposable", 42000);
+			assertThatThrownBy(() -> Import.depuis(corps)).isInstanceOf(SaisieRefusee.class)
+					.hasMessage(Fiscalite.MESSAGE_CHAMP_INTERDIT).hasMessageNotContaining("42000");
+		}
+
+		@Test
+		@DisplayName("Valeurs de mauvais type ou absentes : vides (refusées ensuite par les contrôles)")
+		void valeursMalFormees() {
+			assertThat(Import.depuis(null)).isEqualTo(new Import(null, null, null, null));
+			assertThat(Import.depuis(Map.of("plafondEuros", 4710.5, "anneePlafond", "2026", "tmi", 30.0, "methode", 1)))
+					.isEqualTo(new Import("4710.5", null, null, null));
 		}
 
 	}

@@ -4,6 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { of, throwError } from 'rxjs';
 import { vi } from 'vitest';
+import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
 import { SuiviSession } from '../session/suivi-session';
 import { EtatProfil, Profil, ProfilService, Reponses } from './profil';
 import { ProfilPage } from './profil-page';
@@ -73,6 +74,14 @@ describe('ProfilPage (CU-10)', () => {
     };
     return { page, envoyer };
   }
+
+  it('CU-545 : « Importer mon avis d’imposition (PDF) » ouvre « Ma situation fiscale » sur l’import', async () => {
+    TestBed.overrideProvider(FonctionnalitesService, { useValue: { etats: () => of({ 'situation-fiscale': true }) } });
+    const { page } = await afficher();
+    const lien = page.querySelector<HTMLAnchorElement>('[data-test="importer-avis"] a')!;
+    expect(lien.textContent?.trim()).toBe("Importer mon avis d'imposition (PDF)");
+    expect(lien.getAttribute('href')).toBe('/situation-fiscale?import=avis');
+  });
 
   it('sans profil : statut « À compléter », questionnaire vide et toutes les questions affichées', async () => {
     const { page } = await afficher();

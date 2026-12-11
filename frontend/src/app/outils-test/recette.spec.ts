@@ -31,6 +31,12 @@ async function ouvrir<C>(composant: Type<C>) {
   await rafraichir();
   const page = fixture.nativeElement as HTMLElement;
   const http = TestBed.inject(HttpTestingController);
+  // CU-545 : /test/parametres affiche aussi le barème de l'impôt (testé dans fiscalite-test.spec.ts).
+  const baremes = http.match((q) => q.url === T + '/fiscalite/bareme');
+  baremes.forEach((r) => r.flush([]));
+  if (baremes.length) {
+    await rafraichir();
+  }
   const repondre = async (url: string, corps: object, statut = 200) => {
     const r = http.expectOne((q) => q.url === T + url);
     expect(r.request.withCredentials).toBe(false);
@@ -55,11 +61,11 @@ async function ouvrir<C>(composant: Type<C>) {
 describe('Outils de recette', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
-  it('sommaire /test : 9 parcours ; chaque lien est une page existante', async () => {
+  it('sommaire /test : 10 parcours ; chaque lien est une page existante', async () => {
     const { page } = await ouvrir(SommaireTest);
     expect([...page.querySelectorAll('[data-test="pages"] h2')].map((h) => h.textContent)).toEqual([
       'Ouverture de compte', 'Connexion', 'Livret A', 'Virements et bénéficiaires', 'Souscription PER et assurance vie',
-      'Gestion et supports', 'Placements (ordres, exécution, positions)', 'Paramètres et date métier', 'Journaux',
+      'Gestion et supports', 'Situation fiscale (PER)', 'Placements (ordres, exécution, positions)', 'Paramètres et date métier', 'Journaux',
     ]);
     const chemins = routes.map((r) => '/' + r.path);
     for (const p of PAGES_DE_TEST.flatMap((g) => g.pages)) {
