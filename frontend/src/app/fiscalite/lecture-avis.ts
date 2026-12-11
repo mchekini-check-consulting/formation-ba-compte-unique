@@ -64,8 +64,11 @@ export const BIBLIOTHEQUES: Bibliotheques = {
     };
   },
   async creerOcr(progression) {
-    const { createWorker, OEM } = await import('tesseract.js');
-    const worker = await createWorker('fra', OEM.LSTM_ONLY, {
+    // tesseract.js est un module CommonJS : selon la construction, ses fonctions sont exposées directement ou sous
+    // « default » (cas d'une installation neuve, comme en CI). Mode LSTM seul = 1 (OEM.LSTM_ONLY), sans dépendre de l'enum.
+    const module = await import('tesseract.js');
+    const createWorker = module.createWorker ?? module.default.createWorker;
+    const worker = await createWorker('fra', 1, {
       workerPath: adresse('ocr/worker.min.js'),
       corePath: adresse('ocr/core'),
       langPath: adresse('ocr/lang'),
