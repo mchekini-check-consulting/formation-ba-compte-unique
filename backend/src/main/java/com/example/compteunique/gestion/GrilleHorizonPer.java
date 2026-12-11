@@ -40,6 +40,9 @@ public class GrilleHorizonPer {
 
 	private BigDecimal defautNonCotePct;
 
+	/** CU-544 : part du fonds en euros par défaut (75, 50 ou 25 % selon le profil). */
+	private BigDecimal defautFondsEurosPct;
+
 	private OffsetDateTime modifieLe;
 
 	protected GrilleHorizonPer() {
@@ -75,6 +78,10 @@ public class GrilleHorizonPer {
 
 	public BigDecimal getDefautNonCotePct() {
 		return defautNonCotePct;
+	}
+
+	public BigDecimal getDefautFondsEurosPct() {
+		return defautFondsEurosPct;
 	}
 
 	public Long getId() {

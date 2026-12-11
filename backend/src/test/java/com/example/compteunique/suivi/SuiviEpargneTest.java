@@ -20,6 +20,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.catalogue.FondsEuros;
@@ -30,6 +31,7 @@ import com.example.compteunique.gestion.ModeGestion;
 import com.example.compteunique.gestion.ProfilGestion;
 import com.example.compteunique.ordres.Ordre;
 import com.example.compteunique.ordres.OrdresEnMemoire;
+import com.example.compteunique.ordres.StatutOrdre;
 import com.example.compteunique.ordres.TypeOrdre;
 import com.example.compteunique.registre.MouvementRegistre.Operation;
 import com.example.compteunique.registre.MouvementRegistre.Sens;
@@ -440,6 +442,32 @@ class SuiviEpargneTest {
 		});
 		assertThat(detail.total()).isEqualByComparingTo("1000.00");
 		assertThat(detail.sommeInvestie()).isEqualByComparingTo("1000.00");
+	}
+
+	@Test
+	@DisplayName("CU-544 scénario 5 : « Rééquilibrage en cours » avec la date du plus ancien ordre d'arbitrage demandé ou "
+			+ "en cours (vente faite, achat à venir) ; un versement en attente ne compte pas ; plus rien une fois les "
+			+ "ordres exécutés, rejetés ou annulés")
+	void reequilibrageEnCours() {
+		versement(UC, "40", "25.00", "1000.00", VEILLE);
+		ordres.vl(UC, VEILLE, "25.00");
+		ordres.vl(UC, JOUR, "25.00");
+		ordres.passer(CONTRAT, TypeOrdre.VERSEMENT, null, UC, "300");
+		assertThat(detail().reequilibrageDemandeLe()).isNull();
+
+		ordres.heure(JOUR, 10);
+		Ordre vente = ordres.passer(CONTRAT, TypeOrdre.ARBITRAGE, UC, FE, "500");
+		ordres.heure(JOUR, 15);
+		Ordre autre = ordres.passer(CONTRAT, TypeOrdre.ARBITRAGE, UC, UC2, "100");
+
+		assertThat(detail().reequilibrageDemandeLe()).isAtSameInstantAs(vente.getDemandeLe())
+				.satisfies(d -> assertThat(d.getHour()).isEqualTo(10));
+		ReflectionTestUtils.setField(vente, "statut", StatutOrdre.EN_COURS);
+		assertThat(detail().reequilibrageDemandeLe()).isAtSameInstantAs(vente.getDemandeLe());
+
+		ReflectionTestUtils.setField(vente, "statut", StatutOrdre.EXECUTE);
+		ReflectionTestUtils.setField(autre, "statut", StatutOrdre.REJETE);
+		assertThat(detail().reequilibrageDemandeLe()).isNull();
 	}
 
 	@Test

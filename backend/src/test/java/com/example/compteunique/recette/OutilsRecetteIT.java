@@ -118,8 +118,8 @@ class OutilsRecetteIT {
 		http.perform(put("/test/gestion/quotas/DYNAMIQUE")
 				.contentType("application/json").content("{\"partMinNonCotePct\": 10}")).andExpect(status().isOk());
 		http.perform(get("/test/gestion")).andExpect(jsonPath("$.quotas[2].partMinNonCotePct").value(10));
-		http.perform(get("/test/journal")).andExpect(jsonPath("$[0].avant").value("non coté 8.00 %, fonds en euros 0.00 %"))
-				.andExpect(jsonPath("$[0].apres").value("non coté 10 %, fonds en euros 0.00 %"));
+		http.perform(get("/test/journal")).andExpect(jsonPath("$[0].avant").value("non coté 8.00 %, fonds en euros 25.00 %"))
+				.andExpect(jsonPath("$[0].apres").value("non coté 10 %, fonds en euros 25.00 %"));
 
 		http.perform(post("/test/gestion/valeurs-par-defaut")).andExpect(status().isOk())
 				.andExpect(jsonPath("$.quotas[2].partMinNonCotePct").value(8))
