@@ -34,15 +34,36 @@ public class SituationFiscale {
 	@Column(name = "saisie_le")
 	private OffsetDateTime saisieLe;
 
+	// CU-545 : SAISIE ou AVIS_IMPOSITION ; méthode de lecture de l'avis (TEXTE, OCR), vide pour une saisie.
+	private String origine;
+
+	@Column(name = "methode_lecture")
+	private String methodeLecture;
+
 	protected SituationFiscale() {
 	}
 
 	SituationFiscale(UUID customerId, BigDecimal plafondEuros, int anneePlafond, int tmi, OffsetDateTime saisieLe) {
+		this(customerId, plafondEuros, anneePlafond, tmi, saisieLe, Fiscalite.SAISIE, null);
+	}
+
+	SituationFiscale(UUID customerId, BigDecimal plafondEuros, int anneePlafond, int tmi, OffsetDateTime saisieLe,
+			String origine, String methodeLecture) {
 		this.customerId = customerId;
 		this.plafondEuros = plafondEuros;
 		this.anneePlafond = anneePlafond;
 		this.tmi = (short) tmi;
 		this.saisieLe = saisieLe;
+		this.origine = origine;
+		this.methodeLecture = methodeLecture;
+	}
+
+	public String getOrigine() {
+		return origine;
+	}
+
+	public String getMethodeLecture() {
+		return methodeLecture;
 	}
 
 	public Long getId() {

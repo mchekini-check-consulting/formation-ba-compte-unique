@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { Bibliotheques, PAGES_OCR, PAGES_TEXTE, adresse, lignesDePage, lireAvis } from './lecture-avis';
+
+// CU-545 (PER-26) : lecture dans le navigateur, avec des doublures de PDF.js et de Tesseract.js (aucun réseau).
+
+const morceau = (str: string, x: number, y: number, width = 50) => ({ str, transform: [1, 0, 0, 1, x, y], width });
+
+/** Document doublure : texte par page (vide = page image), pages rendues et pages lues par l'OCR comptées. */
+function pdfDoublure(pages: string[][], ocr: string[] = []) {
+  const suivi = { rendues: 0, lues: 0, fermee: false, arretee: false, progression: [] as number[] };
+  const libs: Bibliotheques = {
+    async ouvrirPdf() {
+      return {
+        numPages: pages.length,
+        getPage: async (n) => ({
+          getTextContent: async () => ({ items: pages[n - 1].map((t, i) => morceau(t, 40, 800 - i * 18)) }),
+          getViewport: ({ scale }) => ({ width: 595 * scale, height: 842 * scale }),
+          render: () => {
+            suivi.rendues++;
+            return { promise: Promise.resolve() };
+          },
+        }),
+        fermer: async () => {
+          suivi.fermee = true;
+        },
+      };
+    },
+    async creerOcr(progression) {
+      return {
+        async lire(image) {
+          expect(image.width).toBe(1190);
+          progression(0.5);
+          return ocr[suivi.lues++] ?? '';
+        },
+        async arreter() {
+          suivi.arretee = true;
+        },
+      };
+    },
+  };
+  return { libs, suivi };
+}
+
+const fichier = () => new File(['%PDF-1.7'], 'avis.pdf', { type: 'application/pdf' });
+
+describe('CU-545 lecture de l’avis', () => {
+  it('PDF avec texte : lignes des premières pages, méthode TEXTE, sans OCR', async () => {
+    const pages = Array.from({ length: 6 }, (_, i) => [`Page ${i + 1} : avis d’impôt sur le revenu, texte assez long pour être lu`]);
+    const { libs, suivi } = pdfDoublure(pages);
+    const lecture = await lireAvis(fichier(), (p) => suivi.progression.push(p), libs);
+    expect(lecture.methode).toBe('TEXTE');
+    expect(lecture.lignes.length).toBe(PAGES_TEXTE);
+    expect(suivi).toMatchObject({ rendues: 0, lues: 0, fermee: true, progression: [] });
+  });
+
+  it('PDF image (scan) : OCR des premières pages seulement, avec progression de 0 à 1, moteur arrêté', async () => {
+    const { libs, suivi } = pdfDoublure([[], [], [], []], ['AVIS D’IMPOT 2026\nRevenu net imposable 27 500', 'page 2']);
+    const lecture = await lireAvis(fichier(), (p) => suivi.progression.push(p), libs);
+    expect(lecture).toEqual({ methode: 'OCR', lignes: ['AVIS D’IMPOT 2026', 'Revenu net imposable 27 500', 'page 2'] });
+    expect(suivi.rendues).toBe(PAGES_OCR);
+    expect(suivi.lues).toBe(PAGES_OCR);
+    expect(suivi.progression).toEqual([0, 0.25, 0.75, 1]);
+    expect(suivi).toMatchObject({ fermee: true, arretee: true });
+  });
+
+  it('une erreur de lecture ferme le document et arrête le moteur', async () => {
+    const { libs, suivi } = pdfDoublure([[]]);
+    libs.creerOcr = async () => ({
+      lire: async () => {
+        throw new Error('illisible');
+      },
+      arreter: async () => {
+        suivi.arretee = true;
+      },
+    });
+    await expect(lireAvis(fichier(), () => undefined, libs)).rejects.toThrow('illisible');
+    expect(suivi).toMatchObject({ fermee: true, arretee: true });
+  });
+
+  it('lignes d’une page : même hauteur = même ligne, de gauche à droite, colonnes éloignées séparées par |', () => {
+    const lignes = lignesDePage([
+      morceau('4 390 €', 470, 380, 30),
+      morceau('PLAFOND POUR LES COTISATIONS VERSÉES EN 2026', 40, 380, 250),
+      morceau('6 180 €', 360, 380.6, 30),
+      morceau(' ', 300, 380, 2),
+      morceau('Revenu', 40, 400, 30),
+      morceau('net imposable', 75, 400, 60),
+      { autre: 'objet sans texte' },
+    ]);
+    expect(lignes).toEqual(['Revenu net imposable', 'PLAFOND POUR LES COTISATIONS VERSÉES EN 2026 | 6 180 € | 4 390 €']);
+  });
+
+  it('les fichiers de lecture sont servis par l’application (même origine que la page)', () => {
+    expect(adresse('ocr/lang')).toBe(new URL('ocr/lang', window.document.baseURI).href);
+    expect(new URL(adresse('pdfjs/pdf.worker.min.mjs')).origin).toBe(window.location.origin);
+  });
+});

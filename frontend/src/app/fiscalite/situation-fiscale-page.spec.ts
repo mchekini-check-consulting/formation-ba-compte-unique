@@ -1,7 +1,9 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { vi } from 'vitest';
+import { ImportAvis } from './import-avis';
 import { SituationFiscale } from './fiscalite';
 import { PLAFOND_ELEVE, SituationFiscalePage } from './situation-fiscale-page';
 
@@ -193,5 +195,26 @@ describe('SituationFiscalePage (PER-08, CU-315)', () => {
     http.expectOne({ method: 'POST', url: URL }).flush(null, { status: 500, statusText: 'Server Error' });
     await rafraichir();
     expect(texte(page, 'erreur-page')).toBe('Votre situation fiscale n’a pas pu être enregistrée. Réessayez.');
+  });
+
+  it('CU-545 : ouverte depuis « Mon profil » (?import=avis) : le choix du fichier reçoit le curseur', async () => {
+    const ouvrirImport = vi.spyOn(ImportAvis.prototype, 'ouvrir');
+    TestBed.overrideProvider(ActivatedRoute, { useValue: { snapshot: { queryParamMap: convertToParamMap({ import: 'avis' }) } } });
+    await chargee();
+    await new Promise((r) => setTimeout(r));
+    expect(ouvrirImport).toHaveBeenCalledTimes(1);
+    ouvrirImport.mockRestore();
+  });
+
+  it('CU-545 : carte d’import en haut de la page ; origine « avis d’imposition » (texte ou image) dans l’historique', async () => {
+    const avis = { plafondEuros: 4710, anneePlafond: 2026, tmi: 30, saisieLe: '2026-12-11T10:00:00+01:00', origine: 'AVIS_IMPOSITION' as const };
+    const { page } = await chargee(situation({
+      enVigueur: { ...avis, methode: 'TEXTE' },
+      historique: [{ ...avis, methode: 'TEXTE' }, { ...avis, methode: 'OCR' }, situation().historique[0]],
+    }));
+    expect(element(page, 'import-avis')).not.toBeNull();
+    expect(texte(page, 'date-saisie')).toBe('11/12/2026 (avis d’imposition)');
+    const origines = [...page.querySelectorAll('[data-test="historique"] tbody tr td:last-child')].map((c) => c.textContent?.trim());
+    expect(origines).toEqual(['Avis d’imposition (texte)', 'Avis d’imposition (image)', 'Saisie']);
   });
 });

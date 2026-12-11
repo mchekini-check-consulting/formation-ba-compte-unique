@@ -40,7 +40,8 @@ class PartFondsEurosMigrationIT {
 				+ "values ('AV-IT000544', now(), 150.32)");
 		Map<String, String> avant = empreintes(sql);
 
-		Flyway.configure().dataSource(base).load().migrate();
+		// V54 seulement : les migrations suivantes (ex. V55 de CU-545, barème de l'impôt) ont leur propre test.
+		Flyway.configure().dataSource(base).target("54").load().migrate();
 
 		assertThat(empreintes(sql)).isEqualTo(avant);
 		List<Map<String, Object>> grille = sql.queryForList("select profil, part_fonds_euros_pct, defaut_fonds_euros_pct, "
