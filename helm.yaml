@@ -301,3 +301,6 @@ applications:
       # CU-295 : bouchon de l'administration fiscale (/administration-fiscale/...) en dev et qualif seulement.
       - key: BOUCHON_FISCAL_ACTIF
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
+      # CU-373 : bouchon de la Banque de France (/banque-de-france/...) en dev et qualif seulement.
+      - key: BOUCHON_BANQUE_DE_FRANCE_ACTIF
+        value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
