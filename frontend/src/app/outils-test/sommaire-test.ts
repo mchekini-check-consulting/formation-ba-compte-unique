@@ -63,6 +63,11 @@ export const PAGES_DE_TEST: { parcours: string; note?: string; pages: PageDeTest
     ],
   },
   {
+    parcours: 'Situation fiscale (PER)',
+    note: 'Avis marqués « SPÉCIMEN – FICTIF » : identités et numéros inventés, aucune vraie donnée fiscale.',
+    pages: [{ lien: '/test/avis-fictifs', libelle: 'Avis d’imposition fictifs' }],
+  },
+  {
     parcours: 'Placements (ordres, exécution, positions)',
     pages: [
       { lien: '/test/ordres', libelle: 'Ordres, positions de test et versement réparti' },
@@ -73,7 +78,7 @@ export const PAGES_DE_TEST: { parcours: string; note?: string; pages: PageDeTest
   {
     parcours: 'Paramètres et date métier',
     pages: [
-      { lien: '/test/parametres', libelle: 'Grille PER, quotas de non coté et taux de frais des produits' },
+      { lien: '/test/parametres', libelle: 'Grille PER, quotas de non coté, taux de frais des produits et barème de l’impôt' },
       { lien: '/test/date-metier', libelle: 'Date métier' },
       { lien: '/test/fonctionnalites', libelle: 'Interrupteurs des fonctionnalités' },
     ],

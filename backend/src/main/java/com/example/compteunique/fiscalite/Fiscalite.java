@@ -69,6 +69,17 @@ public class Fiscalite {
 	static final String INDISPONIBLE = "La situation fiscale sera bientôt disponible.";
 	static final String QUESTIONNAIRE = "QUESTIONNAIRE";
 	static final String SAISIE = "SAISIE";
+	static final String AVIS_IMPOSITION = "AVIS_IMPOSITION";
+	static final Set<String> METHODES = Set.of("TEXTE", "OCR");
+	/** Noms des champs reçus (corps de l'import, refus par champ). */
+	static final String CHAMP_PLAFOND = "plafondEuros";
+	static final String CHAMP_ANNEE = "anneePlafond";
+	static final String CHAMP_TMI = "tmi";
+	static final String CHAMP_METHODE = "methode";
+	static final Set<String> CHAMPS_IMPORT = Set.of(CHAMP_PLAFOND, CHAMP_ANNEE, CHAMP_TMI, CHAMP_METHODE);
+	static final String MESSAGE_CHAMP_INTERDIT = "Seuls le plafond, l'année, la TMI et la méthode de lecture sont "
+			+ "acceptés.";
+	static final String MESSAGE_METHODE = "Méthode de lecture inconnue.";
 	static final Set<Integer> TMI = Set.of(0, 11, 30, 41, 45);
 	static final short COMPARTIMENT_VOLONTAIRE = 1;
 	private static final int AGE_SEUIL = 70;
@@ -91,7 +102,7 @@ public class Fiscalite {
 
 	/** Une valeur de la situation fiscale : saisie sur la page (SAISIE) ou reprise du questionnaire (QUESTIONNAIRE). */
 	public record Situation(BigDecimal plafondEuros, Integer anneePlafond, Integer tmi, OffsetDateTime saisieLe,
-			String origine) {
+			String origine, String methode) {
 	}
 
 	public record VersementAnnee(LocalDate dateEncaissement, String numeroContrat, BigDecimal montant,
@@ -101,7 +112,32 @@ public class Fiscalite {
 	/** Page « Ma situation fiscale ». */
 	public record Vue(Situation enVigueur, List<Situation> historique, int annee, List<VersementAnnee> versements,
 			BigDecimal totalDeductible, BigDecimal plafondRestant, BigDecimal economieEstimee, String message,
-			String information) {
+			String information, boolean apres70Ans) {
+	}
+
+	/**
+	 * CU-545 : valeurs lues sur l'avis d'imposition et confirmées par la cliente. Rien d'autre n'est accepté (ni revenu, ni
+	 * nombre de parts, ni identité) : un champ en plus refuse l'enregistrement.
+	 */
+	public record Import(String plafondEuros, Integer anneePlafond, Integer tmi, String methode) {
+
+		/** Corps reçu : seuls les champs de CHAMPS_IMPORT sont acceptés ; sa valeur n'est jamais reprise dans un message. */
+		public static Import depuis(Map<String, Object> corps) {
+			if (corps == null) {
+				return new Import(null, null, null, null);
+			}
+			if (!CHAMPS_IMPORT.containsAll(corps.keySet())) {
+				throw new SaisieRefusee(Map.of("corps", MESSAGE_CHAMP_INTERDIT));
+			}
+			Object plafond = corps.get(CHAMP_PLAFOND);
+			return new Import(plafond == null ? null : plafond.toString(), entier(corps.get(CHAMP_ANNEE)),
+					entier(corps.get(CHAMP_TMI)), corps.get(CHAMP_METHODE) instanceof String m ? m : null);
+		}
+
+		private static Integer entier(Object valeur) {
+			return valeur instanceof Integer i ? i : null;
+		}
+
 	}
 
 	/** Saisie de la page ; plafond en texte pour refuser proprement une saisie non numérique. */
@@ -235,26 +271,58 @@ public class Fiscalite {
 		exigerActive();
 		Compte compte = comptes.compteCourant(jetonSession);
 		Activite.cliente(compte.getCustomerId());
-		int anneeEnCours = dateMetier.aujourdhui().getYear();
-		Map<String, String> erreurs = new LinkedHashMap<>();
-		BigDecimal plafond = saisie == null ? null : montant(saisie.plafondEuros());
-		if (plafond == null) {
-			erreurs.put("plafondEuros", MESSAGE_PLAFOND);
+		Saisie s = saisie == null ? new Saisie(null, null, null) : saisie;
+		Map<String, String> erreurs = erreurs(s.plafondEuros(), s.anneePlafond(), s.tmi());
+		if (!erreurs.isEmpty()) {
+			throw new SaisieRefusee(erreurs);
 		}
-		Integer annee = saisie == null ? null : saisie.anneePlafond();
-		if (annee == null || annee > anneeEnCours || annee < anneeEnCours - 1) {
-			erreurs.put("anneePlafond", MESSAGE_ANNEE);
+		situations.save(new SituationFiscale(compte.getCustomerId(), montant(s.plafondEuros()), s.anneePlafond(),
+				s.tmi(), dateMetier.maintenant().toOffsetDateTime()));
+		return vue(compte.getCustomerId(), naissance(compte));
+	}
+
+	/**
+	 * CU-545 (PER-26) : nouvelle version de la situation fiscale depuis l'avis d'imposition lu dans le navigateur, après
+	 * confirmation de la cliente. Mêmes contrôles que la saisie (D), plus la méthode de lecture (TEXTE ou OCR). Le log ne
+	 * porte que l'identifiant interne de la cliente, la méthode et l'année : aucun montant ni donnée de l'avis.
+	 */
+	@Transactional
+	@LogMetier(message = "situation fiscale importée depuis l'avis", messageEchec = "import de l'avis refusé")
+	public Vue importer(String jetonSession, Import avis) {
+		exigerActive();
+		Compte compte = comptes.compteCourant(jetonSession);
+		Activite.cliente(compte.getCustomerId());
+		Map<String, String> erreurs = erreurs(avis.plafondEuros(), avis.anneePlafond(), avis.tmi());
+		if (avis.methode() == null || !METHODES.contains(avis.methode())) {
+			erreurs.put(CHAMP_METHODE, MESSAGE_METHODE);
+		} else {
+			Activite.methode(avis.methode());
 		}
-		Integer tmi = saisie == null ? null : saisie.tmi();
-		if (tmi == null || !TMI.contains(tmi)) {
-			erreurs.put("tmi", MESSAGE_TMI);
+		if (avis.anneePlafond() != null) {
+			Activite.annee(avis.anneePlafond());
 		}
 		if (!erreurs.isEmpty()) {
 			throw new SaisieRefusee(erreurs);
 		}
-		situations.save(new SituationFiscale(compte.getCustomerId(), plafond, annee, tmi,
-				dateMetier.maintenant().toOffsetDateTime()));
+		situations.save(new SituationFiscale(compte.getCustomerId(), montant(avis.plafondEuros()), avis.anneePlafond(),
+				avis.tmi(), dateMetier.maintenant().toOffsetDateTime(), AVIS_IMPOSITION, avis.methode()));
 		return vue(compte.getCustomerId(), naissance(compte));
+	}
+
+	/** Contrôles communs (D) : plafond positif ou nul, année de l'avis en cours ou précédente, TMI de la liste. */
+	private Map<String, String> erreurs(String plafondSaisi, Integer annee, Integer tmi) {
+		int anneeEnCours = dateMetier.aujourdhui().getYear();
+		Map<String, String> erreurs = new LinkedHashMap<>();
+		if (montant(plafondSaisi) == null) {
+			erreurs.put(CHAMP_PLAFOND, MESSAGE_PLAFOND);
+		}
+		if (annee == null || annee > anneeEnCours || annee < anneeEnCours - 1) {
+			erreurs.put(CHAMP_ANNEE, MESSAGE_ANNEE);
+		}
+		if (tmi == null || !TMI.contains(tmi)) {
+			erreurs.put(CHAMP_TMI, MESSAGE_TMI);
+		}
+		return erreurs;
 	}
 
 	/**
@@ -318,7 +386,8 @@ public class Fiscalite {
 	private List<Situation> historique(UUID cliente) {
 		List<Situation> historique = new ArrayList<>(situations.findByCustomerIdOrderBySaisieLeDescIdDesc(cliente)
 				.stream()
-				.map(s -> new Situation(s.getPlafondEuros(), s.getAnneePlafond(), s.getTmi(), s.getSaisieLe(), SAISIE))
+				.map(s -> new Situation(s.getPlafondEuros(), s.getAnneePlafond(), s.getTmi(), s.getSaisieLe(),
+						s.getOrigine(), s.getMethodeLecture()))
 				.toList());
 		profils.derniereVersion(cliente).map(Fiscalite::duQuestionnaire).ifPresent(historique::add);
 		return historique;
@@ -330,7 +399,7 @@ public class Fiscalite {
 			return null;
 		}
 		return new Situation(Arrondi.euros(BigDecimal.valueOf(r.plafondRetraiteEuros())), r.plafondRetraiteAnnee(),
-				r.tmi(), profil.getValideLe(), QUESTIONNAIRE);
+				r.tmi(), profil.getValideLe(), QUESTIONNAIRE, null);
 	}
 
 	private Estimation calculer(UUID cliente, LocalDate naissance, Origine origine, String reference,
@@ -363,7 +432,7 @@ public class Fiscalite {
 		BigDecimal economie = enVigueur == null || enVigueur.tmi() == null ? zero()
 				: Arrondi.euros(total.multiply(BigDecimal.valueOf(enVigueur.tmi())), CENT);
 		return new Vue(enVigueur, historique, annee, annee0, total, reference.plafondRestant(), economie,
-				reference.message(), INFORMATION);
+				reference.message(), INFORMATION, reference.motif() == Motif.APRES_70_ANS);
 	}
 
 	private static Estimation estimation(VersementPer v) {
@@ -394,6 +463,13 @@ public class Fiscalite {
 	private LocalDate naissance(Compte compte) {
 		return dossiers.findById(compte.getDossierId()).map(Dossier::getDateNaissance)
 				.orElseThrow(CompteInaccessibleException::new);
+	}
+
+	/** CU-545 : la page est ouverte (interrupteur) et la cliente connectée ; sinon refus (409, 401, 404). */
+	@Transactional(readOnly = true)
+	public void verifierAcces(String jetonSession) {
+		exigerActive();
+		comptes.compteCourant(jetonSession);
 	}
 
 	private void exigerActive() {

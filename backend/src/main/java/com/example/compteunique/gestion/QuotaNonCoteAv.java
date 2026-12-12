@@ -26,6 +26,9 @@ public class QuotaNonCoteAv {
 	/** CU-467 : valeur par défaut. */
 	private BigDecimal defautNonCotePct;
 
+	/** CU-544 : part du fonds en euros par défaut (75, 50 ou 25 % selon le profil). */
+	private BigDecimal defautFondsEurosPct;
+
 	private OffsetDateTime modifieLe;
 
 	protected QuotaNonCoteAv() {
@@ -52,6 +55,10 @@ public class QuotaNonCoteAv {
 
 	public BigDecimal getDefautNonCotePct() {
 		return defautNonCotePct;
+	}
+
+	public BigDecimal getDefautFondsEurosPct() {
+		return defautFondsEurosPct;
 	}
 
 	public ProfilGestion getProfil() {

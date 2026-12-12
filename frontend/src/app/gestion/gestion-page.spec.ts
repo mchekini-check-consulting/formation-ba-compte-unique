@@ -158,8 +158,13 @@ describe('GestionPage (CU-314, CU-338)', () => {
       }),
     );
     await rafraichir();
-    expect(page.querySelector('.succes')?.textContent).toContain('rééquilibrées au prochain cours, sans frais');
-    expect(page.querySelector('[data-test="reequilibrage"]')?.textContent).toContain('1 arbitrage(s) gratuit(s)');
+    expect(page.querySelector('.succes')?.textContent?.trim()).toBe('Votre choix est enregistré, sans frais.');
+    // CU-544 règle 6 : rééquilibrage annoncé sous le message, pas immédiat.
+    expect(page.querySelector('[data-test="annonce-reequilibrage"]')?.textContent?.trim()).toBe(
+      'Le rééquilibrage de votre contrat sera effectué sous quelques jours ouvrés, aux prochaines valeurs '
+      + 'liquidatives. Votre répartition actuelle reste affichée jusque-là.',
+    );
+    expect(page.querySelector('[data-test="reequilibrage"]')?.textContent?.trim()).toMatch(/1 arbitrage\(s\) gratuit\(s\), 520,00\s€, exécution sous quelques jours ouvrés\.$/);
     expect(page.querySelector('[data-test="historique"]')?.textContent).toContain('frais 0,00 €');
   });
 
@@ -189,6 +194,23 @@ describe('GestionPage (CU-314, CU-338)', () => {
     expect(page.querySelector('[data-test="non-cotes"]')).toBeNull();
   });
 
+  it('CU-544 scénario 4 : pilotée Équilibré vers Prudent, choix enregistré et rééquilibrage annoncé sous le message', async () => {
+    const { http, page, rafraichir } = await ouvrirPage(etat());
+    const profil = page.querySelector<HTMLSelectElement>('select[name="profil"]')!;
+    profil.value = 'PRUDENT';
+    profil.dispatchEvent(new Event('change'));
+    await rafraichir();
+    page.querySelector<HTMLButtonElement>('[data-test="valider"]')!.click();
+    const choix = http.expectOne(`${URL}/choix`);
+    expect(choix.request.body).toEqual({ produit: 'AV', mode: 'PILOTEE', profil: 'PRUDENT' });
+    choix.flush(etat({ contrat: contrat({ profil: 'PRUDENT' }) }));
+    await rafraichir();
+    expect(page.querySelector('.succes')?.textContent?.trim()).toBe('Votre choix est enregistré, sans frais.');
+    expect(page.querySelector('[data-test="annonce-reequilibrage"]')?.textContent).toContain(
+      'sous quelques jours ouvrés, aux prochaines valeurs liquidatives',
+    );
+  });
+
   it('sortie du mandat : enregistrée sans préavis', async () => {
     const { http, page, rafraichir } = await ouvrirPage(etat({ contrat: contrat({ mode: 'MANDAT' }) }));
     choisirMode(page, 'LIBRE');
@@ -198,6 +220,7 @@ describe('GestionPage (CU-314, CU-338)', () => {
     http.expectOne(`${URL}/choix`).flush(etat({ contrat: contrat({ mode: 'LIBRE' }) }));
     await rafraichir();
     expect(page.querySelector('.succes')?.textContent).toContain('sortie du mandat est enregistrée, sans préavis');
+    expect(page.querySelector('[data-test="annonce-reequilibrage"]')).toBeNull();
   });
 
   it('PER piloté : parts minimales de la grille (exemple à valider) et répartition affichées', async () => {
@@ -265,5 +288,7 @@ describe('GestionPage (CU-314, CU-338)', () => {
     choix.flush(etat({ contrat: contrat({ mode: 'LIBRE' }) }));
     await rafraichir();
     expect(page.textContent).toContain('Votre choix est enregistré, sans frais.');
+    // Passage en gestion libre : aucun rééquilibrage, donc aucune annonce.
+    expect(page.querySelector('[data-test="annonce-reequilibrage"]')).toBeNull();
   });
 });

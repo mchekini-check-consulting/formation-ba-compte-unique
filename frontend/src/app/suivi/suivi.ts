@@ -72,6 +72,8 @@ export interface DetailContrat {
   versementsEnCours: VersementEnCours[];
   frais: { type: TypeFrais; tauxPct: number }[];
   versementsRejetes: VersementRejete[];
+  /** CU-544 règle 6 : date de demande du rééquilibrage dont les ordres d'arbitrage ne sont pas encore exécutés. */
+  reequilibrageDemandeLe?: string | null;
 }
 
 export interface Valorisation {

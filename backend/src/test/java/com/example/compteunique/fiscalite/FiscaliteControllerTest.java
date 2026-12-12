@@ -2,8 +2,10 @@ package com.example.compteunique.fiscalite;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
@@ -11,6 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 
 import com.example.compteunique.beneficiaire.DemandeRefusee;
+import com.example.compteunique.fiscalite.BaremesImpot.Tranche;
+import com.example.compteunique.fiscalite.Fiscalite.Import;
 import com.example.compteunique.fiscalite.Fiscalite.Saisie;
 import com.example.compteunique.fiscalite.Fiscalite.SaisieRefusee;
 import com.example.compteunique.fiscalite.Fiscalite.Vue;
@@ -19,7 +23,8 @@ import com.example.compteunique.fiscalite.Fiscalite.Vue;
 class FiscaliteControllerTest {
 
 	private final Fiscalite service = mock(Fiscalite.class);
-	private final FiscaliteController routes = new FiscaliteController(service);
+	private final BaremesImpot baremes = mock(BaremesImpot.class);
+	private final FiscaliteController routes = new FiscaliteController(service, baremes);
 
 	@Test
 	@DisplayName("Routes : situation et saisie transmises au service")
@@ -31,6 +36,20 @@ class FiscaliteControllerTest {
 
 		assertThat(routes.situation("jeton")).isSameAs(vue);
 		assertThat(routes.saisir("jeton", saisie)).isSameAs(vue);
+	}
+
+	@Test
+	@DisplayName("CU-545 : import de l'avis (corps contrôlé) et barème d'une année, après contrôle de l'accès")
+	void routesImport() {
+		Vue vue = mock(Vue.class);
+		when(service.importer("jeton", new Import("4710", 2026, 30, "TEXTE"))).thenReturn(vue);
+		List<Tranche> tranches = List.of(new Tranche(0, 0), new Tranche(11601, 11));
+		when(baremes.tranches(2025)).thenReturn(tranches);
+
+		assertThat(routes.importer("jeton", Map.of("plafondEuros", "4710", "anneePlafond", 2026, "tmi", 30,
+				"methode", "TEXTE"))).isSameAs(vue);
+		assertThat(routes.bareme("jeton", 2025)).isSameAs(tranches);
+		verify(service).verifierAcces("jeton");
 	}
 
 	@Test

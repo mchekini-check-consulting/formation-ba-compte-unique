@@ -30,7 +30,7 @@ public final class Activite {
     public enum Champ {
         CLIENTE("cliente"), CONTRAT("contrat"), PRODUIT("produit"), MONTANT("montant"), MOTIF("motif"),
         PROFIL("profil"), ANCIEN_MODE("ancienMode"), NOUVEAU_MODE("nouveauMode"), DATE("date"), NOMBRE("nombre"),
-        REJETES("rejetes"), MONTANT_TOTAL("montantTotal");
+        REJETES("rejetes"), MONTANT_TOTAL("montantTotal"), METHODE("methode"), ANNEE("annee");
 
         private final String nomDansGrafana;
 
@@ -162,6 +162,17 @@ public final class Activite {
 
     public static void nombre(long nombre) {
         poser(Champ.NOMBRE, String.valueOf(nombre));
+    }
+
+    /** CU-545 : méthode de lecture d'un document (code, ex. TEXTE, OCR). */
+    public static void methode(String code) {
+        if (code != null) {
+            poser(Champ.METHODE, code(code));
+        }
+    }
+
+    public static void annee(int annee) {
+        poser(Champ.ANNEE, String.valueOf(annee));
     }
 
     public static void rejetes(long nombre) {

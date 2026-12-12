@@ -36,6 +36,7 @@ import com.example.compteunique.dossier.Categories.PaysNaissance;
 import com.example.compteunique.dossier.Categories.TypePiece;
 import com.example.compteunique.dossier.DossierService;
 import com.example.compteunique.dossier.IdentiteRequete;
+import com.example.compteunique.fiscalite.BaremesImpot;
 import com.example.compteunique.fiscalite.Fiscalite;
 import com.example.compteunique.fiscalite.Fiscalite.Saisie;
 import com.example.compteunique.gestion.ModeDeGestion;
@@ -65,6 +66,9 @@ class SituationFiscaleIT {
 
 	@Autowired
 	private Fiscalite fiscalite;
+
+	@Autowired
+	private BaremesImpot baremes;
 
 	@Autowired
 	private DossierService dossiers;
@@ -169,6 +173,23 @@ class SituationFiscaleIT {
 		assertThat(sql.queryForObject("select count(*) from fiscalite.versement_per where customer_id = ?", Long.class,
 				cliente)).isEqualTo(2);
 		assertThat(fiscalite.situation(JETON).totalDeductible()).isEqualByComparingTo("500");
+	}
+
+	/** CU-545 (PER-26) scénario 2 de bout en bout : import confirmé, puis versement PER calculé avec le plafond importé. */
+	@Test
+	void situationImporteeDepuisLAvisUtiliseePourLeVersement() {
+		int annee = dateMetier.aujourdhui().getYear();
+		assertThat(baremes.tranches(2025)).hasSize(5);
+
+		var vue = fiscalite.importer(JETON, new Fiscalite.Import("4710", annee, 30, "TEXTE"));
+
+		assertThat(vue.enVigueur().origine()).isEqualTo("AVIS_IMPOSITION");
+		assertThat(vue.plafondRestant()).isEqualByComparingTo("4710");
+		assertThat(sql.queryForMap("select origine, methode_lecture from fiscalite.situation_fiscale where customer_id = ?",
+				cliente)).containsEntry("origine", "AVIS_IMPOSITION").containsEntry("methode_lecture", "TEXTE");
+		Vue versement = verser(per(), "300");
+		assertThat(versement.estimationFiscale().partDeductible()).isEqualByComparingTo("300");
+		assertThat(versement.estimationFiscale().economieEstimee()).isEqualByComparingTo("90");
 	}
 
 	@Test

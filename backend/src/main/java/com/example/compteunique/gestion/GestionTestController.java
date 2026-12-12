@@ -74,11 +74,11 @@ public class GestionTestController {
 
 	public record LigneGrille(Long id, ProfilGestion profil, int anneesMin, BigDecimal partMinFaibleRisquePct,
 			BigDecimal partMinNonCotePct, BigDecimal partFondsEurosPct, boolean aValider, OffsetDateTime modifieLe,
-			BigDecimal defautFaibleRisquePct, BigDecimal defautNonCotePct) {
+			BigDecimal defautFaibleRisquePct, BigDecimal defautNonCotePct, BigDecimal defautFondsEurosPct) {
 	}
 
 	public record Quota(ProfilGestion profil, BigDecimal partMinNonCotePct, BigDecimal partFondsEurosPct,
-			OffsetDateTime modifieLe, BigDecimal defautNonCotePct) {
+			OffsetDateTime modifieLe, BigDecimal defautNonCotePct, BigDecimal defautFondsEurosPct) {
 	}
 
 	public record Mandat(Produit produit, BigDecimal tauxToutComprisPct, BigDecimal montantMinimum,
@@ -261,7 +261,7 @@ public class GestionTestController {
 	private static LigneGrille ligne(GrilleHorizonPer l) {
 		return new LigneGrille(l.getId(), l.getProfil(), l.getAnneesMin(), l.getPartMinFaibleRisquePct(),
 				l.getPartMinNonCotePct(), l.getPartFondsEurosPct(), l.isAValider(), paris(l.getModifieLe()), l.getDefautFaibleRisquePct(),
-				l.getDefautNonCotePct());
+				l.getDefautNonCotePct(), l.getDefautFondsEurosPct());
 	}
 
 	private Mandat mandat(ParametreMandat m) {
@@ -284,7 +284,7 @@ public class GestionTestController {
 
 	private static Quota quota(QuotaNonCoteAv q) {
 		return new Quota(q.getProfil(), q.getPartMinNonCotePct(), q.getPartFondsEurosPct(), paris(q.getModifieLe()),
-				q.getDefautNonCotePct());
+				q.getDefautNonCotePct(), q.getDefautFondsEurosPct());
 	}
 
 	private static Contrat contrat(ContratGestion c) {

@@ -35,6 +35,8 @@ export const PAGES_PUBLIQUES: Routes = ([
   // Outils de recette (PO, 30/11/2026) : ouverts sans connexion, sommaire /test.
   { path: 'test', pathMatch: 'full', loadComponent: () => import('./outils-test/sommaire-test').then((m) => m.SommaireTest) },
   { path: 'test/parametres', loadComponent: () => import('./outils-test/parametres-test').then((m) => m.ParametresTestPage) },
+  // CU-545 (PER-26) : avis d'imposition fictifs de la recette.
+  { path: 'test/avis-fictifs', loadComponent: () => import('./outils-test/fiscalite-test').then((m) => m.AvisFictifsTest) },
   { path: 'test/frais-mandat', loadComponent: () => import('./outils-test/frais-mandat-test').then((m) => m.FraisMandatTestPage) },
   { path: 'test/back-office', loadComponent: () => import('./outils-test/back-office-test').then((m) => m.BackOfficeTest) },
   { path: 'test/adequation', loadComponent: () => import('./outils-test/adequation-test').then((m) => m.AdequationTest) },

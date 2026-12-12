@@ -46,6 +46,10 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
           </div>
 
           <h2>Mon épargne par support</h2>
+          @if (d.reequilibrageDemandeLe) {
+            <!-- CU-544 règle 6 : ordres d'arbitrage « demandé » ou « en cours », exécutés par la chaîne de nuit. -->
+            <p class="reequilibrage" role="status" data-test="reequilibrage-en-cours">Rééquilibrage en cours depuis le {{ jourParis(d.reequilibrageDemandeLe) }}</p>
+          }
           @if (d.supports.length === 0) {
             <p class="detail" data-test="sans-epargne">Aucun versement n'a encore été exécuté sur ce contrat.</p>
           } @else {
@@ -165,6 +169,7 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
     th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e3e8f0; vertical-align: top; }
     .retire { display: block; font-size: 12px; font-weight: 400; color: #8a4b00; }
     .motif { display: block; font-size: 12px; color: #5b6880; }
+    .reequilibrage { padding: 10px 12px; border-radius: 10px; background: #fff4e5; color: #8a4b00; }
     .hausse { color: #137333; }
     .baisse { color: #b3261e; }
     .frais { padding-left: 18px; }

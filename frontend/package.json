@@ -17,7 +17,10 @@
     "@angular/forms": "^22.2.0",
     "@angular/platform-browser": "^22.2.0",
     "@angular/router": "^22.2.0",
+    "@tesseract.js-data/fra": "^1.0.0",
+    "pdfjs-dist": "^6.5.438",
     "rxjs": "~7.8.0",
+    "tesseract.js": "^7.0.0",
     "tslib": "^2.3.0"
   },
   "devDependencies": {
@@ -27,6 +30,7 @@
     "@playwright/test": "1.65.1",
     "@vitest/coverage-v8": "^5.0.3",
     "jsdom": "^30.0.0",
+    "pdf-lib": "^1.17.1",
     "prettier": "^3.8.1",
     "typescript": "~6.0.2",
     "vitest": "^5.0.0"
