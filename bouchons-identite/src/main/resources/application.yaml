@@ -17,6 +17,10 @@ app:
     # CU-295 critère 8 : bouchon de l'administration fiscale (/administration-fiscale/...) en test
     # (local, dev, qualif) ; false en preprod et prod (helm.yaml) : le point d'accès n'existe alors pas.
     actif: ${BOUCHON_FISCAL_ACTIF:true}
+  bouchon-banque-de-france:
+    # CU-373 : bouchon de la Banque de France (/banque-de-france/...) en test (local, dev, qualif) ;
+    # false en preprod et prod (helm.yaml) : le point d'accès n'existe alors pas.
+    actif: ${BOUCHON_BANQUE_DE_FRANCE_ACTIF:true}
 
 logging:
   level:

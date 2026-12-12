@@ -100,6 +100,32 @@ communiqué ou non). Jamais l'identité transmise.
 Actif seulement en local, dev et qualif (`BOUCHON_FISCAL_ACTIF`, `helm.yaml`) : en preprod et
 prod, l'adresse n'existe pas (404).
 
+## Banque de France, incidents de paiement (CU-373)
+
+Simule la consultation des fichiers de la Banque de France (incidents de paiement) pour le
+crédit à la consommation (epic CU-353), sans données réelles.
+
+`POST /banque-de-france/consultations`
+`{demandeId, nom, prenoms, dateNaissance, casDeTest?}`
+
+`casDeTest` est choisi par la testeuse pour la personne consultée. Sans cas : `SANS_INCIDENT`.
+
+| `casDeTest` | Réponse (`resultat`) |
+|---|---|
+| `SANS_INCIDENT` | `AUCUN_INCIDENT` : « Aucun incident de paiement » |
+| `INCIDENT` | `INCIDENT_DE_PAIEMENT` : « Incident de paiement » |
+| `INDISPONIBLE` | `INDISPONIBLE` : « Service de la Banque de France indisponible » |
+
+Chaque réponse porte `simulee: true`.
+
+**Journal de test** : `GET /banque-de-france/consultations` (les 100 dernières) ou
+`GET /banque-de-france/consultations?demandeId=<référence>` (celles d'une demande), les plus
+récentes d'abord. Chaque ligne : référence de la consultation et de la demande, cas de test,
+résultat, date, `simulee: true`. Jamais l'identité transmise (nom, prénoms, date de naissance).
+
+Actif seulement en local, dev et qualif (`BOUCHON_BANQUE_DE_FRANCE_ACTIF`, `helm.yaml`) : en
+preprod et prod, ces adresses n'existent pas (404).
+
 ## En local
 
 - Base : `docker compose up -d` (PostgreSQL sur le port **5433**, base `bouchons_identite`)
