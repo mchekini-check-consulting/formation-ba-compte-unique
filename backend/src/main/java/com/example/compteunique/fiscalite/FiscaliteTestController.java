@@ -44,6 +44,16 @@ public class FiscaliteTestController {
 					"Déclarant 1 : 6 180 €, déclarant 2 : 4 390 €, versements de 2026, TMI 30 % (78 000 € pour 2 parts)"),
 			new AvisFictif("avis-fictif-scanne-2025.pdf", "Avis scanné (image sans texte), revenus 2025",
 					"Lecture par OCR : plafond 3 950 € pour les versements de 2026, TMI 11 % (27 500 € pour 1 part)"),
+			// Recette dev CU-545 : même avis scanné, de moins bonne qualité. Jamais une valeur fausse : exacte ou vide.
+			new AvisFictif("avis-fictif-scanne-flou-leger-2025.pdf", "Avis scanné un peu flou (1 px), revenus 2025",
+					"Lecture exacte par OCR : plafond 3 950 €, versements de 2026, TMI 11 %"),
+			new AvisFictif("avis-fictif-scanne-flou-moyen-2025.pdf", "Avis scanné flou (2 px), revenus 2025",
+					"Chaque valeur exacte (3 950 €, 2026, 11 %) ou vide, jamais fausse ; si rien n'est sûr : « Votre avis est "
+							+ "trop flou pour être lu… »"),
+			new AvisFictif("avis-fictif-scanne-basse-resolution-2025.pdf",
+					"Avis scanné flou en basse résolution (résolution divisée par 2), revenus 2025",
+					"Champs vides (« Plafond illisible sur votre avis : saisissez-le. ») ou message « trop flou » ; jamais "
+							+ "une valeur fausse"),
 			new AvisFictif("avis-fictif-revenus-2024.pdf", "Avis 2025 sur les revenus 2024 (plafond d'une année passée)",
 					"Plafond 4 120 € pour les versements de 2025, TMI 30 % avec le barème 2024 (29 400 € pour 1 part ; 11 % avec "
 							+ "celui de 2025)"),

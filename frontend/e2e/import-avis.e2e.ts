@@ -106,3 +106,61 @@ test('scénario 4 : avis scanné lu par OCR dans le navigateur, avec progression
   expect(requetes.some((r) => r.url().endsWith('/ocr/lang/fra.traineddata.gz'))).toBe(true);
   verifierConfidentialite(requetes, new URL(baseURL!).origin, ['27500', '27 500', '30 100', 'ESSAI', 'Exemple']);
 });
+
+// Recette dev CU-545 : avis scannés de moins bonne qualité (même contenu que l'avis scanné : 3 950 €, 2026, TMI 11 %).
+// Règle : jamais une valeur fausse proposée ; un champ vide à saisir (ou le message « trop flou ») est acceptable.
+const TROP_FLOU = 'Votre avis est trop flou pour être lu. Déposez une version plus nette ou saisissez votre plafond vous-même.';
+
+/** Dépose un avis scanné et attend la fin de la lecture : valeurs proposées, ou null si l'avis est refusé (refus relevé). */
+async function lireScan(page: Page, fichier: string): Promise<{ plafond: string; annee: string; tmi: string } | { refus: string }> {
+  await preparer(page);
+  await page.goto('/situation-fiscale');
+  const champ = page.locator('[data-test="fichier-avis"]');
+  await expect(champ).toBeVisible({ timeout: 30_000 });
+  await champ.setInputFiles(join(AVIS, fichier));
+  const fin = page.locator('[data-test="confirmation-avis"], [data-test="refus-avis"]');
+  await expect(fin).toBeVisible({ timeout: 90_000 });
+  if (await page.locator('[data-test="refus-avis"]').isVisible()) {
+    return { refus: (await page.locator('[data-test="refus-avis"]').textContent())!.trim() };
+  }
+  return {
+    plafond: await page.locator('[data-test="plafond-avis"]').inputValue(),
+    annee: await page.locator('[data-test="annee-avis"]').inputValue(),
+    tmi: await page.locator('[data-test="tmi-avis"]').inputValue(),
+  };
+}
+
+test('avis scanné un peu flou (1 px) : lecture exacte', async ({ page }) => {
+  test.setTimeout(120_000);
+  expect(await lireScan(page, 'avis-fictif-scanne-flou-leger-2025.pdf')).toEqual({ plafond: '3950', annee: '2026', tmi: '11' });
+});
+
+test('avis scanné moyennement flou (2 px) : chaque valeur exacte ou vide, jamais fausse', async ({ page }) => {
+  test.setTimeout(120_000);
+  const lu = await lireScan(page, 'avis-fictif-scanne-flou-moyen-2025.pdf');
+  if ('refus' in lu) {
+    expect(lu.refus).toBe(TROP_FLOU);
+  } else {
+    expect(['3950', '']).toContain(lu.plafond);
+    if (lu.plafond === '') {
+      await expect(page.locator('[data-test="plafond-illisible"]')).toHaveText('Plafond illisible sur votre avis : saisissez-le.');
+    }
+    expect(['2026', '']).toContain(lu.annee);
+    expect(['11', '']).toContain(lu.tmi);
+  }
+});
+
+test('avis scanné en basse résolution : valeurs vides (ou exactes) ou message « trop flou », jamais une valeur fausse', async ({ page }) => {
+  test.setTimeout(120_000);
+  const lu = await lireScan(page, 'avis-fictif-scanne-basse-resolution-2025.pdf');
+  if ('refus' in lu) {
+    expect(lu.refus).toBe(TROP_FLOU);
+  } else {
+    expect(['3950', '']).toContain(lu.plafond);
+    if (lu.plafond === '') {
+      await expect(page.locator('[data-test="plafond-illisible"]')).toHaveText('Plafond illisible sur votre avis : saisissez-le.');
+    }
+    expect(['2026', '']).toContain(lu.annee);
+    expect(['11', '']).toContain(lu.tmi);
+  }
+});

@@ -1,4 +1,4 @@
-import type { Methode } from './avis-imposition';
+import { DOUTEUX, type Methode } from './avis-imposition';
 
 // CU-545 (PER-26) : lecture de l'avis 100 % dans le navigateur. Texte du PDF avec pdfjs-dist ; sans couche texte (scan),
 // OCR avec Tesseract.js (modèle « fra »), page par page après rendu sur un <canvas>. Tous les fichiers (worker PDF.js,
@@ -13,6 +13,23 @@ export const PAGES_OCR = 2;
 const TEXTE_MIN = 40;
 /** Écart horizontal (points PDF) au-delà duquel deux morceaux d'une ligne sont deux colonnes. */
 const ECART_COLONNE = 15;
+/**
+ * Avant l'OCR (recette dev CU-545, avis un peu flou) : page rendue en x3 (au lieu de x2), en niveaux de gris, contraste
+ * légèrement renforcé.
+ */
+export const ECHELLE_OCR = 3;
+export const CONTRASTE = 1.4;
+/** Confiance minimale (0 à 100) de Tesseract pour un mot contenant un chiffre ; en dessous, la valeur est douteuse. */
+export const CONFIANCE_MIN = 80;
+
+/** Un mot lu par l'OCR : texte, confiance (0 à 100) et position horizontale (pixels). */
+export interface MotOcr {
+  texte: string;
+  confiance: number;
+  x0: number;
+  x1: number;
+  hauteur: number;
+}
 
 export interface Lecture {
   lignes: string[];
@@ -42,7 +59,8 @@ interface DocumentPdf {
 /** Ce dont la lecture a besoin de pdfjs-dist et de Tesseract.js (remplacés par des doublures dans les tests). */
 export interface Bibliotheques {
   ouvrirPdf(data: Uint8Array): Promise<DocumentPdf>;
-  creerOcr(progression: (p: number) => void): Promise<{ lire(image: HTMLCanvasElement): Promise<string>; arreter(): Promise<unknown> }>;
+  /** lire : les lignes de l'image, chacune avec ses mots et leur confiance. */
+  creerOcr(progression: (p: number) => void): Promise<{ lire(image: HTMLCanvasElement): Promise<MotOcr[][]>; arreter(): Promise<unknown> }>;
 }
 
 /** Adresse d'un fichier servi par l'application (même origine que la page). */
@@ -82,7 +100,12 @@ export const BIBLIOTHEQUES: Bibliotheques = {
       },
     });
     return {
-      lire: async (image: HTMLCanvasElement) => (await worker.recognize(image)).data.text,
+      // « blocks » : mots avec leur confiance, ligne par ligne (le texte seul ne dit pas ce qui est douteux).
+      lire: async (image: HTMLCanvasElement) => {
+        const { data } = await worker.recognize(image, {}, { text: false, blocks: true });
+        return (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.map((l) =>
+          l.words.map((w) => ({ texte: w.text, confiance: w.confidence, x0: w.bbox.x0, x1: w.bbox.x1, hauteur: w.bbox.y1 - w.bbox.y0 })))));
+      },
       arreter: () => worker.terminate(),
     };
   },
@@ -111,6 +134,30 @@ export function lignesDePage(items: unknown[]): string[] {
         return `${ligne}${ecart > ECART_COLONNE ? ' | ' : ' '}${m.str.trim()}`;
       }, '');
     });
+}
+
+/**
+ * Une ligne lue par l'OCR, en texte : un mot contenant un chiffre lu avec une confiance inférieure à CONFIANCE_MIN est
+ * suivi de DOUTEUX (lireValeurs ne propose alors la valeur que si un contrôle la confirme) ; deux mots éloignés (plus de
+ * deux hauteurs de mot) sont deux colonnes, séparées par « | » comme pour un PDF texte.
+ */
+export function ligneOcr(mots: MotOcr[]): string {
+  const tries = [...mots].filter((m) => m.texte.trim() !== '').sort((a, b) => a.x0 - b.x0);
+  return tries.reduce((ligne, m, i) => {
+    const texte = /\d/.test(m.texte) && m.confiance < CONFIANCE_MIN ? m.texte.trim() + DOUTEUX : m.texte.trim();
+    if (i === 0) return texte;
+    const avant = tries[i - 1];
+    return `${ligne}${m.x0 - avant.x1 > 2 * Math.max(m.hauteur, avant.hauteur) ? ' | ' : ' '}${texte}`;
+  }, '');
+}
+
+/** Niveaux de gris et contraste renforcé autour du gris moyen, sur les pixels RGBA d'une image (modifiés sur place). */
+export function pretraiter(pixels: Uint8ClampedArray): void {
+  for (let i = 0; i < pixels.length; i += 4) {
+    const gris = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+    const contraste = (gris - 128) * CONTRASTE + 128;
+    pixels[i] = pixels[i + 1] = pixels[i + 2] = contraste; // Uint8ClampedArray : borné à 0..255
+  }
 }
 
 /**
@@ -143,11 +190,17 @@ async function ocr(doc: DocumentPdf, progression: (p: number) => void, libs: Bib
     const lignes: string[] = [];
     for (page = 0; page < pages; page++) {
       const pdfPage = await doc.getPage(page + 1);
-      const vue = pdfPage.getViewport({ scale: 2 });
+      const vue = pdfPage.getViewport({ scale: ECHELLE_OCR });
       canvas.width = Math.ceil(vue.width);
       canvas.height = Math.ceil(vue.height);
       await pdfPage.render({ canvas, viewport: vue }).promise;
-      lignes.push(...(await moteur.lire(canvas)).split('\n'));
+      const contexte = canvas.getContext('2d');
+      if (contexte) {
+        const image = contexte.getImageData(0, 0, canvas.width, canvas.height);
+        pretraiter(image.data);
+        contexte.putImageData(image, 0, 0);
+      }
+      lignes.push(...(await moteur.lire(canvas)).map(ligneOcr));
     }
     progression(1);
     return lignes;

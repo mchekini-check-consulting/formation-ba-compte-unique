@@ -1,9 +1,27 @@
-import { describe, expect, it } from 'vitest';
-import { Bibliotheques, PAGES_OCR, PAGES_TEXTE, adresse, lignesDePage, lireAvis } from './lecture-avis';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DOUTEUX } from './avis-imposition';
+import {
+  Bibliotheques,
+  CONFIANCE_MIN,
+  ECHELLE_OCR,
+  MotOcr,
+  PAGES_OCR,
+  PAGES_TEXTE,
+  adresse,
+  ligneOcr,
+  lignesDePage,
+  lireAvis,
+  pretraiter,
+} from './lecture-avis';
 
 // CU-545 (PER-26) : lecture dans le navigateur, avec des doublures de PDF.js et de Tesseract.js (aucun réseau).
 
 const morceau = (str: string, x: number, y: number, width = 50) => ({ str, transform: [1, 0, 0, 1, x, y], width });
+/** Mot lu par l'OCR : texte, confiance, début et fin (pixels), hauteur 30 px. */
+const mot = (texte: string, confiance = 96, x0 = 0, x1 = x0 + 10 * texte.length): MotOcr => ({ texte, confiance, x0, x1, hauteur: 30 });
+/** Texte d'une page lu par la doublure d'OCR : une ligne par ligne de texte, mots sûrs et proches. */
+const motsDe = (page: string): MotOcr[][] =>
+  page.split('\n').map((ligne) => ligne.split(' ').map((m, i) => mot(m, 96, i * 100, i * 100 + 90)));
 
 /** Document doublure : texte par page (vide = page image), pages rendues et pages lues par l'OCR comptées. */
 function pdfDoublure(pages: string[][], ocr: string[] = []) {
@@ -28,9 +46,9 @@ function pdfDoublure(pages: string[][], ocr: string[] = []) {
     async creerOcr(progression) {
       return {
         async lire(image) {
-          expect(image.width).toBe(1190);
+          expect(image.width).toBe(595 * ECHELLE_OCR);
           progression(0.5);
-          return ocr[suivi.lues++] ?? '';
+          return motsDe(ocr[suivi.lues++] ?? '');
         },
         async arreter() {
           suivi.arretee = true;
@@ -44,6 +62,8 @@ function pdfDoublure(pages: string[][], ocr: string[] = []) {
 const fichier = () => new File(['%PDF-1.7'], 'avis.pdf', { type: 'application/pdf' });
 
 describe('CU-545 lecture de l’avis', () => {
+  afterEach(() => vi.restoreAllMocks());
+
   it('PDF avec texte : lignes des premières pages, méthode TEXTE, sans OCR', async () => {
     const pages = Array.from({ length: 6 }, (_, i) => [`Page ${i + 1} : avis d’impôt sur le revenu, texte assez long pour être lu`]);
     const { libs, suivi } = pdfDoublure(pages);
@@ -88,6 +108,32 @@ describe('CU-545 lecture de l’avis', () => {
       { autre: 'objet sans texte' },
     ]);
     expect(lignes).toEqual(['Revenu net imposable', 'PLAFOND POUR LES COTISATIONS VERSÉES EN 2026 | 6 180 € | 4 390 €']);
+  });
+
+  it('OCR : page rendue en x3, passée en niveaux de gris avec contraste renforcé avant la lecture', async () => {
+    const pixels = new Uint8ClampedArray([255, 0, 0, 255, 200, 200, 200, 255]);
+    const image = { data: pixels };
+    const contexte = { getImageData: vi.fn(() => image), putImageData: vi.fn() };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(contexte as unknown as CanvasRenderingContext2D);
+    const { libs } = pdfDoublure([[]], ["AVIS D'IMPOT 2026"]);
+    await lireAvis(fichier(), () => undefined, libs);
+    expect(contexte.getImageData).toHaveBeenCalledWith(0, 0, 595 * ECHELLE_OCR, 842 * ECHELLE_OCR);
+    expect(contexte.putImageData).toHaveBeenCalledWith(image, 0, 0);
+    expect([...pixels]).toEqual([56, 56, 56, 255, 229, 229, 229, 255]);
+  });
+
+  it('pré-traitement : gris moyen inchangé, noir et blanc bornés', () => {
+    const pixels = new Uint8ClampedArray([128, 128, 128, 255, 0, 0, 0, 255, 255, 255, 255, 0]);
+    pretraiter(pixels);
+    expect([...pixels]).toEqual([128, 128, 128, 255, 0, 0, 0, 255, 255, 255, 255, 0]);
+  });
+
+  it('ligne OCR : un mot chiffré sous le seuil de confiance (80) est marqué douteux ; colonnes éloignées séparées par |', () => {
+    expect(CONFIANCE_MIN).toBe(80);
+    expect(ligneOcr([mot('500', 94, 300), mot('Revenu', 96, 0), mot('27', 79, 250), mot('imposable', 40, 80), mot(' ', 0, 400)]))
+      .toBe(`Revenu imposable | 27${DOUTEUX} 500`);
+    expect(ligneOcr([mot('2026', 80, 0), mot('3950€', 49, 300)])).toBe(`2026 | 3950€${DOUTEUX}`);
+    expect(ligneOcr([])).toBe('');
   });
 
   it('les fichiers de lecture sont servis par l’application (même origine que la page)', () => {
