@@ -2,7 +2,8 @@
 // marqués « SPÉCIMEN – FICTIF »). Aucune vraie donnée fiscale. Les PDF sont servis par le backend sous /test
 // (local, dev, qualif) et lus par les tests de l'écran.
 //
-//   node scripts/avis-fictifs.mjs
+//   node scripts/avis-fictifs.mjs              (tous les avis)
+//   node scripts/avis-fictifs.mjs <fichier>... (seulement ceux-là : les autres PDF restent identiques)
 //
 // pdf-lib écrit les PDF texte ; l'avis « scanné » est une image (rendue par le Chromium de Playwright) sans aucun texte.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -115,7 +116,15 @@ async function pdfTexte(lignes) {
   return doc.save({ useObjectStreams: false });
 }
 
-function html(lignes) {
+// Avis scannés de moins bonne qualité (même contenu que l'avis scanné ; recette dev CU-545) : flou en pixels de l'image
+// d'origine (1 240 × 1 754) ; « echelle » < 1 = image de plus basse résolution.
+const SCANS_DEGRADES = {
+  'avis-fictif-scanne-flou-leger-2025.pdf': { flou: 1, echelle: 1 },
+  'avis-fictif-scanne-flou-moyen-2025.pdf': { flou: 2, echelle: 1 },
+  'avis-fictif-scanne-basse-resolution-2025.pdf': { flou: 1, echelle: 0.5 },
+};
+
+function html(lignes, { flou = 0, echelle = 1 } = {}) {
   const corps = lignes.map((l) => {
     if (l === null) return '<div style="height:10px"></div>';
     if (typeof l === 'string') return `<h2>${l}</h2>`;
@@ -123,16 +132,18 @@ function html(lignes) {
     const v = (Array.isArray(valeurs) ? valeurs : [valeurs]).map((x) => `<span class="v">${x}</span>`).join('');
     return `<div class="l"><span class="lib">${libelle}</span>${v}</div>`;
   }).join('');
-  return `<html><body style="margin:40px;font-family:Arial,sans-serif;font-size:20px;background:#fff;color:#000">
+  const degradation = flou || echelle !== 1 ? `;zoom:${echelle};filter:blur(${flou}px)` : '';
+  return `<html><body style="margin:40px;font-family:Arial,sans-serif;font-size:20px;background:#fff;color:#000${degradation}">
     <p style="color:#b00;font-weight:bold">${SPECIMEN}</p>${corps}
     <style>h2{font-size:22px;margin:14px 0 6px}.l{display:flex;margin:4px 0}.lib{width:560px}.v{width:170px}</style>
   </body></html>`;
 }
 
-async function pdfImage(lignes) {
+async function pdfImage(lignes, qualite = {}) {
+  const echelle = qualite.echelle ?? 1;
   const navigateur = await chromium.launch();
-  const page = await navigateur.newPage({ viewport: { width: 1240, height: 1754 } });
-  await page.setContent(html(lignes));
+  const page = await navigateur.newPage({ viewport: { width: Math.round(1240 * echelle), height: Math.round(1754 * echelle) } });
+  await page.setContent(html(lignes, qualite));
   const png = await page.screenshot({ type: 'png' });
   await navigateur.close();
   const doc = await PDFDocument.create();
@@ -143,10 +154,22 @@ async function pdfImage(lignes) {
   return doc.save();
 }
 
-mkdirSync(SORTIE, { recursive: true });
-for (const [fichier, lignes] of Object.entries(AVIS)) {
-  writeFileSync(join(SORTIE, fichier), await pdfTexte(lignes));
+const FABRIQUES = {
+  ...Object.fromEntries(Object.entries(AVIS).map(([fichier, lignes]) => [fichier, () => pdfTexte(lignes)])),
+  'document-fictif-non-avis.pdf': () => pdfTexte(NON_AVIS),
+  'avis-fictif-scanne-2025.pdf': () => pdfImage(SCANNE),
+  ...Object.fromEntries(Object.entries(SCANS_DEGRADES).map(([fichier, qualite]) => [fichier, () => pdfImage(SCANNE, qualite)])),
+};
+
+const demandes = process.argv.slice(2);
+const inconnus = demandes.filter((f) => !FABRIQUES[f]);
+if (inconnus.length > 0) {
+  throw new Error(`Avis inconnus : ${inconnus.join(', ')}`);
 }
-writeFileSync(join(SORTIE, 'document-fictif-non-avis.pdf'), await pdfTexte(NON_AVIS));
-writeFileSync(join(SORTIE, 'avis-fictif-scanne-2025.pdf'), await pdfImage(SCANNE));
+mkdirSync(SORTIE, { recursive: true });
+for (const [fichier, fabriquer] of Object.entries(FABRIQUES)) {
+  if (demandes.length === 0 || demandes.includes(fichier)) {
+    writeFileSync(join(SORTIE, fichier), await fabriquer());
+  }
+}
 console.log(`Avis fictifs écrits dans ${SORTIE}`);

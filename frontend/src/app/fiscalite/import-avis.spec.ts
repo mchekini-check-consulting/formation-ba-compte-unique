@@ -3,10 +3,10 @@ import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@a
 import { TestBed } from '@angular/core/testing';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { montant } from '../suivi/suivi';
-import { TAILLE_MAX } from './avis-imposition';
+import { TAILLE_MAX, TROP_FLOU } from './avis-imposition';
 import { SituationFiscale } from './fiscalite';
 import { ImportAvis } from './import-avis';
-import { Bibliotheques } from './lecture-avis';
+import { Bibliotheques, MotOcr } from './lecture-avis';
 
 // CU-545 (PER-26) : carte « Importer mon avis d'imposition (PDF) », avec les avis FICTIFS de la recette lus par le vrai
 // PDF.js (version Node) ; l'OCR est remplacé par une doublure (le vrai est vérifié par les tests de bout en bout).
@@ -31,10 +31,23 @@ const TEXTE_OCR = [
   'Nombre de parts 1,00',
   'Revenu fiscal de reference 30 100 €',
   'Revenu net imposable 27 500 €',
-  'PLAFOND POUR LES COTISATIONS VERSEES EN 2026 3 950 €',
+  'Plafond non utilise pour les revenus de 2023 | 700 €',
+  'Plafond calcule sur les revenus de 2025 | 3 250 €',
+  'PLAFOND POUR LES COTISATIONS VERSEES EN 2026 | 3 950 €',
 ].join('\n');
 
-function bibliotheques(ocr = { pages: [] as number[], lu: false }): Bibliotheques {
+/** Mots lus par la doublure d'OCR : une ligne par ligne de texte, mots sûrs et proches les uns des autres. */
+const mots = (texte: string): MotOcr[][] =>
+  texte.split('\n').map((l) => l.split(' ').map((m, i) => ({ texte: m, confiance: 96, x0: i * 100, x1: i * 100 + 90, hauteur: 30 })));
+
+interface SuiviOcr {
+  pages: number[];
+  lu: boolean;
+  /** Texte rendu par la doublure d'OCR (avis scanné fictif par défaut). */
+  texte?: string;
+}
+
+function bibliotheques(ocr: SuiviOcr = { pages: [], lu: false }): Bibliotheques {
   return {
     async ouvrirPdf(data) {
       const tache = getDocument({ data, verbosity: 0 });
@@ -57,7 +70,7 @@ function bibliotheques(ocr = { pages: [] as number[], lu: false }): Bibliotheque
         async lire() {
           progression(0.5);
           ocr.pages.push(1);
-          return TEXTE_OCR;
+          return mots(ocr.texte ?? TEXTE_OCR);
         },
         async arreter() {
           ocr.lu = true;
@@ -75,7 +88,7 @@ function situation(modif: Partial<SituationFiscale> = {}): SituationFiscale {
   };
 }
 
-async function ouvrir(ocr?: { pages: number[]; lu: boolean }) {
+async function ouvrir(ocr?: SuiviOcr) {
   TestBed.configureTestingModule({ imports: [ImportAvis], providers: [provideHttpClient(), provideHttpClientTesting()] });
   const fixture = TestBed.createComponent(ImportAvis);
   fixture.componentRef.setInput('anneeEnCours', 2026);
@@ -224,6 +237,53 @@ describe('ImportAvis (CU-545, PER-26)', () => {
     await o.rafraichir();
   });
 
+  /** Dépose l'avis scanné fictif dont l'OCR (doublure) rend ce texte ; attend la confirmation ou le refus. */
+  async function scanne(texteLu: string, anneeRevenus: number | null) {
+    const o = await ouvrir({ pages: [], lu: false, texte: texteLu });
+    await deposer(o, new File([await octets('avis-fictif-scanne-flou-moyen-2025.pdf')], 'scan.pdf', { type: 'application/pdf' }));
+    if (anneeRevenus !== null) {
+      let demande: TestRequest[] = [];
+      await attendre(() => {
+        demande = o.http.match(`${URL}/bareme/${anneeRevenus}`);
+        return demande.length === 1;
+      });
+      demande[0].flush(BAREMES[anneeRevenus]);
+    }
+    await attendre(() => {
+      o.fixture.detectChanges();
+      return !!element(o.page, 'confirmation-avis') || !!element(o.page, 'refus-avis');
+    });
+    await o.rafraichir();
+    return o;
+  }
+
+  it('recette dev, avis flou : total différent de la somme du détail (3 050 €) : plafond vide, « Plafond illisible »', async () => {
+    const o = await scanne(TEXTE_OCR.replace('2026 | 3 950 €', '2026 | 3 050 €'), 2025);
+    expect(element<HTMLInputElement>(o.page, 'plafond-avis')!.value).toBe('');
+    expect(texte(o.page, 'plafond-illisible')).toBe('Plafond illisible sur votre avis : saisissez-le.');
+    expect(element(o.page, 'plafond-introuvable')).toBeNull();
+    expect(element<HTMLInputElement>(o.page, 'annee-avis')!.value).toBe('2026');
+    expect(element<HTMLSelectElement>(o.page, 'tmi-avis')!.value).toBe('11');
+    // Une fois saisi, le plafond n'est plus signalé illisible.
+    saisir(element<HTMLInputElement>(o.page, 'plafond-avis')!, '3950');
+    await o.rafraichir();
+    expect(element(o.page, 'plafond-illisible')).toBeNull();
+  });
+
+  it('recette dev, avis trop flou : ressemble à un avis mais rien de sûr : « trop flou », pas « n’est pas reconnu »', async () => {
+    const peuLisible = await scanne("AVIS D'IMPOT 72026\nHeaven tr; pots 27 400 €\nPLAFOND DE DEDUC TION", null);
+    expect(texte(peuLisible.page, 'refus-avis')).toBe(TROP_FLOU);
+    TestBed.resetTestingModule();
+    const rienDeSur = await scanne("AVIS D'IMPOT\nIMPOT SUR LE REVENU\nNorntre de parts 100", null);
+    expect(texte(rienDeSur.page, 'refus-avis')).toBe(TROP_FLOU);
+    expect(element(rienDeSur.page, 'confirmation-avis')).toBeNull();
+  });
+
+  it('image qui ne ressemble pas à un avis : « n’est pas reconnu »', async () => {
+    const o = await scanne('RELEVE DE COMPTE\nSolde 1 250,00 €', null);
+    expect(texte(o.page, 'refus-avis')).toBe("Ce document n'est pas reconnu comme un avis d'imposition. Vous pouvez saisir votre plafond vous-même.");
+  });
+
   it('scénario 6 : PDF qui n’est pas un avis, fichier de plus de 10 Mo ou pas un PDF : message, rien d’envoyé', async () => {
     const message = "Ce document n'est pas reconnu comme un avis d'imposition. Vous pouvez saisir votre plafond vous-même.";
     const o = await ouvrir();
@@ -279,6 +339,8 @@ describe('ImportAvis (CU-545, PER-26)', () => {
     // Ligne « Plafond restant » masquée, comme sur la page « Ma situation fiscale » (décision PO du 11/12/2026).
     expect(element(o.page, 'aide-plafond-restant')).toBeNull();
     expect(texte(o.page, 'message-70-ans')).toBe('Depuis 2026, les versements effectués à partir de 70 ans ne sont plus déductibles.');
+    // Recette dev : économie affichée 0 € : pas de mention « le montant est surestimé… ».
+    expect(element(o.page, 'mention-estimation')).toBeNull();
   });
 
   it('scénario 9 : avis revenus 2024 : barème 2024 (TMI 30 %) et message sur les versements de 2025', async () => {

@@ -40,10 +40,11 @@ class FiscaliteTestControllerTest {
 	}
 
 	@Test
-	@DisplayName("Les 6 avis fictifs existent, sont des PDF marqués SPÉCIMEN, téléchargés en pièce jointe")
+	@DisplayName("Les 9 avis fictifs existent, sont des PDF marqués SPÉCIMEN, téléchargés en pièce jointe")
 	void avisFictifs() throws IOException {
-		assertThat(routes.avisFictifs()).hasSize(6).extracting(FiscaliteTestController.AvisFictif::fichier)
-				.contains("avis-fictif-scanne-2025.pdf", "document-fictif-non-avis.pdf");
+		assertThat(routes.avisFictifs()).hasSize(9).extracting(FiscaliteTestController.AvisFictif::fichier)
+				.contains("avis-fictif-scanne-2025.pdf", "document-fictif-non-avis.pdf", "avis-fictif-scanne-flou-leger-2025.pdf",
+						"avis-fictif-scanne-flou-moyen-2025.pdf", "avis-fictif-scanne-basse-resolution-2025.pdf");
 		for (var avis : routes.avisFictifs()) {
 			var reponse = routes.avisFictif(avis.fichier());
 			assertThat(reponse.getStatusCode()).isEqualTo(HttpStatus.OK);
@@ -52,7 +53,7 @@ class FiscaliteTestControllerTest {
 					.contains(avis.fichier());
 			byte[] pdf = reponse.getBody();
 			assertThat(new String(pdf, 0, 5, StandardCharsets.ISO_8859_1)).isEqualTo("%PDF-");
-			assertThat(pdf.length).isLessThan(200_000);
+			assertThat(pdf.length).isLessThan(250_000); // image floue : se compresse moins bien
 		}
 	}
 

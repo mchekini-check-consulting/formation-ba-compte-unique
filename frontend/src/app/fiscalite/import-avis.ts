@@ -8,12 +8,15 @@ import {
   MESSAGE_70_ANS,
   Methode,
   NON_RECONNU,
+  TROP_FLOU,
+  ValeursAvis,
   calculerTmi,
   economieEstimee,
   estAvis,
   lireValeurs,
   messageAnneePassee,
   refusFichier,
+  ressembleAvis,
 } from './avis-imposition';
 import { FiscaliteService, SituationFiscale, TMI } from './fiscalite';
 import { BIBLIOTHEQUES, Bibliotheques, lireAvis } from './lecture-avis';
@@ -73,7 +76,11 @@ const ESTIMATION =
               [value]="plafond()" (input)="plafond.set(valeur($event))" />
           </label>
           @if (plafonds().length === 0 && plafond() === '') {
-            <p class="aide" data-test="plafond-introuvable">Plafond introuvable sur votre avis : saisissez-le.</p>
+            @if (plafondIllisible()) {
+              <p class="aide" data-test="plafond-illisible">Plafond illisible sur votre avis : saisissez-le.</p>
+            } @else {
+              <p class="aide" data-test="plafond-introuvable">Plafond introuvable sur votre avis : saisissez-le.</p>
+            }
           }
           <label for="annee-avis">Année des versements concernés
             <input id="annee-avis" name="annee" type="number" inputmode="numeric" data-test="annee-avis"
@@ -123,7 +130,10 @@ const ESTIMATION =
           @if (s.apres70Ans) {
             <p class="info" role="status" data-test="message-70-ans">{{ message70Ans }}</p>
           }
-          <p class="aide" data-test="mention-estimation">{{ estimation }}</p>
+          <!-- Recette dev CU-545 : mention masquée quand l'économie affichée est 0 € (cas 70 ans). -->
+          @if (economie() !== 0) {
+            <p class="aide" data-test="mention-estimation">{{ estimation }}</p>
+          }
         </div>
       }
     </section>
@@ -170,6 +180,7 @@ export class ImportAvis {
   protected readonly envoi = signal(false);
   protected readonly methode = signal<Methode>('TEXTE');
   protected readonly plafonds = signal<number[]>([]);
+  protected readonly plafondIllisible = signal(false);
   protected readonly declarant = signal<number | null>(null);
   protected readonly plafond = signal('');
   protected readonly annee = signal<number | null>(null);
@@ -213,15 +224,20 @@ export class ImportAvis {
     try {
       const lecture = await lireAvis(fichier, (p) => this.progression.set(Math.round(p * 100)), this.bibliotheques());
       if (!estAvis(lecture.lignes)) {
-        this.refuser();
+        this.refuser(lecture.methode === 'OCR' && ressembleAvis(lecture.lignes) ? TROP_FLOU : NON_RECONNU);
         return;
       }
-      const valeurs = lireValeurs(lecture.lignes);
+      const valeurs = lireValeurs(lecture.lignes, { methode: lecture.methode, anneeEnCours: this.anneeEnCours() });
+      if (lecture.methode === 'OCR' && rienDeLu(valeurs)) {
+        this.refuser(TROP_FLOU);
+        return;
+      }
       // Le revenu et le nombre de parts ne servent qu'ici : ils ne sont ni gardés, ni affichés, ni envoyés.
       const bareme = valeurs.anneeRevenus === null ? null : await this.bareme(valeurs.anneeRevenus);
       const tmi = calculerTmi(valeurs.revenuNetImposable, valeurs.nombreParts, bareme);
       this.methode.set(lecture.methode);
       this.plafonds.set(valeurs.plafonds);
+      this.plafondIllisible.set(valeurs.plafondIllisible);
       this.plafond.set(valeurs.plafonds.length === 1 ? this.texte(valeurs.plafonds[0]) : '');
       this.annee.set(valeurs.anneePlafond);
       this.anneeRevenus.set(valeurs.anneeRevenus);
@@ -291,14 +307,15 @@ export class ImportAvis {
     return String(euros).replace('.', ',');
   }
 
-  private refuser(): void {
+  private refuser(message = NON_RECONNU): void {
     this.etape.set('choix');
-    this.refus.set(NON_RECONNU);
+    this.refus.set(message);
   }
 
   /** Après l'enregistrement, plus rien de l'avis ne reste en mémoire (seule la situation enregistrée est affichée). */
   private effacerValeurs(): void {
     this.plafonds.set([]);
+    this.plafondIllisible.set(false);
     this.declarant.set(null);
     this.plafond.set('');
     this.annee.set(null);
@@ -316,4 +333,9 @@ export class ImportAvis {
     this.envisage.set('');
     this.methode.set('TEXTE');
   }
+}
+
+/** Image lue comme un avis mais dont aucune valeur utile n'est sûre : trop floue (rien à proposer à la cliente). */
+function rienDeLu(v: ValeursAvis): boolean {
+  return v.plafonds.length === 0 && v.anneePlafond === null && v.revenuNetImposable === null && v.nombreParts === null;
 }
