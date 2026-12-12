@@ -243,7 +243,10 @@ describe('ImportAvis (CU-545, PER-26)', () => {
     await deposer(o, new File([await octets('avis-fictif-scanne-flou-moyen-2025.pdf')], 'scan.pdf', { type: 'application/pdf' }));
     if (anneeRevenus !== null) {
       let demande: TestRequest[] = [];
-      await attendre(() => (demande = o.http.match(`${URL}/bareme/${anneeRevenus}`)).length === 1);
+      await attendre(() => {
+        demande = o.http.match(`${URL}/bareme/${anneeRevenus}`);
+        return demande.length === 1;
+      });
       demande[0].flush(BAREMES[anneeRevenus]);
     }
     await attendre(() => {

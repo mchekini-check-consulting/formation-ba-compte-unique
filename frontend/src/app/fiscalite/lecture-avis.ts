@@ -103,13 +103,18 @@ export const BIBLIOTHEQUES: Bibliotheques = {
       // « blocks » : mots avec leur confiance, ligne par ligne (le texte seul ne dit pas ce qui est douteux).
       lire: async (image: HTMLCanvasElement) => {
         const { data } = await worker.recognize(image, {}, { text: false, blocks: true });
-        return (data.blocks ?? []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.map((l) =>
-          l.words.map((w) => ({ texte: w.text, confiance: w.confidence, x0: w.bbox.x0, x1: w.bbox.x1, hauteur: w.bbox.y1 - w.bbox.y0 })))));
+        const lignes = (data.blocks ?? []).flatMap((b) => b.paragraphs).flatMap((p) => p.lines);
+        return lignes.map((l) => l.words.map(motOcr));
       },
       arreter: () => worker.terminate(),
     };
   },
 };
+
+/** Un mot de Tesseract.js : texte, confiance et position. */
+function motOcr(w: { text: string; confidence: number; bbox: { x0: number; x1: number; y0: number; y1: number } }): MotOcr {
+  return { texte: w.text, confiance: w.confidence, x0: w.bbox.x0, x1: w.bbox.x1, hauteur: w.bbox.y1 - w.bbox.y0 };
+}
 /* v8 ignore stop */
 
 /**
