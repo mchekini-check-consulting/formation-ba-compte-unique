@@ -69,11 +69,15 @@ public final class ReglesIdentite {
 	/** Carte nationale d'identité française délivrée à une majeure entre le 02/01/2004 et le 31/12/2013. */
 	public static boolean carteProlongee(LocalDate imprimee, TypePiece type, Nationalite nationalite,
 			LocalDate naissance) {
-		if (type != TypePiece.CARTE_NATIONALE_IDENTITE || nationalite != Nationalite.FRANCE || naissance == null
-				|| imprimee.isBefore(PROLONGATION_DEBUT) || imprimee.isAfter(PROLONGATION_FIN)) {
+		boolean carteFrancaise = type == TypePiece.CARTE_NATIONALE_IDENTITE && nationalite == Nationalite.FRANCE;
+		if (!carteFrancaise || naissance == null || !imprimeePendantLaProlongation(imprimee)) {
 			return false;
 		}
 		return !naissance.plusYears(AGE_MAJORITE).isAfter(imprimee.minusYears(DUREE_CARTE_ANS));
+	}
+
+	private static boolean imprimeePendantLaProlongation(LocalDate imprimee) {
+		return !imprimee.isBefore(PROLONGATION_DEBUT) && !imprimee.isAfter(PROLONGATION_FIN);
 	}
 
 	/** Dernier jour de validité : la date imprimée, ou la date imprimée + 5 ans pour une carte prolongée. */

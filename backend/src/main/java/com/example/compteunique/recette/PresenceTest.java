@@ -43,6 +43,25 @@ public class PresenceTest {
 
 	@Transactional(readOnly = true)
 	public List<DossierEnAttente> enAttente() {
+		return listerEnAttente();
+	}
+
+	/** Valide l'étape pour ce dossier, comme si le selfie était conforme, et l'inscrit au journal de recette. */
+	@Transactional
+	public void passer(String reference) {
+		boolean enAttente = listerEnAttente().stream().anyMatch(d -> d.reference().equals(reference));
+		if (!enAttente) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, PAS_EN_ATTENTE);
+		}
+		String resultat = bouchon.selfieConforme(reference);
+		if (!CORRESPONDANCE.equals(resultat)) {
+			throw new BouchonSelfie.SansReponse(null);
+		}
+		journal.enregistrer(PAGE, "Dossier " + reference + " : vérification de présence", "en attente",
+				"passée (selfie conforme simulé)");
+	}
+
+	private List<DossierEnAttente> listerEnAttente() {
 		List<String> references = bouchon.presencesEnAttente().stream().map(BouchonSelfie.EnAttente::dossierId)
 				.toList();
 		if (references.isEmpty()) {
@@ -53,21 +72,6 @@ public class PresenceTest {
 				.sorted(Comparator.comparing(DossierEnAttente::commenceLe,
 						Comparator.nullsLast(Comparator.reverseOrder())))
 				.toList();
-	}
-
-	/** Valide l'étape pour ce dossier, comme si le selfie était conforme, et l'inscrit au journal de recette. */
-	@Transactional
-	public void passer(String reference) {
-		boolean enAttente = enAttente().stream().anyMatch(d -> d.reference().equals(reference));
-		if (!enAttente) {
-			throw new ResponseStatusException(HttpStatus.NOT_FOUND, PAS_EN_ATTENTE);
-		}
-		String resultat = bouchon.selfieConforme(reference);
-		if (!CORRESPONDANCE.equals(resultat)) {
-			throw new BouchonSelfie.SansReponse(null);
-		}
-		journal.enregistrer(PAGE, "Dossier " + reference + " : vérification de présence", "en attente",
-				"passée (selfie conforme simulé)");
 	}
 
 }

@@ -15,16 +15,23 @@
   <div class="calendrier" role="dialog" [id]="idCalendrier()" [attr.aria-label]="'Calendrier : ' + libelle()" (keydown)="echap($event)">
     <div class="entete">
       <button type="button" class="precedent" aria-label="Mois précédent" (click)="decaler(-1)">‹</button>
-      <select aria-label="Mois" (change)="changerMois($event)">
+      <!-- Libellés visibles (RGAA, SonarQube : le nom accessible fait partie du libellé visible). -->
+      <div class="liste">
+        <label [for]="idCalendrier() + '-mois'">Mois</label>
+      <select [id]="idCalendrier() + '-mois'" (change)="changerMois($event)">
         @for (m of mois; track $index) {
           <option [value]="$index" [selected]="$index === focus().getMonth()">{{ m }}</option>
         }
       </select>
-      <select aria-label="Année" (change)="changerAnnee($event)">
+      </div>
+      <div class="liste">
+        <label [for]="idCalendrier() + '-annee'">Année</label>
+      <select [id]="idCalendrier() + '-annee'" (change)="changerAnnee($event)">
         @for (a of annees(); track a) {
           <option [value]="a" [selected]="a === focus().getFullYear()">{{ a }}</option>
         }
       </select>
+      </div>
       <button type="button" class="suivant" aria-label="Mois suivant" (click)="decaler(1)">›</button>
     </div>
     <p class="visually-hidden" aria-live="polite">{{ titre() }}</p>

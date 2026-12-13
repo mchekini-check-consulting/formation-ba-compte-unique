@@ -40,7 +40,7 @@ class BouchonSelfieHttp implements BouchonSelfie {
 	@SuppressWarnings("PMD.AvoidCatchingGenericException") // toute erreur d'appel est une absence de réponse
 	public List<EnAttente> presencesEnAttente() {
 		try {
-			EnAttente[] liste = client().get().uri("/stripe-identity/recette/presences-en-attente").retrieve()
+			EnAttente[] liste = appel().get().uri("/stripe-identity/recette/presences-en-attente").retrieve()
 					.body(EnAttente[].class);
 			return liste == null ? List.of() : Arrays.asList(liste);
 		} catch (RuntimeException erreur) {
@@ -53,7 +53,7 @@ class BouchonSelfieHttp implements BouchonSelfie {
 	public String selfieConforme(String dossierId) {
 		ReponseSelfie reponse;
 		try {
-			reponse = client().post().uri("/stripe-identity/verifications-selfie")
+			reponse = appel().post().uri("/stripe-identity/verifications-selfie")
 					.contentType(MediaType.APPLICATION_JSON).body(new DemandeSelfie(dossierId, SELFIE_CONFORME))
 					.retrieve().body(ReponseSelfie.class);
 		} catch (RuntimeException erreur) {
@@ -65,7 +65,7 @@ class BouchonSelfieHttp implements BouchonSelfie {
 		return reponse.resultat();
 	}
 
-	private RestClient client() {
+	private RestClient appel() {
 		if (client == null) {
 			throw new SansReponse(null);
 		}

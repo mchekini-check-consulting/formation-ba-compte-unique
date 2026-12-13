@@ -362,7 +362,7 @@ describe('EtapeIdentite', () => {
       ]);
       boutons[0].click();
       await fixture.whenStable();
-      const annees = [...page.querySelectorAll<HTMLOptionElement>('.calendrier select[aria-label=Année] option')];
+      const annees = [...page.querySelectorAll<HTMLOptionElement>('.calendrier [id$="-annee"] option')];
       const cetteAnnee = new Date().getFullYear();
       expect(Number(annees[0].value)).toBe(cetteAnnee - 120);
       expect(Number(annees.at(-1)!.value)).toBe(cetteAnnee - 18);

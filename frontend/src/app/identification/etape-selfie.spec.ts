@@ -166,8 +166,9 @@ describe('EtapeSelfie', () => {
       await cliquer('Démarrer la caméra');
       await cliquer('Vérifier mon selfie');
       await vi.advanceTimersByTimeAsync(DELAI_SONDAGE_MS);
-      http.expectNone(DERNIER);
+      expect(http.match(DERNIER)).toHaveLength(0);
       http.expectOne(URL).flush({ resultat: 'CORRESPONDANCE', score: 96, suite: 'POURSUIVRE', statutDossier: 'EN_COURS_DE_VERIFICATION', message: null });
+      expect(validee).toBe(true);
     });
 
     it('outils de test désactivés (préproduction, production) : aucune lecture', async () => {
@@ -176,7 +177,8 @@ describe('EtapeSelfie', () => {
       fixture.detectChanges();
       await fixture.whenStable();
       await vi.advanceTimersByTimeAsync(DELAI_SONDAGE_MS * 3);
-      http.expectNone(DERNIER);
+      expect(http.match(DERNIER)).toHaveLength(0);
+      expect(validee).toBe(false);
     });
   });
 });

@@ -126,7 +126,9 @@
   .bouton-calendrier { flex: none; display: grid; place-items: center; width: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--accent); cursor: pointer; }
   .calendrier { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; width: 300px; max-width: 90vw; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(11, 37, 69, .18); padding: 12px; }
   .calendrier .entete { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
-  .calendrier .entete select { flex: 1; padding: 6px 8px; }
+  .calendrier .entete .liste { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .calendrier .entete .liste label { font-size: 12px; color: var(--muted); }
+  .calendrier .entete select { padding: 6px 8px; font-size: 14px; color: var(--fg); }
   .calendrier .entete button, .calendrier .fermer { font: inherit; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); cursor: pointer; padding: 4px 10px; }
   .calendrier table { width: 100%; border-collapse: collapse; text-align: center; }
   .calendrier th { font-size: 12px; color: var(--muted); font-weight: 600; padding: 4px 0; }
