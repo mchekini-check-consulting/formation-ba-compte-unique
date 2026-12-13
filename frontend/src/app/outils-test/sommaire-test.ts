@@ -15,6 +15,8 @@ export const PAGES_DE_TEST: { parcours: string; note?: string; pages: PageDeTest
     note: 'Contrôle gel des avoirs et PPE : identités « Test Sanctionné », « Test PEP » et « Test Conforme ». Signature : codes 111111 (valide), 000000 (faux), 999999 (expiré).',
     pages: [
       { lien: '/test/scenarios', ancre: 'ouverture-compte', libelle: 'Bouchons de l’ouverture de compte (identité, pièce, selfie, signature)' },
+      // PO, 13/12/2026 : poste sans caméra.
+      { lien: '/test/presence', libelle: 'Passer la vérification de présence' },
       { lien: '/test/sms', libelle: 'SMS envoyés : code de signature, lien d’activation' },
       { lien: '/test/emails', libelle: 'E-mails envoyés : identifiant' },
     ],

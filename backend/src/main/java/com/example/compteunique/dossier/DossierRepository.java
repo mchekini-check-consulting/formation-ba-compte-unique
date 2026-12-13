@@ -2,6 +2,7 @@ package com.example.compteunique.dossier;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -14,6 +15,9 @@ import com.example.compteunique.dossier.Categories.StatutDossier;
 public interface DossierRepository extends JpaRepository<Dossier, Long> {
 
 	Optional<Dossier> findByReference(String reference);
+
+	/** Outils de recette (/test/presence) : dossiers parmi ces références, dans ce statut. */
+	List<Dossier> findByReferenceInAndStatut(Collection<String> references, StatutDossier statut);
 
 	/**
 	 * CU-9 : dossiers de la même personne (même pièce OU même identité), hors la demande en cours.

@@ -170,8 +170,56 @@ class DossierServiceTest {
 
 	@Test
 	void pieceExpireeRefusee() {
-		IdentiteRequete expiree = avecDates(LocalDate.of(1990, 5, 14), LocalDate.of(2026, 11, 4));
-		assertRefus(HttpStatus.BAD_REQUEST, () -> service.renseignerIdentite(REF, expiree));
+		IdentiteRequete expiree = avecDates(LocalDate.of(1990, 5, 14), LocalDate.of(2026, 11, 3));
+		ResponseStatusException erreur = assertThrows(ResponseStatusException.class,
+				() -> service.renseignerIdentite(REF, expiree));
+		assertEquals(ReglesIdentite.PIECE_EXPIREE, erreur.getReason());
+	}
+
+	@Test
+	void pieceValableJusquAuJourDeSonExpiration() {
+		when(dossiers.findByReference(REF)).thenReturn(Optional.empty());
+		IdentiteRequete dernierJour = avecDates(LocalDate.of(1990, 5, 14), LocalDate.of(2026, 11, 4));
+		assertEquals(StatutDossier.EN_COURS_DE_VERIFICATION, service.renseignerIdentite(REF, dernierJour).statut());
+	}
+
+	@Test
+	void carteDIdentiteFrancaiseProlongeeAcceptee() {
+		// Imprimée le 30/06/2022 (délivrée le 30/06/2012 à une majeure) : valable jusqu'au 30/06/2027.
+		when(dossiers.findByReference(REF)).thenReturn(Optional.empty());
+		IdentiteRequete prolongee = avecDates(LocalDate.of(1990, 5, 14), LocalDate.of(2022, 6, 30));
+		assertEquals(StatutDossier.EN_COURS_DE_VERIFICATION, service.renseignerIdentite(REF, prolongee).statut());
+	}
+
+	@Test
+	void dateDeNaissanceFutureOuDePlusDe120AnsRefusee() {
+		ResponseStatusException future = assertThrows(ResponseStatusException.class,
+				() -> service.renseignerIdentite(REF, avecDates(LocalDate.of(2026, 11, 5), LocalDate.of(2031, 6, 30))));
+		assertEquals(ReglesIdentite.NAISSANCE_INVALIDE, future.getReason());
+		ResponseStatusException tropAgee = assertThrows(ResponseStatusException.class,
+				() -> service.renseignerIdentite(REF, avecDates(LocalDate.of(1906, 11, 3), LocalDate.of(2031, 6, 30))));
+		assertEquals(ReglesIdentite.NAISSANCE_INVALIDE, tropAgee.getReason());
+	}
+
+	@Test
+	void mineureRefuseeAvecLeMessageDuPo() {
+		ResponseStatusException erreur = assertThrows(ResponseStatusException.class,
+				() -> service.renseignerIdentite(REF, avecDates(LocalDate.of(2008, 11, 5), LocalDate.of(2031, 6, 30))));
+		assertEquals(ReglesIdentite.MINEURE, erreur.getReason());
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "00000,France", "00999,France", "99000,France", "0999,Belgique", "00,Autre pays" })
+	void codePostalInvalideRefuseMemeEnvoyeQuandMeme(String codePostal, String pays) {
+		IdentiteRequete i = identite();
+		IdentiteRequete adresse = new IdentiteRequete(i.civilite(), i.nomNaissance(), i.nomUsage(), i.prenoms(),
+				i.dateNaissance(), i.communeNaissance(), i.paysNaissance(), i.nationalite(), i.voie(), i.complement(),
+				codePostal, i.ville(), pays, i.email(), i.mobile(), i.fixe(), i.typePiece(), i.numeroPiece(),
+				i.dateExpiration());
+		ResponseStatusException erreur = assertThrows(ResponseStatusException.class,
+				() -> service.renseignerIdentite(REF, adresse));
+		assertEquals(ReglesIdentite.CODE_POSTAL_INVALIDE, erreur.getReason());
+		verify(dossiers, never()).save(any(Dossier.class));
 	}
 
 	@ParameterizedTest

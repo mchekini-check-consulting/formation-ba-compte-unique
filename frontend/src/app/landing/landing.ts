@@ -1,5 +1,5 @@
 import { ViewportScroller } from '@angular/common';
-import { Component, Injector, afterNextRender, inject, signal } from '@angular/core';
+import { Component, ElementRef, Injector, afterNextRender, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { map } from 'rxjs';
@@ -27,6 +27,7 @@ const ETAPE_SIGNATURE = 5;
 // budget de taille d'un composant.
 @Component({
   selector: 'app-landing',
+  host: { '(window:popstate)': 'retourNavigateur()', '(window:beforeunload)': 'avantDeQuitterLaPage($event)' },
   imports: [RouterLink, EtapeIdentite, EtapePiece, EtapeSelfie, EtapeQuestions, EtapeSignature, EtapeCompteOuvert],
   templateUrl: './landing.html',
 })
@@ -35,6 +36,7 @@ export class Landing {
   private readonly defilement = inject(ViewportScroller);
   private readonly ouvertures = inject(OuvertureService);
   private readonly dossiers = inject(DossierService);
+  private readonly hote = inject<ElementRef<HTMLElement>>(ElementRef);
   /** CU-27 critère 5 : fiche Livret A alimentée par les paramètres uniques du Livret A. */
   protected readonly livretA = {
     taux: TAUX_LIVRET_A,
@@ -62,6 +64,23 @@ export class Landing {
   protected readonly annulation = signal<string | null>(null);
   /** Résultat des contrôles sanctions et PEP, quand ce sont eux qui ont annulé la demande. */
   protected readonly controlesAnnulation = signal<Controles | null>(null);
+  /** La cliente a saisi une information à l'étape 1 (PO, 13/12/2026 : confirmation avant de quitter). */
+  readonly saisieCommencee = signal(false);
+  /** Sortie en attente de la réponse de la cliente (« Rester » ou « Quitter »). */
+  protected readonly sortieDemandee = signal<(() => void) | null>(null);
+  /**
+   * Des informations seraient perdues : une saisie a commencé (ou l'étape 1 est passée), et le parcours n'est ni annulé
+   * ni terminé (compte ouvert).
+   */
+  protected readonly confirmationNecessaire = computed(
+    () =>
+      this.parcoursOuvert() &&
+      !this.annulation() &&
+      this.etape() < DERNIERE_ETAPE &&
+      (this.saisieCommencee() || this.etape() > 1),
+  );
+  /** Entrée ajoutée à l'historique du navigateur à l'ouverture du parcours : la flèche « précédent » y revient. */
+  private entreeHistorique = false;
   // Position de défilement de la landing au moment d'ouvrir le parcours (CUB-7 : le retour
   // au site ramène le visiteur là où il était).
   private positionDefilement = 0;
@@ -89,7 +108,12 @@ export class Landing {
     this.identite.set(null);
     this.annulation.set(null);
     this.controlesAnnulation.set(null);
+    this.saisieCommencee.set(false);
     this.parcoursOuvert.set(true);
+    if (!this.entreeHistorique) {
+      history.pushState(history.state, '', location.href);
+      this.entreeHistorique = true;
+    }
     const enSignature = dossierEnSignature();
     if (enSignature) {
       this.reprendreLaSignature(enSignature);
@@ -133,16 +157,102 @@ export class Landing {
     }
     event.preventDefault();
     const rubrique = lien.getAttribute('href')!.slice(1);
-    this.parcoursOuvert.set(false);
-    afterNextRender(() => this.defilement.scrollToAnchor(rubrique), { injector: this.injector });
+    this.demanderSortie(() => {
+      this.quitterLeParcours();
+      afterNextRender(() => this.defilement.scrollToAnchor(rubrique), { injector: this.injector });
+    });
   }
 
   protected fermerParcours(event?: Event): void {
     event?.preventDefault();
+    this.demanderSortie(() => {
+      this.quitterLeParcours();
+      const position = this.positionDefilement;
+      // La landing doit être réaffichée avant de pouvoir y redéfiler.
+      afterNextRender(() => window.scrollTo(0, position), { injector: this.injector });
+    });
+  }
+
+  /**
+   * PO, 13/12/2026 : la saisie n'est jamais effacée sans l'accord de la cliente. S'il y a de quoi perdre, la sortie
+   * attend sa réponse ; sinon elle a lieu tout de suite.
+   */
+  private demanderSortie(sortie: () => void): void {
+    if (!this.confirmationNecessaire()) {
+      sortie();
+      return;
+    }
+    this.sortieDemandee.set(sortie);
+    afterNextRender(() => this.hote.nativeElement.querySelector<HTMLButtonElement>('.dialogue-sortie .rester')?.focus(), {
+      injector: this.injector,
+    });
+  }
+
+  protected rester(): void {
+    this.sortieDemandee.set(null);
+  }
+
+  protected quitter(): void {
+    const sortie = this.sortieDemandee();
+    this.sortieDemandee.set(null);
+    sortie?.();
+  }
+
+  /** Fenêtre de confirmation : Échap = « Rester » ; Tab reste entre les deux boutons (RGAA). */
+  protected clavierDialogue(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      this.rester();
+      return;
+    }
+    if (event.key !== 'Tab') {
+      return;
+    }
+    const boutons = [...this.hote.nativeElement.querySelectorAll<HTMLButtonElement>('.dialogue-sortie button')];
+    const premier = boutons[0];
+    const dernier = boutons.at(-1);
+    if (event.shiftKey && document.activeElement === premier) {
+      event.preventDefault();
+      dernier?.focus();
+    } else if (!event.shiftKey && document.activeElement === dernier) {
+      event.preventDefault();
+      premier?.focus();
+    }
+  }
+
+  /** Flèche « précédent » du navigateur pendant le parcours : même confirmation qu'un lien. */
+  protected retourNavigateur(): void {
+    if (!this.entreeHistorique) {
+      return;
+    }
+    this.entreeHistorique = false;
+    if (!this.parcoursOuvert()) {
+      return;
+    }
+    if (this.confirmationNecessaire()) {
+      // La cliente reste sur le parcours tant qu'elle n'a pas répondu : l'entrée d'historique est remise.
+      history.pushState(history.state, '', location.href);
+      this.entreeHistorique = true;
+    }
+    this.demanderSortie(() => this.quitterLeParcours());
+  }
+
+  /** Fermeture ou rechargement de l'onglet : le navigateur affiche son propre avertissement (texte non modifiable). */
+  protected avantDeQuitterLaPage(event: BeforeUnloadEvent): void {
+    if (this.confirmationNecessaire()) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  }
+
+  private quitterLeParcours(): void {
     this.parcoursOuvert.set(false);
-    const position = this.positionDefilement;
-    // La landing doit être réaffichée avant de pouvoir y redéfiler.
-    afterNextRender(() => window.scrollTo(0, position), { injector: this.injector });
+    this.saisieCommencee.set(false);
+    if (this.entreeHistorique) {
+      // Retire l'entrée ajoutée à l'ouverture ; le retour qu'elle déclenche est ignoré (retourNavigateur).
+      this.entreeHistorique = false;
+      history.back();
+    }
   }
 
   protected identiteValidee(identite: Identite): void {

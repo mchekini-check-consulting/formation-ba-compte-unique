@@ -177,6 +177,12 @@ html {
   .pnav { display: flex; gap: 10px; margin-top: 20px; }
   .pbtn { border: none; background: linear-gradient(120deg, var(--blue), var(--blue2)); color: #fff; padding: 13px 22px; border-radius: 12px; font-weight: 700; font-size: 14.5px; cursor: pointer; }
   .pbtn.ghost { background: #fff; color: var(--navy); border: 1px solid var(--line); }
+  // Confirmation avant de quitter le parcours (PO, 13/12/2026).
+  .fond-dialogue { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(11, 37, 69, .45); padding: 16px; }
+  .dialogue-sortie { background: #fff; border-radius: 16px; padding: 22px; max-width: 440px; box-shadow: 0 18px 40px rgba(11, 37, 69, .25); }
+  .dialogue-sortie p { margin: 0 0 16px; font-size: 16px; font-weight: 700; color: var(--navy); }
+  .dialogue-sortie .pnav { justify-content: flex-end; margin-top: 0; }
+  .dialogue-sortie .pbtn:focus-visible { outline: 3px solid var(--navy); outline-offset: 2px; }
   .price { font-size: 13px; background: #eef5ff; color: #24406e; padding: 8px 12px; border-radius: 10px; display: inline-block; margin-top: 8px; }
   .mock { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 6px 18px; }
   .mock .row { display: flex; justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--line); font-size: 15px; }

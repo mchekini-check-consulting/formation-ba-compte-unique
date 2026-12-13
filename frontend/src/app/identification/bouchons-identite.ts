@@ -34,6 +34,9 @@ export interface SaisieIdentite {
   prenoms: string;
   dateNaissance: string;
   dateExpiration: string;
+  /** Exception des cartes d'identité françaises prolongées de 5 ans (PO, 13/12/2026) ; absents pour le Livret A. */
+  typePiece?: string;
+  nationalite?: string;
 }
 
 export interface VerificationDocumentReponse {
@@ -142,6 +145,17 @@ export class BouchonsIdentiteService {
   /** CU-295 : interrogation de l'administration fiscale sur la détention d'un Livret A (bouchon). */
   interrogerAdministrationFiscale(interrogation: InterrogationFiscale): Observable<ReponseFiscale> {
     return this.http.post<ReponseFiscale>(`${this.base}/administration-fiscale/interrogations`, interrogation);
+  }
+
+  /**
+   * Outils de recette (PO, 13/12/2026) : dernier résultat de selfie enregistré pour le dossier, par exemple après
+   * « Passer la vérification de présence » sur /test/presence. 404 tant qu'il n'y en a pas, et hors local, dev et
+   * qualif.
+   */
+  dernierSelfie(dossierId: string): Observable<Pick<VerificationSelfieReponse, 'resultat'>> {
+    return this.http.get<Pick<VerificationSelfieReponse, 'resultat'>>(
+      `${this.base}/stripe-identity/verifications-selfie/${encodeURIComponent(dossierId)}/dernier`,
+    );
   }
 
   /** selfie : code d'un selfie de test du bouchon (aucune image n'est envoyée). */

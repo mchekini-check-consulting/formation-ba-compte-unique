@@ -5,10 +5,11 @@
     <div class="barre-haut">
       <div class="logo">Hi-Tech<span>Bank</span></div>
       <div class="top">
+        <!-- PO, 13/12/2026 : pendant le parcours, « Ouvrir mon compte » est masqué (un clic effaçait la saisie). -->
         @if (!parcoursOuvert()) {
           <a class="btn o" routerLink="/connexion">Me connecter</a>
+          <a class="btn p cta" href="#parcours" (click)="ouvrirParcours($event)">Ouvrir mon compte</a>
         }
-        <a class="btn p cta" href="#parcours" (click)="ouvrirParcours($event)">Ouvrir mon compte</a>
       </div>
     </div>
     <nav aria-label="Rubriques du site" (click)="allerALaRubrique($event)">
@@ -280,7 +281,7 @@
           @switch (etape()) {
             @case (1) {
               <div class="pv on">
-                <app-etape-identite [dossierId]="dossierId" [initiale]="identite()" (valide)="identiteValidee($event)" (annule)="annuler($event.message, $event.controles)" (reprise)="reprendreLeDossier($event)" (retour)="precedent()" />
+                <app-etape-identite [dossierId]="dossierId" [initiale]="identite()" (valide)="identiteValidee($event)" (annule)="annuler($event.message, $event.controles)" (reprise)="reprendreLeDossier($event)" (retour)="precedent()" (modifiee)="saisieCommencee.set(true)" />
               </div>
             }
             @case (2) {
@@ -313,4 +314,17 @@
       </div>
     }
   </main>
+
+  @if (sortieDemandee()) {
+    <!-- PO, 13/12/2026 : jamais d'effacement de la saisie sans l'accord de la cliente. -->
+    <div class="fond-dialogue">
+      <div class="dialogue-sortie" role="alertdialog" aria-modal="true" aria-labelledby="titre-sortie" (keydown)="clavierDialogue($event)">
+        <p id="titre-sortie">Les informations saisies seront perdues. Voulez-vous quitter ?</p>
+        <div class="pnav">
+          <button type="button" class="pbtn ghost rester" (click)="rester()">Rester</button>
+          <button type="button" class="pbtn quitter" (click)="quitter()">Quitter</button>
+        </div>
+      </div>
+    </div>
+  }
 </div>

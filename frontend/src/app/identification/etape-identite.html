@@ -50,7 +50,9 @@
           <input id="id-prenoms" autocomplete="given-name" [value]="identite().prenoms" (input)="maj('prenoms', $event)" [attr.aria-invalid]="!!erreurs().prenoms" [attr.aria-describedby]="erreurs().prenoms ? 'id-prenoms-erreur' : null">
           <app-erreur-champ pour="id-prenoms" [message]="erreurs().prenoms" /></div>
         <div class="field"><label for="id-dateNaissance">Date de naissance <span class="req">*</span></label>
-          <input id="id-dateNaissance" class="mono" placeholder="JJ/MM/AAAA" [value]="identite().dateNaissance" (input)="maj('dateNaissance', $event)" [attr.aria-invalid]="!!erreurs().dateNaissance" [attr.aria-describedby]="erreurs().dateNaissance ? 'id-dateNaissance-erreur' : null">
+          <app-champ-date idChamp="id-dateNaissance" libelle="date de naissance" [valeur]="identite().dateNaissance" (changement)="majValeur('dateNaissance', $event)"
+            [invalide]="!!erreurs().dateNaissance" [decritPar]="erreurs().dateNaissance ? 'id-dateNaissance-erreur' : null"
+            [selectionnable]="naissanceSelectionnable" [anneeMin]="naissance.min.getFullYear()" [anneeMax]="naissance.max.getFullYear()" [moisParDefaut]="naissanceParDefaut" />
           <app-erreur-champ pour="id-dateNaissance" [message]="erreurs().dateNaissance" /></div>
         <div class="field"><label for="id-communeNaissance">Commune de naissance <span class="req">*</span></label>
           <input id="id-communeNaissance" [value]="identite().communeNaissance" (input)="maj('communeNaissance', $event)" [attr.aria-invalid]="!!erreurs().communeNaissance" [attr.aria-describedby]="erreurs().communeNaissance ? 'id-communeNaissance-erreur' : null">
@@ -130,7 +132,9 @@
           <input id="id-numeroPiece" class="mono" [value]="identite().numeroPiece" (input)="maj('numeroPiece', $event)" [attr.aria-invalid]="!!erreurs().numeroPiece" [attr.aria-describedby]="erreurs().numeroPiece ? 'id-numeroPiece-erreur' : null">
           <app-erreur-champ pour="id-numeroPiece" [message]="erreurs().numeroPiece" /></div>
         <div class="field"><label for="id-dateExpiration">Date d'expiration <span class="req">*</span></label>
-          <input id="id-dateExpiration" class="mono" placeholder="JJ/MM/AAAA" [value]="identite().dateExpiration" (input)="maj('dateExpiration', $event)" [attr.aria-invalid]="!!erreurs().dateExpiration" [attr.aria-describedby]="erreurs().dateExpiration ? 'id-dateExpiration-erreur' : null">
+          <app-champ-date idChamp="id-dateExpiration" libelle="date d'expiration" [valeur]="identite().dateExpiration" (changement)="majValeur('dateExpiration', $event)"
+            [invalide]="!!erreurs().dateExpiration" [decritPar]="erreurs().dateExpiration ? 'id-dateExpiration-erreur' : null"
+            [selectionnable]="expirationSelectionnable" [anneeMin]="expirationAnneeMin" [anneeMax]="expirationAnneeMax" [moisParDefaut]="aujourdhui" />
           <app-erreur-champ pour="id-dateExpiration" [message]="erreurs().dateExpiration" /></div>
       </div>
       <div class="notice info">Une carte nationale d'identité ou un titre de séjour en cours de validité vous rend résidente française.</div>
@@ -141,7 +145,7 @@
     }
     <div class="actions">
       <button type="button" class="pbtn ghost" (click)="retour.emit()">Retour</button>
-      <button type="submit" class="pbtn" [disabled]="enCours()">{{ enCours() ? 'Vérification en cours…' : 'Continuer' }}</button>
+      <button type="submit" class="pbtn" [disabled]="enCours() || bloque()">{{ enCours() ? 'Vérification en cours…' : 'Continuer' }}</button>
     </div>
   </form>
 </section>

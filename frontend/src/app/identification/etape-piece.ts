@@ -45,14 +45,25 @@ export class EtapePiece {
 
   /** D4 : résultat simulé choisi sur /test/scenarios, lu à l'envoi (jamais affiché à la cliente). */
   private readonly scenario = () => scenarioChoisi('ouverture.piece', SCENARIOS_PIECE);
-  protected readonly fichiers = signal<FichierChoisi[]>([]);
+  /** PO, 13/12/2026 : un seul fichier, remplaçable ou supprimable tant que l'étape n'est pas validée. */
+  protected readonly fichier = signal<FichierChoisi | null>(null);
   protected readonly message = signal<{ type: 'err' | 'warn'; texte: string } | null>(null);
   protected readonly enCours = signal(false);
   protected readonly survol = signal(false);
+  /** Annonce aux lecteurs d'écran (fichier choisi, remplacé ou supprimé). */
+  protected readonly annonce = signal('');
 
   protected fichierValide(): boolean {
-    const dernier = this.fichiers().at(-1);
-    return !!dernier && dernier.refus === null;
+    const choisi = this.fichier();
+    return !!choisi && choisi.refus === null;
+  }
+
+  /** « Supprimer » vide le champ : l'envoi est de nouveau bloqué. */
+  protected supprimer(): void {
+    const nom = this.fichier()?.nom;
+    this.fichier.set(null);
+    this.message.set(null);
+    this.annonce.set(`Fichier ${nom} supprimé.`);
   }
 
   protected choisir(event: Event): void {
@@ -77,10 +88,10 @@ export class EtapePiece {
       return;
     }
     this.message.set(null);
-    this.fichiers.update((liste) => [
-      ...liste,
-      { nom: fichier.name, taille: tailleLisible(fichier.size), refus: refusFichier(fichier) },
-    ]);
+    // Le fichier de remplacement passe les mêmes contrôles (format, taille) que le premier.
+    const remplace = this.fichier() !== null;
+    this.fichier.set({ nom: fichier.name, taille: tailleLisible(fichier.size), refus: refusFichier(fichier) });
+    this.annonce.set(`Fichier ${fichier.name} ${remplace ? 'choisi en remplacement' : 'choisi'}.`);
   }
 
   protected envoyer(): void {
@@ -97,6 +108,8 @@ export class EtapePiece {
         prenoms: identite.prenoms.trim(),
         dateNaissance: versIso(identite.dateNaissance),
         dateExpiration: versIso(identite.dateExpiration),
+        typePiece: identite.typePiece,
+        nationalite: identite.nationalite,
       })
       .subscribe({
         next: (reponse) => {

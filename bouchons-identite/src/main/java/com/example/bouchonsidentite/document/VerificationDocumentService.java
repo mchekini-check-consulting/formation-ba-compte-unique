@@ -59,7 +59,7 @@ public class VerificationDocumentService {
 
 	private VerificationDocumentReponse verifierPieceLisible(String dossierId, DonneesExtraites donnees,
 			SaisieIdentite saisie) {
-		if (donnees.dateExpiration().isBefore(LocalDate.now(horloge))) {
+		if (ValiditePiece.expiree(donnees, saisie, LocalDate.now(horloge))) {
 			return enregistrer(dossierId, StatutVerificationDocument.REJETE, "document expiré", donnees, null, 1,
 					Suite.ANNULER, Messages.OUVERTURE_ANNULEE);
 		}

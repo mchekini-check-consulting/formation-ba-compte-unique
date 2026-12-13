@@ -280,6 +280,7 @@ describe('Landing', () => {
     await cliquer('#compte .btn.p');
     await avancer();
     await cliquer('.pbar a');
+    await cliquer('.dialogue-sortie .quitter');
     expect(page.querySelector('.hero')).not.toBeNull();
     expect(window.scrollTo).toHaveBeenLastCalledWith(0, 1234);
   });
@@ -332,8 +333,139 @@ describe('Landing', () => {
     await cliquer('.top .btn.p');
     await avancer();
     await cliquer('.pbar a');
+    await cliquer('.dialogue-sortie .quitter');
     await cliquer('.top .btn.p');
     expect(page.querySelector('#pstep')?.textContent).toContain('Étape 1 sur 6');
+  });
+
+  describe('Sortie du parcours (PO, 13/12/2026)', () => {
+    const dialogue = () => page.querySelector<HTMLElement>('.dialogue-sortie');
+    const saisir = async () => {
+      (etapeIdentification() as EtapeIdentite).modifiee.emit();
+      await fixture.whenStable();
+    };
+
+    it('masque « Ouvrir mon compte » pendant le parcours, et le remet après', async () => {
+      expect(page.querySelector('.top .btn.p')).not.toBeNull();
+      await cliquer('.top .btn.p');
+      expect(page.querySelector('.top .btn.p')).toBeNull();
+      expect(page.textContent).not.toContain('Me connecter');
+      await cliquer('.pbar a');
+      expect(page.querySelector('.top .btn.p')).not.toBeNull();
+    });
+
+    it('rien de saisi : on quitte sans question', async () => {
+      await cliquer('.top .btn.p');
+      await cliquer('.pbar a');
+      expect(dialogue()).toBeNull();
+      expect(page.querySelector('.parcours')).toBeNull();
+    });
+
+    it('une information saisie : « Rester » garde le parcours et la saisie, « Quitter » ferme', async () => {
+      await cliquer('.top .btn.p');
+      await saisir();
+      await cliquer('.pbar a');
+      expect(dialogue()?.getAttribute('role')).toBe('alertdialog');
+      expect(dialogue()?.textContent).toContain('Les informations saisies seront perdues. Voulez-vous quitter ?');
+      expect(document.activeElement).toBe(page.querySelector('.dialogue-sortie .rester'));
+      await cliquer('.dialogue-sortie .rester');
+      expect(dialogue()).toBeNull();
+      expect(page.querySelector('#pstep')?.textContent).toContain('Étape 1 sur 6');
+      expect(etapeIdentification()).toBeInstanceOf(EtapeIdentite);
+      await cliquer('.pbar a');
+      await cliquer('.dialogue-sortie .quitter');
+      expect(page.querySelector('.parcours')).toBeNull();
+    });
+
+    it('le bouton « Retour » de l’étape 1 et les liens du menu demandent aussi confirmation', async () => {
+      await cliquer('.top .btn.p');
+      await saisir();
+      (etapeIdentification() as EtapeIdentite).retour.emit();
+      await fixture.whenStable();
+      expect(dialogue()).not.toBeNull();
+      await cliquer('.dialogue-sortie .rester');
+      await cliquer('nav a[href="#epargne"]');
+      expect(dialogue()).not.toBeNull();
+      await cliquer('.dialogue-sortie .quitter');
+      expect(page.querySelector('#epargne')).not.toBeNull();
+    });
+
+    it('à partir de l’étape 2, la confirmation est toujours demandée', async () => {
+      await cliquer('.top .btn.p');
+      await avancer();
+      await cliquer('.pbar a');
+      expect(dialogue()).not.toBeNull();
+    });
+
+    it('aucune confirmation sur l’écran « Ouverture annulée »', async () => {
+      await cliquer('.top .btn.p');
+      await saisir();
+      (etapeIdentification() as EtapeIdentite).annule.emit({ message: 'Annulée', controles: { sanctions: 'NOK', pep: 'OK' } });
+      await fixture.whenStable();
+      await cliquer('.pv.on .pbtn');
+      expect(dialogue()).toBeNull();
+      expect(page.querySelector('.parcours')).toBeNull();
+    });
+
+    it('Échap vaut « Rester » ; Tab reste entre les deux boutons', async () => {
+      await cliquer('.top .btn.p');
+      await saisir();
+      await cliquer('.pbar a');
+      const [rester, quitter] = [...page.querySelectorAll<HTMLButtonElement>('.dialogue-sortie button')];
+      const tab = (shiftKey: boolean) =>
+        dialogue()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true }));
+      quitter.focus();
+      tab(false);
+      expect(document.activeElement).toBe(rester);
+      tab(true);
+      expect(document.activeElement).toBe(quitter);
+      dialogue()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+      expect(dialogue()).not.toBeNull();
+      dialogue()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await fixture.whenStable();
+      expect(dialogue()).toBeNull();
+      expect(page.querySelector('.parcours')).not.toBeNull();
+    });
+
+    it('la flèche « précédent » du navigateur demande confirmation', async () => {
+      const ajout = vi.spyOn(history, 'pushState');
+      const retour = vi.spyOn(history, 'back').mockImplementation(() => undefined);
+      await cliquer('.top .btn.p');
+      expect(ajout).toHaveBeenCalledTimes(1);
+      await saisir();
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await fixture.whenStable();
+      expect(dialogue()).not.toBeNull();
+      expect(ajout).toHaveBeenCalledTimes(2);
+      await cliquer('.dialogue-sortie .quitter');
+      expect(page.querySelector('.parcours')).toBeNull();
+      expect(retour).toHaveBeenCalledTimes(1);
+      // Le retour déclenché par la fermeture est ignoré.
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await fixture.whenStable();
+      expect(dialogue()).toBeNull();
+    });
+
+    it('flèche « précédent » sans rien de saisi : le parcours se ferme sans question', async () => {
+      await cliquer('.top .btn.p');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await fixture.whenStable();
+      expect(dialogue()).toBeNull();
+      expect(page.querySelector('.parcours')).toBeNull();
+    });
+
+    it('fermeture ou rechargement de l’onglet : avertissement du navigateur seulement s’il y a de quoi perdre', async () => {
+      const quitterLaPage = () => {
+        const evenement = new Event('beforeunload', { cancelable: true });
+        window.dispatchEvent(evenement);
+        return evenement.defaultPrevented;
+      };
+      expect(quitterLaPage()).toBe(false);
+      await cliquer('.top .btn.p');
+      expect(quitterLaPage()).toBe(false);
+      await saisir();
+      expect(quitterLaPage()).toBe(true);
+    });
   });
 
   it('aucun lien « Outils de recette » quand « Outils de test » est désactivé (preprod, prod)', async () => {

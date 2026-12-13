@@ -21,6 +21,10 @@ app:
     # CU-373 : bouchon de la Banque de France (/banque-de-france/...) en test (local, dev, qualif) ;
     # false en preprod et prod (helm.yaml) : le point d'accès n'existe alors pas.
     actif: ${BOUCHON_BANQUE_DE_FRANCE_ACTIF:true}
+  bouchon-recette:
+    # Outils de recette (PO, 13/12/2026) : lecture des selfies pour « Passer la vérification de présence », en test
+    # (local, dev, qualif) ; false en preprod et prod (helm.yaml) : les routes n'existent alors pas.
+    actif: ${BOUCHON_RECETTE_ACTIF:true}
 
 logging:
   level:

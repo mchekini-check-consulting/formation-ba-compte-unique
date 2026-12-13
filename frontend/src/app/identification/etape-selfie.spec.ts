@@ -1,11 +1,14 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { BehaviorSubject } from 'rxjs';
+import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
 import { choisirScenario } from '../outils-test/scenarios';
-import { EtapeSelfie } from './etape-selfie';
+import { DELAI_SONDAGE_MS, EtapeSelfie } from './etape-selfie';
 import { MESSAGE_ANNULATION, MESSAGE_INDISPONIBLE } from './regles';
 
 const URL = '/api/bouchons-identite/stripe-identity/verifications-selfie';
+const DERNIER = `${URL}/dossier-1/dernier`;
 
 describe('EtapeSelfie', () => {
   let fixture: ComponentFixture<EtapeSelfie>;
@@ -15,6 +18,8 @@ describe('EtapeSelfie', () => {
   let annulation: string | undefined;
   const arret = vi.fn();
   const getUserMedia = vi.fn();
+  /** Interrupteurs des fonctionnalités : « Outils de test » désactivé par défaut (preprod, prod). */
+  let etats: BehaviorSubject<Record<string, boolean>>;
 
   const cliquer = async (texte: string) => {
     [...page.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.includes(texte))!.click();
@@ -30,12 +35,17 @@ describe('EtapeSelfie', () => {
 
   beforeEach(async () => {
     localStorage.clear();
+    etats = new BehaviorSubject<Record<string, boolean>>({});
     arret.mockReset();
     getUserMedia.mockReset().mockResolvedValue({ getTracks: () => [{ stop: arret }] });
     Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true });
     await TestBed.configureTestingModule({
       imports: [EtapeSelfie],
-      providers: [provideHttpClient(), provideHttpClientTesting()],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: FonctionnalitesService, useValue: { etats: () => etats } },
+      ],
     }).compileComponents();
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(EtapeSelfie);
@@ -109,5 +119,66 @@ describe('EtapeSelfie', () => {
     await cliquer('Retour');
     expect(retour).toBe(true);
     expect(arret).toHaveBeenCalled();
+  });
+
+  describe('« Passer la vérification de présence » depuis les outils de recette (PO, 13/12/2026)', () => {
+    afterEach(() => vi.useRealTimers());
+
+    const activerOutilsDeTest = async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      etats.next({ 'outils-test': true });
+      fixture.detectChanges();
+      await fixture.whenStable();
+    };
+
+    it('outils de test actifs : passe seul à l’étape suivante quand un selfie conforme est enregistré', async () => {
+      await activerOutilsDeTest();
+      await cliquer('Démarrer la caméra');
+      await vi.advanceTimersByTimeAsync(DELAI_SONDAGE_MS);
+      http.expectOne(DERNIER).flush({ resultat: null });
+      expect(validee).toBe(false);
+      await vi.advanceTimersByTimeAsync(DELAI_SONDAGE_MS);
+      http.expectOne(DERNIER).flush({ resultat: 'CORRESPONDANCE' });
+      expect(validee).toBe(true);
+      expect(arret).toHaveBeenCalled();
+      // Une seule fois : plus aucune lecture ensuite.
+      await vi.advanceTimersByTimeAsync(DELAI_SONDAGE_MS * 3);
+      http.expectNone(DERNIER);
+    });
+
+    it('rien ne change à l’écran ; une erreur de lecture ou un autre résultat sont ignorés', async () => {
+      const avant = page.textContent;
+      await activerOutilsDeTest();
+      expect(page.textContent).toBe(avant);
+      await vi.advanceTimersByTimeAsync(DELAI_SONDAGE_MS);
+      http.expectOne(DERNIER).flush('', { status: 404, statusText: 'Not Found' });
+      await vi.advanceTimersByTimeAsync(DELAI_SONDAGE_MS);
+      http.expectOne(DERNIER).flush({ resultat: 'INDISPONIBILITE_TECHNIQUE' });
+      expect(validee).toBe(false);
+      expect(page.textContent).toBe(avant);
+      fixture.destroy();
+      await vi.advanceTimersByTimeAsync(DELAI_SONDAGE_MS);
+      http.expectNone(DERNIER);
+    });
+
+    it('pas de lecture pendant une vérification en cours', async () => {
+      await activerOutilsDeTest();
+      await cliquer('Démarrer la caméra');
+      await cliquer('Vérifier mon selfie');
+      await vi.advanceTimersByTimeAsync(DELAI_SONDAGE_MS);
+      expect(http.match(DERNIER)).toHaveLength(0);
+      http.expectOne(URL).flush({ resultat: 'CORRESPONDANCE', score: 96, suite: 'POURSUIVRE', statutDossier: 'EN_COURS_DE_VERIFICATION', message: null });
+      expect(validee).toBe(true);
+    });
+
+    it('outils de test désactivés (préproduction, production) : aucune lecture', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+      etats.next({ 'outils-test': false });
+      fixture.detectChanges();
+      await fixture.whenStable();
+      await vi.advanceTimersByTimeAsync(DELAI_SONDAGE_MS * 3);
+      expect(http.match(DERNIER)).toHaveLength(0);
+      expect(validee).toBe(false);
+    });
   });
 });

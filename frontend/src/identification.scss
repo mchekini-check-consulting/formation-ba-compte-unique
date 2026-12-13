@@ -48,7 +48,7 @@
 
   // Pièce d'identité
   .drop { display: block; cursor: pointer; border: 2px dashed var(--line); border-radius: 14px; padding: 22px 16px; text-align: center; color: var(--muted); font-size: 14px; background: var(--bg); }
-  .drop.survol, .drop:focus-within { border-color: var(--accent); }
+  .drop.survol, .drop:focus-within, .fichier-piece:focus-visible + .drop { border-color: var(--accent); }
   .drop strong { color: var(--fg); display: block; margin-bottom: 4px; }
   .limits { font-family: "IBM Plex Mono", ui-monospace, Menlo, monospace; font-size: 12.5px; color: var(--muted); margin-top: 8px; }
   .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; font-size: 14px; margin-top: 10px; overflow-wrap: anywhere; }
@@ -118,6 +118,33 @@
   .envoi { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 
   .design-note { font-size: 12.5px; color: var(--muted); border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }
+
+  // Champ de date avec calendrier (PO, 13/12/2026)
+  .champ-date { position: relative; display: block; }
+  .champ-date .saisie { display: flex; gap: 6px; }
+  .champ-date .saisie input { flex: 1; }
+  .bouton-calendrier { flex: none; display: grid; place-items: center; width: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--accent); cursor: pointer; }
+  .calendrier { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; width: 300px; max-width: 90vw; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 32px rgba(11, 37, 69, .18); padding: 12px; }
+  .calendrier .entete { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+  .calendrier .entete .liste { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .calendrier .entete .liste label { font-size: 12px; color: var(--muted); }
+  .calendrier .entete select { padding: 6px 8px; font-size: 14px; color: var(--fg); }
+  .calendrier .entete button, .calendrier .fermer { font: inherit; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); cursor: pointer; padding: 4px 10px; }
+  .calendrier table { width: 100%; border-collapse: collapse; text-align: center; }
+  .calendrier th { font-size: 12px; color: var(--muted); font-weight: 600; padding: 4px 0; }
+  .calendrier td { padding: 1px; }
+  .calendrier .jour { font: inherit; font-size: 14px; width: 36px; height: 34px; border: 0; border-radius: 8px; background: none; color: var(--fg); cursor: pointer; }
+  .calendrier .jour:hover { background: var(--note-bg); }
+  .calendrier .jour[aria-current="date"] { box-shadow: inset 0 0 0 1px var(--accent); }
+  .calendrier .jour.choisie { background: var(--accent); color: #fff; }
+  .calendrier .jour.grise { color: #a3acb9; text-decoration: line-through; cursor: not-allowed; background: none; }
+  .calendrier button:focus-visible, .bouton-calendrier:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+  .calendrier .fermer { display: block; margin: 8px 0 0 auto; }
+
+  // Pièce choisie : remplacer ou supprimer (PO, 13/12/2026)
+  .fichier-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .fichier-actions button { font: inherit; font-size: 13px; font-weight: 600; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--accent); padding: 5px 10px; cursor: pointer; }
+  .fichier-actions button:disabled { opacity: .5; cursor: not-allowed; }
 
   @media (max-width: 560px) {
     .grid { grid-template-columns: 1fr; }

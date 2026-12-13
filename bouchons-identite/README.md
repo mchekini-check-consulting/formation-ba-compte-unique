@@ -26,7 +26,7 @@ Rien n'est enregistré par ce bouchon.
 ## Pièce d'identité Stripe Identity (CUB-63)
 
 `POST /stripe-identity/verifications-document`
-`{dossierId, recto, verso, saisie: {nomNaissance, prenoms, dateNaissance, dateExpiration?}}`
+`{dossierId, recto, verso, saisie: {nomNaissance, prenoms, dateNaissance, dateExpiration?, typePiece?, nationalite?}}`
 
 | Code (recto et verso) | Résultat |
 |---|---|
@@ -39,6 +39,10 @@ Rien n'est enregistré par ce bouchon.
 | `SERVICE_INDISPONIBLE` | `INDISPONIBLE` après 2 relances : « Vérification impossible, réessayez plus tard » |
 
 Enregistré : statut, motif, date, concordance par champ.
+
+Exception à la pièce expirée (PO, 13/12/2026, CU-7) : une carte nationale d'identité (`CARTE_NATIONALE_IDENTITE`) de
+nationalité `FRANCE`, dont la date imprimée est entre le 02/01/2014 et le 31/12/2023 et délivrée à une majeure (18 ans
+au plus tard 10 ans avant la date imprimée), reste valable 5 ans après cette date : `VERIFIE`.
 
 ## Selfie Stripe Identity (CUB-64)
 
@@ -53,6 +57,15 @@ Enregistré : statut, motif, date, concordance par champ.
 | `SERVICE_INDISPONIBLE` | `INDISPONIBILITE_TECHNIQUE` après 2 relances |
 
 Enregistré : résultat, score, statut du dossier, date.
+
+Outils de recette (PO, 13/12/2026), actifs seulement en local, dev et qualif (`BOUCHON_RECETTE_ACTIF`,
+`helm.yaml`) ; en preprod et prod, routes absentes (404) :
+
+- `GET /stripe-identity/verifications-selfie/{dossierId}/dernier` : `{resultat}` du dernier selfie du dossier (404 sans
+  selfie) ; lu toutes les 5 secondes par l'écran de la cliente quand « Outils de test » est activé ;
+- `GET /stripe-identity/recette/presences-en-attente` : dossiers dont la pièce est vérifiée et qui n'ont pas de selfie
+  (hors indisponibilité), `[{dossierId, pieceVerifieeLe}]`, 50 au plus ; utilisé par la page
+  `/test/presence` (« Passer la vérification de présence ») du backend, qui enregistre un `SELFIE_CONFORME`.
 
 Chaque réponse indique aussi `suite` (`POURSUIVRE`, `REPRENDRE`, `REESSAYER`,
 `REESSAYER_PLUS_TARD`, `ANNULER`), `statutDossier` et le `message` à afficher.

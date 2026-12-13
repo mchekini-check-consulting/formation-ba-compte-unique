@@ -139,6 +139,10 @@ app:
     url-controle: ${CONTROLE_SANCTIONS_URL:http://localhost:8081}
     # 5 secondes par essai (1 envoi et 3 relances).
     delai: ${CONTROLE_SANCTIONS_DELAI:5s}
+  recette:
+    # Outils de recette (PO, 13/12/2026) : « Passer la vérification de présence » (/test/presence, avec l'interrupteur
+    # « Outils de test ») lit et écrit les selfies du bouchon d'identification. Vide en preprod et prod (helm.yaml).
+    bouchons-identite-url: ${BOUCHONS_IDENTITE_URL:http://localhost:8081}
   profil:
     # CU-415 : heure de la tâche quotidienne qui passe les profils échus « à revalider », selon la date métier.
     heure-revalidation: ${PROFIL_HEURE_REVALIDATION:1}

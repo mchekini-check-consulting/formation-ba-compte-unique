@@ -1,7 +1,17 @@
 import { IDENTITE_EXEMPLE as IDENTITE_VALIDE } from './exemple';
 import {
+  ContextePiece,
+  DEPENDANCES,
   Identite,
   Reponses,
+  bornesNaissance,
+  carteProlongee,
+  codePostalValide,
+  controleExpiration,
+  erreurEnDirect,
+  expirationAcceptee,
+  finDeValidite,
+  saisieComplete,
   TAILLE_MAX_OCTETS,
   emailValide,
   lireDate,
@@ -47,7 +57,7 @@ describe("Règles de l'étape « M'identifier »", () => {
       email: 'Adresse e-mail mal formée',
       mobile: 'Numéro mobile mal formé',
       fixe: 'Numéro de téléphone mal formé',
-      codePostal: 'Code postal à 5 chiffres',
+      codePostal: 'Code postal invalide',
     });
   });
 
@@ -65,27 +75,85 @@ describe("Règles de l'étape « M'identifier »", () => {
     expect(emailValide(email)).toBe(valide);
   });
 
-  it("n'impose pas 5 chiffres au code postal hors de France", () => {
-    expect(validerIdentite({ ...IDENTITE_VALIDE, paysAdresse: 'Belgique', codePostal: '1000' }, AUJOURDHUI)).toEqual({});
+  it.each([
+    ['01000', 'France', true], ['98999', 'France', true], [' 69003 ', 'France', true],
+    ['00000', 'France', false], ['00999', 'France', false], ['99000', 'France', false], ['6900', 'France', false],
+    ['6900A', 'France', false],
+    ['1000', 'Belgique', true], ['9999', 'Belgique', true], ['0999', 'Belgique', false], ['10000', 'Belgique', false],
+    ['SW1A 1AA', 'Autre pays', true], ['10-100', 'Autre pays', true], ['123', 'Autre pays', true],
+    ['12', 'Autre pays', false], ['12345678901', 'Autre pays', false], ['000', 'Autre pays', false],
+    ['0 0-0', 'Autre pays', false], ['75_001', 'Autre pays', false],
+  ])('code postal %s pour %s : valide = %s', (code, pays, valide) => {
+    expect(codePostalValide(code, pays)).toBe(valide);
+    expect(validerIdentite({ ...IDENTITE_VALIDE, codePostal: code, paysAdresse: pays }, AUJOURDHUI).codePostal).toBe(
+      valide ? undefined : 'Code postal invalide',
+    );
   });
 
-  it('refuse une cliente mineure', () => {
-    expect(validerIdentite({ ...IDENTITE_VALIDE, dateNaissance: '04/11/2008' }, AUJOURDHUI).dateNaissance).toBe(
-      'Vous devez avoir au moins 18 ans',
-    );
-    expect(validerIdentite({ ...IDENTITE_VALIDE, dateNaissance: '03/11/2008' }, AUJOURDHUI)).toEqual({});
-    expect(validerIdentite({ ...IDENTITE_VALIDE, dateNaissance: '1990' }, AUJOURDHUI).dateNaissance).toBe(
-      'Format attendu : JJ/MM/AAAA',
-    );
+  it('borne la date de naissance : pas de date future, majeure, 120 ans au plus, date possible', () => {
+    const naissance = (d: string) => validerIdentite({ ...IDENTITE_VALIDE, dateNaissance: d }, AUJOURDHUI).dateNaissance;
+    expect(naissance('03/11/2008')).toBeUndefined();
+    expect(naissance('04/11/2008')).toBe('Vous devez être majeure pour ouvrir un compte');
+    expect(naissance('04/11/2026')).toBe('Date de naissance invalide');
+    expect(naissance('03/11/1906')).toBeUndefined();
+    expect(naissance('02/11/1906')).toBe('Date de naissance invalide');
+    expect(naissance('31/02/1990')).toBe('Date de naissance invalide');
+    expect(naissance('1990')).toBe('Date de naissance invalide');
+    expect(bornesNaissance(AUJOURDHUI)).toEqual({ min: new Date(1906, 10, 3), max: new Date(2008, 10, 3) });
   });
 
-  it("refuse une date d'expiration dépassée, comme une erreur de saisie", () => {
-    expect(validerIdentite({ ...IDENTITE_VALIDE, dateExpiration: '03/11/2026' }, AUJOURDHUI).dateExpiration).toBe(
-      "Date d'expiration dépassée : corrigez la date saisie",
+  it("refuse une pièce expirée, mais l'accepte jusqu'au jour de son expiration", () => {
+    const expiration = (d: string, i: Partial<Identite> = {}) =>
+      validerIdentite({ ...IDENTITE_VALIDE, ...i, dateExpiration: d }, AUJOURDHUI).dateExpiration;
+    expect(expiration('03/11/2026')).toBeUndefined();
+    expect(expiration('02/11/2026', { typePiece: 'TITRE_SEJOUR' })).toBe("Votre pièce d'identité est expirée");
+    expect(expiration('31/02/2031')).toBe("Date d'expiration invalide");
+    expect(expiration('2031')).toBe("Date d'expiration invalide");
+  });
+
+  describe("exception des cartes d'identité françaises prolongées de 5 ans", () => {
+    const CNI: ContextePiece = { typePiece: 'CARTE_NATIONALE_IDENTITE', nationalite: 'FRANCE', dateNaissance: '01/01/1980' };
+
+    it.each([
+      ['01/01/2014', false],
+      ['02/01/2014', true],
+      ['31/12/2023', true],
+      ['01/01/2024', false],
+    ])('date imprimée %s : prolongée = %s', (imprimee, prolongee) => {
+      expect(carteProlongee(lireDate(imprimee)!, CNI)).toBe(prolongee);
+    });
+
+    it('seulement pour une carte française délivrée à une majeure (date imprimée moins 10 ans)', () => {
+      const imprimee = new Date(2022, 5, 30);
+      expect(carteProlongee(imprimee, { ...CNI, typePiece: 'TITRE_SEJOUR' })).toBe(false);
+      expect(carteProlongee(imprimee, { ...CNI, nationalite: 'UE_HORS_FRANCE' })).toBe(false);
+      expect(carteProlongee(imprimee, { ...CNI, dateNaissance: '' })).toBe(false);
+      expect(carteProlongee(imprimee, { ...CNI, dateNaissance: '30/06/1994' })).toBe(true);
+      expect(carteProlongee(imprimee, { ...CNI, dateNaissance: '01/07/1994' })).toBe(false);
+    });
+
+    it('valable jusqu’à la date imprimée + 5 ans', () => {
+      const le13decembre = new Date(2026, 11, 13);
+      expect(finDeValidite(new Date(2023, 2, 1), CNI)).toEqual(new Date(2028, 2, 1));
+      expect(expirationAcceptee(new Date(2021, 11, 13), CNI, le13decembre)).toBe(true);
+      expect(expirationAcceptee(new Date(2021, 11, 12), CNI, le13decembre)).toBe(false);
+      expect(controleExpiration('30/06/2022', CNI, le13decembre)).toBeNull();
+      expect(controleExpiration('30/06/2022', { ...CNI, typePiece: 'TITRE_SEJOUR' }, le13decembre)).toBe(
+        "Votre pièce d'identité est expirée",
+      );
+    });
+  });
+
+  it('contrôle en direct seulement une saisie complète, et donne les dépendances', () => {
+    expect(erreurEnDirect('dateNaissance', { ...IDENTITE_VALIDE, dateNaissance: '31/02/19' }, AUJOURDHUI)).toBeNull();
+    expect(erreurEnDirect('dateNaissance', { ...IDENTITE_VALIDE, dateNaissance: '31/02/1990' }, AUJOURDHUI)).toBe(
+      'Date de naissance invalide',
     );
-    expect(validerIdentite({ ...IDENTITE_VALIDE, dateExpiration: '2031' }, AUJOURDHUI).dateExpiration).toBe(
-      'Format attendu : JJ/MM/AAAA',
-    );
+    expect(erreurEnDirect('codePostal', { ...IDENTITE_VALIDE, codePostal: '' }, AUJOURDHUI)).toBeNull();
+    expect(erreurEnDirect('codePostal', { ...IDENTITE_VALIDE, codePostal: '00000' }, AUJOURDHUI)).toBe('Code postal invalide');
+    expect(erreurEnDirect('email', IDENTITE_VALIDE, AUJOURDHUI)).toBeNull();
+    expect(saisieComplete('dateExpiration', IDENTITE_VALIDE)).toBe(true);
+    expect(DEPENDANCES['dateExpiration']).toEqual(['dateNaissance', 'typePiece', 'nationalite']);
   });
 });
 
