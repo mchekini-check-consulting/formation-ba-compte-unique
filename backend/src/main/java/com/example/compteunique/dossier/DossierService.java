@@ -24,7 +24,6 @@ import com.example.compteunique.logging.Loggable;
 @Loggable
 public class DossierService {
 
-	static final int AGE_MINIMUM = 18;
 	private static final Set<String> CIVILITES = Set.of("M.", "Mme");
 	private static final String CHAMP_REFERENCE = "reference";
 	/** Inscription : le passeport n'est pas accepté (CU-29 l'accepte seulement pour renouveler une pièce). */
@@ -109,15 +108,21 @@ public class DossierService {
 		}
 		LocalDate aujourdhui = LocalDate.now(horloge);
 		LocalDate dateNaissance = present(i.dateNaissance(), "dateNaissance");
-		if (dateNaissance.isAfter(aujourdhui.minusYears(AGE_MINIMUM))) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Vous devez avoir au moins 18 ans");
+		String erreurNaissance = ReglesIdentite.erreurNaissance(dateNaissance, aujourdhui);
+		if (erreurNaissance != null) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, erreurNaissance);
 		}
 		if (i.typePiece() == TypePiece.PASSEPORT) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, PASSEPORT_REFUSE);
 		}
 		LocalDate dateExpiration = present(i.dateExpiration(), "dateExpiration");
-		if (!dateExpiration.isAfter(aujourdhui)) {
-			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Date d'expiration dépassée");
+		if (!ReglesIdentite.pieceValide(dateExpiration, i.typePiece(), i.nationalite(), dateNaissance, aujourdhui)) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ReglesIdentite.PIECE_EXPIREE);
+		}
+		String paysAdresse = obligatoire(i.paysAdresse(), "paysAdresse");
+		String codePostal = obligatoire(i.codePostal(), "codePostal");
+		if (!ReglesIdentite.codePostalValide(codePostal, paysAdresse)) {
+			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ReglesIdentite.CODE_POSTAL_INVALIDE);
 		}
 		return new IdentiteRequete(
 				civilite,
@@ -130,9 +135,9 @@ public class DossierService {
 				present(i.nationalite(), "nationalite"),
 				obligatoire(i.voie(), "voie"),
 				facultatif(i.complement()),
-				obligatoire(i.codePostal(), "codePostal"),
+				codePostal,
 				obligatoire(i.ville(), "ville"),
-				obligatoire(i.paysAdresse(), "paysAdresse"),
+				paysAdresse,
 				obligatoire(i.email(), "email"),
 				obligatoire(i.mobile(), "mobile"),
 				facultatif(i.fixe()),

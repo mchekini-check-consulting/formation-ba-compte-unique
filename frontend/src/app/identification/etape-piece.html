@@ -6,25 +6,31 @@
   </div>
   <p class="muted">Déposez la carte nationale d'identité ou le titre de séjour que vous avez saisi.</p>
 
-  <label class="drop" [class.survol]="survol()" (dragover)="survoler($event, true)" (dragleave)="survoler($event, false)" (drop)="deposer($event)">
-    <strong>Glissez votre fichier ici</strong>ou choisissez-le sur votre appareil
-    <input type="file" class="visually-hidden" accept=".png,.jpg,.jpeg,.bmp,.gif,.pdf" (change)="choisir($event)">
-  </label>
-  <div class="limits">PNG, JPEG, BMP, GIF ou PDF · 2 Mo maximum</div>
-
-  @for (fichier of fichiers(); track $index) {
+  <!-- Champ unique : choix du premier fichier et du fichier de remplacement (PO, 13/12/2026). -->
+  <input #champFichier id="id-piece-fichier" type="file" class="visually-hidden fichier-piece" accept=".png,.jpg,.jpeg,.bmp,.gif,.pdf" [disabled]="enCours()" (change)="choisir($event)">
+  @if (fichier(); as f) {
     <div class="row">
-      <span>{{ fichier.nom }} · {{ fichier.taille }}</span>
-      @if (fichier.refus) {
+      <span>{{ f.nom }} · {{ f.taille }}</span>
+      @if (f.refus) {
         <span class="badge err">Refusé</span>
       } @else {
         <span class="badge ok">Format valide</span>
       }
     </div>
-    @if (fichier.refus && $last) {
-      <div class="notice err" role="alert">{{ fichier.refus }}. Vous pouvez envoyer un autre fichier.</div>
+    @if (f.refus) {
+      <div class="notice err" role="alert">{{ f.refus }}. Vous pouvez choisir un autre fichier.</div>
     }
+    <div class="fichier-actions">
+      <button type="button" class="remplacer" [disabled]="enCours()" [attr.aria-label]="'Remplacer le fichier ' + f.nom" (click)="champFichier.click()">Remplacer</button>
+      <button type="button" class="supprimer" [disabled]="enCours()" [attr.aria-label]="'Supprimer le fichier ' + f.nom" (click)="supprimer()">Supprimer</button>
+    </div>
+  } @else {
+    <label class="drop" for="id-piece-fichier" [class.survol]="survol()" (dragover)="survoler($event, true)" (dragleave)="survoler($event, false)" (drop)="deposer($event)">
+      <strong>Glissez votre fichier ici</strong>ou choisissez-le sur votre appareil
+    </label>
+    <div class="limits">PNG, JPEG, BMP, GIF ou PDF · 2 Mo maximum</div>
   }
+  <p class="visually-hidden" aria-live="polite">{{ annonce() }}</p>
 
   @if (message(); as m) {
     <div class="notice" [class.err]="m.type === 'err'" [class.warn]="m.type === 'warn'" role="alert">{{ m.texte }}</div>

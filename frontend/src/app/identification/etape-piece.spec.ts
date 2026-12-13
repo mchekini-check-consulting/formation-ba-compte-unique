@@ -73,7 +73,14 @@ describe('EtapePiece', () => {
       dossierId: 'dossier-1',
       recto: 'PIECE_CONFORME_A_LA_SAISIE',
       verso: 'PIECE_CONFORME_A_LA_SAISIE',
-      saisie: { nomNaissance: 'Dupont', prenoms: 'Marie Claire', dateNaissance: '1990-05-14', dateExpiration: '2031-06-30' },
+      saisie: {
+        nomNaissance: 'Dupont',
+        prenoms: 'Marie Claire',
+        dateNaissance: '1990-05-14',
+        dateExpiration: '2031-06-30',
+        typePiece: 'CARTE_NATIONALE_IDENTITE',
+        nationalite: 'FRANCE',
+      },
     });
     requete.flush(reponse('POURSUIVRE', null, null));
     expect(validee).toBe(true);
@@ -117,7 +124,67 @@ describe('EtapePiece', () => {
     depot.dataTransfer = { files: [fichier('recto.gif', 'image/gif', 10)] };
     zone.dispatchEvent(depot);
     await fixture.whenStable();
-    expect(zone.classList).not.toContain('survol');
+    // Le fichier choisi remplace la zone de dépôt ; « Supprimer » la remet, sans survol.
     expect(page.querySelector('.row')?.textContent).toContain('recto.gif');
+    expect(page.querySelector('.drop')).toBeNull();
+    page.querySelector<HTMLButtonElement>('.fichier-actions .supprimer')!.click();
+    await fixture.whenStable();
+    expect(page.querySelector('.drop')?.classList).not.toContain('survol');
+  });
+
+  describe('Remplacer ou supprimer le fichier (PO, 13/12/2026)', () => {
+    const bouton = (classe: string) => page.querySelector<HTMLButtonElement>(`.fichier-actions .${classe}`)!;
+    const envoi = () => page.querySelector<HTMLButtonElement>('.actions .pbtn:not(.ghost)')!;
+
+    it('affiche le nom, la taille et les boutons « Remplacer » et « Supprimer »', async () => {
+      await choisir(fichier('recto.jpg', 'image/jpeg', 1024 * 1024));
+      expect(page.querySelectorAll('.row')).toHaveLength(1);
+      expect(page.querySelector('.row')?.textContent).toContain('recto.jpg · 1,0 Mo');
+      expect(bouton('remplacer').textContent).toBe('Remplacer');
+      expect(bouton('remplacer').getAttribute('aria-label')).toBe('Remplacer le fichier recto.jpg');
+      expect(bouton('supprimer').getAttribute('aria-label')).toBe('Supprimer le fichier recto.jpg');
+    });
+
+    it('« Supprimer » vide le champ et bloque de nouveau l’envoi', async () => {
+      await choisir(fichier('recto.jpg', 'image/jpeg', 1000));
+      expect(envoi().disabled).toBe(false);
+      bouton('supprimer').click();
+      await fixture.whenStable();
+      expect(page.querySelector('.row')).toBeNull();
+      expect(page.querySelector('.drop')).not.toBeNull();
+      expect(envoi().disabled).toBe(true);
+      expect(page.querySelector('[aria-live]')?.textContent).toBe('Fichier recto.jpg supprimé.');
+      http.expectNone(URL);
+    });
+
+    it('« Remplacer » rouvre le choix du fichier ; le nouveau fichier passe les mêmes contrôles', async () => {
+      await choisir(fichier('recto.jpg', 'image/jpeg', 1000));
+      const ouverture = vi.spyOn(page.querySelector<HTMLInputElement>('input[type=file]')!, 'click');
+      bouton('remplacer').click();
+      expect(ouverture).toHaveBeenCalled();
+      await choisir(fichier('piece.docx', 'application/msword', 10));
+      expect(page.querySelectorAll('.row')).toHaveLength(1);
+      expect(page.querySelector('.row')?.textContent).toContain('piece.docx');
+      expect(page.querySelector('.badge.err')?.textContent).toBe('Refusé');
+      expect(page.querySelector('.notice.err')?.textContent).toContain('Format non accepté');
+      expect(envoi().disabled).toBe(true);
+      await choisir(fichier('lourd.png', 'image/png', 3 * 1024 * 1024));
+      expect(page.querySelector('.notice.err')?.textContent).toContain('Fichier trop lourd');
+      await choisir(fichier('verso.pdf', 'application/pdf', 1000));
+      expect(page.querySelector('.badge.ok')?.textContent).toBe('Format valide');
+      expect(page.querySelector('[aria-live]')?.textContent).toBe('Fichier verso.pdf choisi en remplacement.');
+      expect(envoi().disabled).toBe(false);
+    });
+
+    it('pendant la vérification, ni « Remplacer » ni « Supprimer »', async () => {
+      await choisir(fichier('recto.jpg', 'image/jpeg', 1000));
+      await envoyer();
+      expect(bouton('remplacer').disabled).toBe(true);
+      expect(bouton('supprimer').disabled).toBe(true);
+      expect(page.querySelector<HTMLInputElement>('input[type=file]')!.disabled).toBe(true);
+      http.expectOne(URL).flush(reponse('REPRENDRE', 'image illisible', null));
+      await fixture.whenStable();
+      expect(bouton('remplacer').disabled).toBe(false);
+    });
   });
 });

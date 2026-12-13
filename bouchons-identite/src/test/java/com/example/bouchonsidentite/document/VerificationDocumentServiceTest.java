@@ -128,6 +128,23 @@ class VerificationDocumentServiceTest {
 	}
 
 	@Test
+	void carteDIdentiteFrancaiseProlongeeDeCinqAnsVerifiee() {
+		// PO, 13/12/2026 : imprimée le 30/06/2022 (délivrée en 2012 à une majeure), valable jusqu'au 30/06/2027.
+		VerificationDocumentReponse reponse = verifier("PIECE_CONFORME_A_LA_SAISIE", new SaisieIdentite("Dupont",
+				"Marie Claire", LocalDate.of(1990, 5, 14), LocalDate.of(2022, 6, 30), "CARTE_NATIONALE_IDENTITE", "FRANCE"));
+		assertEquals(StatutVerificationDocument.VERIFIE, reponse.statut());
+		assertEquals(Suite.POURSUIVRE, reponse.suite());
+	}
+
+	@Test
+	void memeDateSurUnTitreDeSejourRejetee() {
+		VerificationDocumentReponse reponse = verifier("PIECE_CONFORME_A_LA_SAISIE", new SaisieIdentite("Dupont",
+				"Marie Claire", LocalDate.of(1990, 5, 14), LocalDate.of(2022, 6, 30), "TITRE_SEJOUR", "FRANCE"));
+		assertEquals(StatutVerificationDocument.REJETE, reponse.statut());
+		assertEquals("document expiré", reponse.motif());
+	}
+
+	@Test
 	void imageIllisibleAReprendreAvecMotif() {
 		VerificationDocumentReponse reponse = verifier("IMAGE_ILLISIBLE", SAISIE_MARIE);
 		assertEquals(StatutVerificationDocument.A_REPRENDRE, reponse.statut());

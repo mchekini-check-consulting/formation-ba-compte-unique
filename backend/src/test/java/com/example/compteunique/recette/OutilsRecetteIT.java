@@ -54,6 +54,10 @@ class OutilsRecetteIT {
 	@MockitoBean
 	private ServiceSanctions sanctions;
 
+	// Outils de recette (PO, 13/12/2026) : /test/presence lit le bouchon d'identification, absent ici.
+	@MockitoBean
+	private BouchonSelfie bouchonSelfie;
+
 	@Test
 	@DisplayName("Chaque adresse /test/... (lecture et modification) répond sans session")
 	void toutesSansSession() throws Exception {

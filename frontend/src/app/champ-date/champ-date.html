@@ -1,0 +1,62 @@
+<div class="saisie">
+  <input [id]="idChamp()" class="mono" type="text" inputmode="numeric" maxlength="10" placeholder="JJ/MM/AAAA" autocomplete="off"
+    [value]="valeur()" (input)="saisir($event)"
+    [attr.aria-invalid]="invalide()" [attr.aria-describedby]="decritPar()">
+  <button type="button" class="bouton-calendrier" [attr.aria-label]="'Choisir la ' + libelle() + ' dans un calendrier'"
+    [attr.aria-expanded]="ouvert()" [attr.aria-controls]="ouvert() ? idCalendrier() : null" (click)="basculer()">
+    <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <rect x="3" y="5" width="18" height="16" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
+      <path d="M3 10h18M8 3v4M16 3v4" stroke="currentColor" stroke-width="2" />
+    </svg>
+  </button>
+</div>
+
+@if (ouvert()) {
+  <div class="calendrier" role="dialog" [id]="idCalendrier()" [attr.aria-label]="'Calendrier : ' + libelle()" (keydown)="echap($event)">
+    <div class="entete">
+      <button type="button" class="precedent" aria-label="Mois précédent" (click)="decaler(-1)">‹</button>
+      <select aria-label="Mois" (change)="changerMois($event)">
+        @for (m of mois; track $index) {
+          <option [value]="$index" [selected]="$index === focus().getMonth()">{{ m }}</option>
+        }
+      </select>
+      <select aria-label="Année" (change)="changerAnnee($event)">
+        @for (a of annees(); track a) {
+          <option [value]="a" [selected]="a === focus().getFullYear()">{{ a }}</option>
+        }
+      </select>
+      <button type="button" class="suivant" aria-label="Mois suivant" (click)="decaler(1)">›</button>
+    </div>
+    <p class="visually-hidden" aria-live="polite">{{ titre() }}</p>
+    <table role="grid" [attr.aria-label]="titre()" (keydown)="clavier($event)">
+      <thead>
+        <tr>
+          @for (j of jours; track j.long) {
+            <th scope="col" [attr.abbr]="j.long"><span aria-hidden="true">{{ j.court }}</span><span class="visually-hidden">{{ j.long }}</span></th>
+          }
+        </tr>
+      </thead>
+      <tbody>
+        @for (semaine of semaines(); track $index) {
+          <tr>
+            @for (jour of semaine; track $index) {
+              @if (jour) {
+                <td role="gridcell" [attr.aria-selected]="choisie(jour)">
+                  <button type="button" class="jour" [attr.data-jour]="cle(jour)"
+                    [class.grise]="!selectionnable()(jour)" [class.choisie]="choisie(jour)"
+                    [attr.tabindex]="memeJour(jour, focus()) ? 0 : -1"
+                    [attr.aria-disabled]="selectionnable()(jour) ? null : true"
+                    [attr.aria-current]="memeJour(jour, aujourdhui) ? 'date' : null"
+                    [attr.aria-label]="libelleJour(jour)" (focus)="focus.set(jour)" (click)="choisir(jour)">{{ jour.getDate() }}</button>
+                </td>
+              } @else {
+                <td></td>
+              }
+            }
+          </tr>
+        }
+      </tbody>
+    </table>
+    <button type="button" class="fermer" (click)="fermer()">Fermer</button>
+  </div>
+}

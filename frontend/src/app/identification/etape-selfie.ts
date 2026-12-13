@@ -1,4 +1,7 @@
 import { Component, ElementRef, OnDestroy, effect, inject, input, output, signal, viewChild } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { catchError, exhaustMap, filter, interval, map, of, take } from 'rxjs';
+import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
 import { scenarioChoisi } from '../outils-test/scenarios';
 import { BouchonsIdentiteService } from './bouchons-identite';
 import { MESSAGE_ANNULATION, MESSAGE_INDISPONIBLE } from './regles';
@@ -13,6 +16,9 @@ export const SCENARIOS_SELFIE = [
 ];
 
 type Etat = 'guidage' | 'camera' | 'refusee';
+
+/** Outils de recette : intervalle entre deux lectures du résultat du selfie. */
+export const DELAI_SONDAGE_MS = 5000;
 
 // Écran « Vérification de présence » (CUB-10, maquette écrans 2 et 3) : la caméra est
 // demandée au navigateur ; si elle est refusée, rien n'est transmis et la vérification peut
@@ -38,12 +44,37 @@ export class EtapeSelfie implements OnDestroy {
   private readonly video = viewChild<ElementRef<HTMLVideoElement>>('video');
   private flux: MediaStream | null = null;
 
+  /** Outils de test actifs (local, dev et qualif) ; toujours faux en préproduction et en production. */
+  private readonly outilsTest = toSignal(
+    inject(FonctionnalitesService).etats().pipe(map((etats) => !!etats['outils-test'])),
+    { initialValue: false },
+  );
+
   constructor() {
     effect(() => {
       const video = this.video()?.nativeElement;
       if (video && this.flux) {
         video.srcObject = this.flux;
       }
+    });
+    // Outils de recette (PO, 13/12/2026) : « Passer la vérification de présence » (/test/presence) enregistre un
+    // selfie conforme pour ce dossier ; l'écran le voit et passe seul à l'étape suivante, sans rien afficher de plus.
+    effect((nettoyer) => {
+      if (!this.outilsTest()) {
+        return;
+      }
+      const sondage = interval(DELAI_SONDAGE_MS)
+        .pipe(
+          filter(() => !this.enCours()),
+          exhaustMap(() => this.bouchons.dernierSelfie(this.dossierId()).pipe(catchError(() => of(null)))),
+          filter((selfie) => selfie?.resultat === 'CORRESPONDANCE'),
+          take(1),
+        )
+        .subscribe(() => {
+          this.arreterCamera();
+          this.valide.emit();
+        });
+      nettoyer(() => sondage.unsubscribe());
     });
   }
 

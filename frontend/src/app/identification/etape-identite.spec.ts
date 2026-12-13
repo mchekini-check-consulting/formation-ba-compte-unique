@@ -290,4 +290,124 @@ describe('EtapeIdentite', () => {
     page.querySelector<HTMLButtonElement>('.pbtn.ghost')!.click();
     expect(retour).toBe(true);
   });
+
+  describe('Contrôles en direct (PO, 13/12/2026)', () => {
+    const continuer = () => page.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    const erreur = (champ: string) => page.querySelector(`#id-${champ}-erreur`)?.textContent?.trim();
+    const saisirEtAttendre = async (identite: Partial<Identite>) => {
+      saisir(identite);
+      await fixture.whenStable();
+    };
+
+    it('code postal : « Code postal invalide » sous le champ et « Continuer » bloqué ; le serveur n’est pas appelé', async () => {
+      await saisirEtAttendre({ codePostal: '00000' });
+      expect(erreur('codePostal')).toBe('Code postal invalide');
+      expect(page.querySelector('#id-codePostal')?.getAttribute('aria-invalid')).toBe('true');
+      expect(continuer().disabled).toBe(true);
+      await saisirEtAttendre({ codePostal: '01000' });
+      expect(erreur('codePostal')).toBeUndefined();
+      expect(continuer().disabled).toBe(false);
+    });
+
+    it('code postal recontrôlé quand le pays change (Belgique : 4 chiffres)', async () => {
+      await saisirEtAttendre({ codePostal: '1000' });
+      expect(erreur('codePostal')).toBe('Code postal invalide');
+      await saisirEtAttendre({ paysAdresse: 'Belgique' });
+      expect(erreur('codePostal')).toBeUndefined();
+      await saisirEtAttendre({ paysAdresse: 'Autre pays', codePostal: '000' });
+      expect(erreur('codePostal')).toBe('Code postal invalide');
+    });
+
+    it('date de naissance : signalée dès que la date est complète, avant « Continuer »', async () => {
+      await saisirEtAttendre({ dateNaissance: '31/02/19' });
+      expect(erreur('dateNaissance')).toBeUndefined();
+      await saisirEtAttendre({ dateNaissance: '31/02/1990' });
+      expect(erreur('dateNaissance')).toBe('Date de naissance invalide');
+      expect(continuer().disabled).toBe(true);
+      const mineure = new Date();
+      mineure.setFullYear(mineure.getFullYear() - 17);
+      await saisirEtAttendre({ dateNaissance: mineure.toLocaleDateString('fr-FR') });
+      expect(erreur('dateNaissance')).toBe('Vous devez être majeure pour ouvrir un compte');
+      await saisirEtAttendre({ dateNaissance: '14/05/1990' });
+      expect(erreur('dateNaissance')).toBeUndefined();
+    });
+
+    it('date d’expiration passée : « Votre pièce d’identité est expirée », sauf carte d’identité française prolongée', async () => {
+      // Imprimée le 30/06/2022, délivrée le 30/06/2012 à une majeure : valable jusqu'au 30/06/2027.
+      await saisirEtAttendre({ dateNaissance: '14/05/1990', dateExpiration: '30/06/2022' });
+      expect(erreur('dateExpiration')).toBeUndefined();
+      await saisirEtAttendre({ typePiece: 'TITRE_SEJOUR' });
+      expect(erreur('dateExpiration')).toBe("Votre pièce d'identité est expirée");
+      await saisirEtAttendre({ typePiece: 'CARTE_NATIONALE_IDENTITE', nationalite: 'HORS_UE' });
+      expect(erreur('dateExpiration')).toBe("Votre pièce d'identité est expirée");
+      await saisirEtAttendre({ nationalite: 'FRANCE' });
+      expect(erreur('dateExpiration')).toBeUndefined();
+      // Mineure à la délivrance (30/06/2012) : pas d'exception.
+      await saisirEtAttendre({ dateNaissance: '01/07/1994' });
+      expect(erreur('dateExpiration')).toBe("Votre pièce d'identité est expirée");
+    });
+
+    it('une erreur « obligatoire » déjà affichée reste tant que le champ dépendant est incomplet', async () => {
+      await valider();
+      expect(erreur('dateExpiration')).toBe("Date d'expiration obligatoire");
+      await saisirEtAttendre({ typePiece: 'TITRE_SEJOUR' });
+      expect(erreur('dateExpiration')).toBe("Date d'expiration obligatoire");
+    });
+
+    it('les dates ont un calendrier ; celui de la naissance grise les dates d’une mineure', async () => {
+      const boutons = [...page.querySelectorAll<HTMLButtonElement>('.bouton-calendrier')];
+      expect(boutons.map((b) => b.getAttribute('aria-label'))).toEqual([
+        'Choisir la date de naissance dans un calendrier',
+        "Choisir la date d'expiration dans un calendrier",
+      ]);
+      boutons[0].click();
+      await fixture.whenStable();
+      const annees = [...page.querySelectorAll<HTMLOptionElement>('.calendrier select[aria-label=Année] option')];
+      const cetteAnnee = new Date().getFullYear();
+      expect(Number(annees[0].value)).toBe(cetteAnnee - 120);
+      expect(Number(annees.at(-1)!.value)).toBe(cetteAnnee - 18);
+      const aujourdhuiMoins18 = new Date();
+      aujourdhuiMoins18.setFullYear(cetteAnnee - 18);
+      const lendemain = new Date(aujourdhuiMoins18.getFullYear(), aujourdhuiMoins18.getMonth(), aujourdhuiMoins18.getDate() + 1);
+      const cle = (d: Date) => d.toLocaleDateString('fr-FR');
+      const choisirMoisDe = async (d: Date) => {
+        const [mois, annee] = [...page.querySelectorAll<HTMLSelectElement>('.calendrier select')];
+        annee.value = String(d.getFullYear());
+        annee.dispatchEvent(new Event('change'));
+        mois.value = String(d.getMonth());
+        mois.dispatchEvent(new Event('change'));
+        await fixture.whenStable();
+      };
+      await choisirMoisDe(lendemain);
+      expect(page.querySelector(`[data-jour="${cle(lendemain)}"]`)?.getAttribute('aria-disabled')).toBe('true');
+      await choisirMoisDe(aujourdhuiMoins18);
+      page.querySelector<HTMLButtonElement>(`[data-jour="${cle(aujourdhuiMoins18)}"]`)!.click();
+      await fixture.whenStable();
+      expect(page.querySelector<HTMLInputElement>('#id-dateNaissance')!.value).toBe(cle(aujourdhuiMoins18));
+      expect(erreur('dateNaissance')).toBeUndefined();
+    });
+
+    it('le calendrier de l’expiration grise les dates passées, sauf celles d’une carte prolongée', async () => {
+      await saisirEtAttendre({ dateNaissance: '14/05/1990' });
+      page.querySelectorAll<HTMLButtonElement>('.bouton-calendrier')[1].click();
+      await fixture.whenStable();
+      const [mois, annee] = [...page.querySelectorAll<HTMLSelectElement>('.calendrier select')];
+      annee.value = '2023';
+      annee.dispatchEvent(new Event('change'));
+      mois.value = '5';
+      mois.dispatchEvent(new Event('change'));
+      await fixture.whenStable();
+      expect(page.querySelector('[data-jour="30/06/2023"]')?.getAttribute('aria-disabled')).toBeNull();
+      saisir({ typePiece: 'TITRE_SEJOUR' });
+      await fixture.whenStable();
+      expect(page.querySelector('[data-jour="30/06/2023"]')?.getAttribute('aria-disabled')).toBe('true');
+    });
+
+    it('signale la première saisie au parcours (confirmation avant de quitter)', async () => {
+      let modifiee = 0;
+      fixture.componentInstance.modifiee.subscribe(() => modifiee++);
+      await saisirEtAttendre({ nomNaissance: 'D' });
+      expect(modifiee).toBe(1);
+    });
+  });
 });

@@ -1,13 +1,16 @@
 import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
+import { ChampDate } from '../champ-date/champ-date';
 import { RouterLink } from '@angular/router';
 import { map, switchMap } from 'rxjs';
 import { scenarioChoisi } from '../outils-test/scenarios';
 import { BouchonsIdentiteService, CasDeTest } from './bouchons-identite';
 import { Controles, DossierService, RefusOuverture, RepriseOuverture, controlesDe } from './dossier';
 import {
+  CHAMPS_CONTROLES_EN_DIRECT,
   ChampIdentite,
+  DEPENDANCES,
   Erreurs,
   Identite,
   MESSAGE_ANNULATION,
@@ -15,7 +18,12 @@ import {
   PAYS_ADRESSE,
   PAYS_NAISSANCE,
   TYPES_PIECE,
+  bornesNaissance,
+  erreurEnDirect,
+  expirationAcceptee,
+  jourJ,
   sansErreur,
+  saisieComplete,
   validerIdentite,
   versIso,
 } from './regles';
@@ -61,7 +69,7 @@ export const CAS_DE_TEST: { code: CasDeTest; libelle: string }[] = [
 // enregistrement du résultat des contrôles et du statut du dossier (backend).
 @Component({
   selector: 'app-etape-identite',
-  imports: [RouterLink, ErreurChamp],
+  imports: [RouterLink, ErreurChamp, ChampDate],
   templateUrl: './etape-identite.html',
 })
 export class EtapeIdentite {
@@ -76,6 +84,8 @@ export class EtapeIdentite {
   readonly retour = output<void>();
   /** CU-9 : la cliente reprend son dossier en cours (référence et étape où le reprendre). */
   readonly reprise = output<RepriseOuverture>();
+  /** La cliente a saisi ou changé une information (le parcours demande alors confirmation avant de quitter). */
+  readonly modifiee = output<void>();
 
   protected readonly paysNaissance = PAYS_NAISSANCE;
   protected readonly nationalites = NATIONALITES;
@@ -95,9 +105,52 @@ export class EtapeIdentite {
   /** D4 : cas du bouchon US-B7 choisi sur /test/scenarios, lu à l'envoi (jamais affiché à la cliente). */
   private readonly cas = (): CasDeTest => scenarioChoisi('ouverture.identite', CAS_DE_TEST);
 
+  /** Dates possibles dans les calendriers (PO, 13/12/2026) ; date du jour figée à l'ouverture de l'écran. */
+  protected readonly aujourdhui = new Date();
+  protected readonly naissance = bornesNaissance(this.aujourdhui);
+  protected readonly naissanceParDefaut = jourJ(this.aujourdhui, -30);
+  protected readonly naissanceSelectionnable = (date: Date): boolean =>
+    date >= this.naissance.min && date <= this.naissance.max;
+  protected readonly expirationSelectionnable = (date: Date): boolean =>
+    expirationAcceptee(date, this.identite(), this.aujourdhui);
+  /** Dès 2014 : les cartes d'identité prolongées de 5 ans ont une date imprimée entre 2014 et 2023. */
+  protected readonly expirationAnneeMin = 2014;
+  protected readonly expirationAnneeMax = this.aujourdhui.getFullYear() + 20;
+  /** Code postal ou date complète invalides : « Continuer » est bloqué. */
+  protected readonly bloque = computed(() =>
+    CHAMPS_CONTROLES_EN_DIRECT.some((champ) => erreurEnDirect(champ, this.identite(), this.aujourdhui)),
+  );
+
   protected maj(champ: ChampIdentite, event: Event): void {
-    const valeur = (event.target as HTMLInputElement | HTMLSelectElement).value;
+    this.majValeur(champ, (event.target as HTMLInputElement | HTMLSelectElement).value);
+  }
+
+  /**
+   * Enregistre la valeur et contrôle tout de suite le code postal et les dates (et ceux qui en dépendent : le pays
+   * pour le code postal ; la date de naissance, le type de pièce et la nationalité pour l'exception des cartes
+   * d'identité prolongées).
+   */
+  protected majValeur(champ: ChampIdentite, valeur: string): void {
     this.identite.update((i) => ({ ...i, [champ]: valeur }));
+    this.modifiee.emit();
+    const identite = this.identite();
+    this.erreurs.update((erreurs) => {
+      const suite = { ...erreurs };
+      for (const controle of CHAMPS_CONTROLES_EN_DIRECT) {
+        // Le champ modifié : son erreur suit la saisie (effacée tant qu'elle est incomplète). Un champ qui en dépend :
+        // recontrôlé seulement s'il est complet (une erreur « obligatoire » déjà affichée reste).
+        const concerne = controle === champ || (DEPENDANCES[controle].includes(champ) && saisieComplete(controle, identite));
+        if (concerne) {
+          const erreur = erreurEnDirect(controle, identite, this.aujourdhui);
+          if (erreur) {
+            suite[controle] = erreur;
+          } else {
+            delete suite[controle];
+          }
+        }
+      }
+      return suite;
+    });
   }
 
   protected continuer(event: Event): void {
@@ -125,7 +178,7 @@ export class EtapeIdentite {
 
   private envoyer(): void {
     const identite = this.identite();
-    const erreurs = validerIdentite(identite);
+    const erreurs = validerIdentite(identite, this.aujourdhui);
     this.erreurs.set(erreurs);
     if (!sansErreur(erreurs)) {
       this.resultat.set('Corrigez les champs signalés pour continuer.');

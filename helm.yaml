@@ -239,6 +239,10 @@ applications:
       # D4 : entrée « Outils de test » et pages /test/... en dev et qualif seulement.
       - key: FONCTIONNALITE_OUTILS_TEST
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
+      # Outils de recette (PO, 13/12/2026) : « Passer la vérification de présence » (/test/presence) lit et écrit les
+      # selfies du bouchon d'identification. Vide en preprod et prod : aucun appel.
+      - key: BOUCHONS_IDENTITE_URL
+        value: {dev: "http://bouchons-identite:80", qualif: "http://bouchons-identite:80", preprod: "", prod: ""}
   - name: gateway
     type: gateway
     # Pas d'image/tag : fourni par la plateforme (petit Traefik autonome),
@@ -303,4 +307,8 @@ applications:
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
       # CU-373 : bouchon de la Banque de France (/banque-de-france/...) en dev et qualif seulement.
       - key: BOUCHON_BANQUE_DE_FRANCE_ACTIF
+        value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
+      # Outils de recette (PO, 13/12/2026) : lecture des selfies pour « Passer la vérification de présence », en dev et
+      # qualif seulement.
+      - key: BOUCHON_RECETTE_ACTIF
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
