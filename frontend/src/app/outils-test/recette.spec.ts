@@ -34,7 +34,10 @@ async function ouvrir<C>(composant: Type<C>) {
   // CU-545 : /test/parametres affiche aussi le barème de l'impôt (testé dans fiscalite-test.spec.ts).
   const baremes = http.match((q) => q.url === T + '/fiscalite/bareme');
   baremes.forEach((r) => r.flush([]));
-  if (baremes.length) {
+  // CU-374 : /test/parametres affiche aussi le taux d'usure (testé dans taux-usure-test.spec.ts).
+  const usure = http.match((q) => q.url === T + '/taux-usure');
+  usure.forEach((r) => r.flush({ tauxPct: 8, tauxOfficielPct: 8, tauxDeTest: false, modifiable: true }));
+  if (baremes.length || usure.length) {
     await rafraichir();
   }
   const repondre = async (url: string, corps: object, statut = 200) => {

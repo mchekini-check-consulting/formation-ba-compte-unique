@@ -35,7 +35,7 @@ import com.example.compteunique.ordres.PositionsContrat;
 		"app.test.registre-simule=true", "app.test.ordres-simules=true", "app.test.date-metier-modifiable=true",
 		"app.fonctionnalites.outils-test=true", "app.messages.capture=true", "app.test.journal-consultable=true",
 		"app.test.evenements-simules=true", "app.test.catalogue-simule=true", "app.test.virements-simules=true",
-		"app.test.livret-a-simule=true" })
+		"app.test.livret-a-simule=true", "app.test.taux-usure-modifiable=true" })
 @AutoConfigureMockMvc
 @Testcontainers
 class ProtectionPreprodIT {
@@ -87,7 +87,7 @@ class ProtectionPreprodIT {
 		assertThat(Arrays.stream(contexte.getBeanDefinitionNames())).doesNotContain("executionTestController",
 				"positionsTestController", "ordresTestController", "catalogueTestController", "gestionTestController",
 				"journalRecetteController", "clientesDeTestController", "ppeTestController", "adequationTestController", "scenariosControleController",
-				"livretATestController", "refusBanqueTestController", "virementTestController");
+				"livretATestController", "refusBanqueTestController", "virementTestController", "tauxUsureController");
 		BigDecimal dix = BigDecimal.TEN;
 		assertThatThrownBy(() -> positions.enregistrerPositionTest("AV-1", "QZ0000000017", dix, null))
 				.hasMessageContaining("ne sont pas disponibles");

@@ -23,7 +23,8 @@ public class ProtectionFonctionsDeTest implements EnvironmentPostProcessor {
 
 	/** Interrupteurs de toutes les fonctions de test (application.yaml). */
 	static final List<String> INTERRUPTEURS = List.of("app.test.journal-consultable", "app.test.virements-simules",
-			"app.test.livret-a-simule", "app.test.date-metier-modifiable", "app.test.catalogue-simule",
+			"app.test.livret-a-simule", "app.test.date-metier-modifiable", "app.test.taux-usure-modifiable",
+			"app.test.catalogue-simule",
 			"app.test.evenements-simules", "app.test.ordres-simules", "app.test.execution-simulee",
 			"app.test.registre-simule", "app.test.pannes-simulees", "app.messages.capture",
 			"app.fonctionnalites.outils-test");
