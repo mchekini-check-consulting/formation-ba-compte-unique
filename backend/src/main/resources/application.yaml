@@ -103,7 +103,7 @@ app:
     # CU-380 (TECH-12) : date métier modifiable sur /test/date-metier en test (local, dev, qualif) ;
     # false en preprod et prod (helm.yaml) : heure réelle de Paris, tout changement refusé (403).
     date-metier-modifiable: ${DATE_METIER_MODIFIABLE:true}
-    # CU-374 : taux d'usure de test modifiable sur /test/parametres en test (local, dev, qualif) ; false en preprod et
+    # CU-374 et CU-355 : taux d'usure et taux du crédit de test modifiables sur /test/parametres en test (local, dev, qualif) ; false en preprod et
     # prod (helm.yaml) : toujours le taux officiel (app.credit.taux-usure-officiel), routes absentes (404).
     taux-usure-modifiable: ${TAUX_USURE_MODIFIABLE:true}
     # CU-381 (TECH-13) : page /test/catalogue (déposer le fichier du jour, lancer le batch, lire le journal) en test
@@ -213,6 +213,12 @@ app:
     # CU-374 : taux d'usure officiel du crédit à la consommation, en %. VALEUR PROVISOIRE (BA, 14/12/2026), à remplacer
     # par les taux publiés chaque trimestre par la Banque de France (un taux par tranche de montant).
     taux-usure-officiel: ${TAUX_USURE_OFFICIEL:8.00}
+    # CU-355 : taux du crédit à la consommation, en % par an. VALEURS PROVISOIRES (BA, 14/12/2026) : taux nominal
+    # 5,50 % et assurance emprunteur 0,30 % (sur le capital emprunté). Modifiables en test sur /test/parametres.
+    taux-nominal: ${CREDIT_TAUX_NOMINAL:5.50}
+    taux-assurance: ${CREDIT_TAUX_ASSURANCE:0.30}
+    # CU-355 / CU-367 : seuil d'acceptation du taux d'endettement, en %.
+    seuil-endettement: ${CREDIT_SEUIL_ENDETTEMENT:35}
 
 logging:
   level:

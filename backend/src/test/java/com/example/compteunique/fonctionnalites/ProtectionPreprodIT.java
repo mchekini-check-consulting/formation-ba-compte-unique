@@ -87,7 +87,7 @@ class ProtectionPreprodIT {
 		assertThat(Arrays.stream(contexte.getBeanDefinitionNames())).doesNotContain("executionTestController",
 				"positionsTestController", "ordresTestController", "catalogueTestController", "gestionTestController",
 				"journalRecetteController", "clientesDeTestController", "ppeTestController", "adequationTestController", "scenariosControleController",
-				"livretATestController", "refusBanqueTestController", "virementTestController", "tauxUsureController");
+				"livretATestController", "refusBanqueTestController", "virementTestController", "tauxUsureController", "tauxCreditController");
 		BigDecimal dix = BigDecimal.TEN;
 		assertThatThrownBy(() -> positions.enregistrerPositionTest("AV-1", "QZ0000000017", dix, null))
 				.hasMessageContaining("ne sont pas disponibles");

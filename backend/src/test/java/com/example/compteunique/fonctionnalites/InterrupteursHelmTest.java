@@ -29,7 +29,9 @@ class InterrupteursHelmTest {
 			// 03/12/2026, point 8). Le panneau « Ma répartition » du tunnel de souscription reste « Bientôt » (SOU-02).
 			"FONCTIONNALITE_REPARTITION_GESTION_LIBRE",
 			// PER-08 (CU-315) : part déductible des versements PER et page « Ma situation fiscale » (PO, 04/12/2026).
-			"FONCTIONNALITE_SITUATION_FISCALE");
+			"FONCTIONNALITE_SITUATION_FISCALE",
+			// CU-355 : page /simulateur-credit, rubrique Simulateurs (BA, 14/12/2026), activée en dev et qualif.
+			"FONCTIONNALITE_SIMULATEUR_CREDIT");
 
 	private static final Pattern INTERRUPTEUR = Pattern
 			.compile("- key: (FONCTIONNALITE_[A-Z_]+)\\s*\\n\\s*value: ([^\\n]+)");
@@ -69,6 +71,13 @@ class InterrupteursHelmTest {
 	@DisplayName("V14 (PO 02/12/2026) : versement libre activé en dev et qualif, désactivé en preprod et prod")
 	void versementLibreHorsPreprodEtProd() throws IOException {
 		assertThat(interrupteurs().get("FONCTIONNALITE_VERSEMENT_LIBRE"))
+				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
+	}
+
+	@Test
+	@DisplayName("CU-355 : simulateur de crédit activé en dev et qualif, désactivé en preprod et prod")
+	void simulateurCreditHorsPreprodEtProd() throws IOException {
+		assertThat(interrupteurs().get("FONCTIONNALITE_SIMULATEUR_CREDIT"))
 				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
 	}
 

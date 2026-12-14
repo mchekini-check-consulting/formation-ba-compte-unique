@@ -43,6 +43,7 @@ class TauxUsureProductionIT {
 				.andExpect(status().isNotFound());
 		mvc.perform(post("/test/taux-usure/taux-officiel")).andExpect(status().isNotFound());
 		mvc.perform(get("/test/taux-usure")).andExpect(status().isNotFound());
+		mvc.perform(get("/test/taux-credit")).andExpect(status().isNotFound());
 
 		assertThatThrownBy(() -> tauxUsure.fixer(new BigDecimal("21.5")))
 				.hasMessageContaining("ne peut pas être modifié");
