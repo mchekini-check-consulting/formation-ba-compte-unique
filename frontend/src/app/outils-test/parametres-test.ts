@@ -3,6 +3,7 @@ import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
 import { BaremeTest } from './fiscalite-test';
+import { TauxUsureTest } from './taux-usure-test';
 import {
   ConditionsTarifaires, LigneGrille, PRODUITS_TEST, PROFILS_TEST, ParametresTest, ProduitTest, QuotaTest, RecetteService, STYLE_TEST, TYPES_FRAIS, TauxProduit,
   enJour, enPourcent, enTaux, messageRefus, nombreSaisi,
@@ -17,7 +18,7 @@ const defautFonds = (valeur: number | null) => (valeur === null ? '' : `, fonds 
 // les mêmes paramètres que l'application, appliqués aux allocations suivantes sans redéploiement.
 @Component({
   selector: 'app-parametres-test',
-  imports: [RouterLink, BaremeTest],
+  imports: [RouterLink, BaremeTest, TauxUsureTest],
   template: `
     <main>
       <a routerLink="/test">← Outils de recette</a>
@@ -112,6 +113,7 @@ const defautFonds = (valeur: number | null) => (valeur === null ? '' : `, fonds 
         }
         <p class="ligne"><button type="button" data-test="taux-initiaux" [disabled]="envoi()" (click)="tauxInitiaux()">Revenir aux taux initiaux</button></p>
       }
+      <app-taux-usure-test />
       <app-bareme-test />
     </main>
   `,

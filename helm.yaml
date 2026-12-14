@@ -97,6 +97,9 @@ applications:
       # CU-380 (TECH-12) : date métier modifiable (/test/date-metier) en dev et qualif ; heure réelle de Paris, non modifiable, en preprod et prod.
       - key: DATE_METIER_MODIFIABLE
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
+      # CU-374 : taux d'usure de test (/test/parametres) en dev et qualif seulement ; ailleurs, toujours le taux officiel.
+      - key: TAUX_USURE_MODIFIABLE
+        value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
       # CU-381 (TECH-13) : page de test du catalogue (/test/catalogue : dépôt du fichier, lancement du batch) en dev et qualif seulement.
       - key: CATALOGUE_SIMULE
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}

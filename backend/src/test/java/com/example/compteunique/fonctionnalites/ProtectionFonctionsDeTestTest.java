@@ -76,7 +76,7 @@ class ProtectionFonctionsDeTestTest {
 						.collect(Collectors.toMap(v -> (String) v.get("key"), v -> v.get("value"))))
 				.orElseThrow();
 		assertThat(variables.get("PARTS_DECIMALES")).isEqualTo("6");
-		for (String cle : List.of("EXECUTION_SIMULEE", "REGISTRE_SIMULE", "ORDRES_SIMULES")) {
+		for (String cle : List.of("EXECUTION_SIMULEE", "REGISTRE_SIMULE", "ORDRES_SIMULES", "TAUX_USURE_MODIFIABLE")) {
 			if (variables.containsKey(cle)) {
 				assertThat((Map<String, Object>) variables.get(cle)).as(cle).containsEntry("preprod", "false")
 						.containsEntry("prod", "false");
