@@ -37,6 +37,26 @@ export interface SimulationCredit {
   information: string;
 }
 
+/** CU-357 : fiche d'information d'une simulation, remplie depuis la simulation. */
+export interface FicheCredit {
+  simulationId: number;
+  version: string;
+  preteur: string;
+  typeCredit: string;
+  montant: number;
+  dureeMois: number;
+  tauxNominalPct: number;
+  taegPct: number;
+  mensualite: number;
+  assuranceMensuelle: number;
+  tauxAssurancePct: number;
+  coutTotal: number;
+  montantTotalDu: number;
+  mentions: string[];
+  ouverteLe: string;
+  lue: boolean;
+}
+
 @Injectable({ providedIn: 'root' })
 export class SimulateurCreditService {
   private readonly http = inject(HttpClient);
@@ -48,5 +68,15 @@ export class SimulateurCreditService {
 
   simuler(montant: number, dureeMois: number): Observable<SimulationCredit> {
     return this.http.post<SimulationCredit>(`${this.url}/simulations`, { montant, dureeMois }, { withCredentials: true });
+  }
+
+  /** CU-357 : ouvre la fiche (l'ouverture est enregistrée côté serveur). */
+  ouvrirFiche(simulationId: number): Observable<FicheCredit> {
+    return this.http.post<FicheCredit>(`${this.url}/simulations/${simulationId}/fiche`, null, { withCredentials: true });
+  }
+
+  /** CU-357 : coche « J'ai lu la fiche d'information ». */
+  cocherFiche(simulationId: number): Observable<FicheCredit> {
+    return this.http.post<FicheCredit>(`${this.url}/simulations/${simulationId}/fiche/lue`, null, { withCredentials: true });
   }
 }

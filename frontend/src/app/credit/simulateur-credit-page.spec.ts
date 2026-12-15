@@ -119,6 +119,28 @@ describe('Simulateur de crédit', () => {
     expect(texte('[data-test="fiche"]')).toContain('Simulation recalculée : la fiche d’information devra être lue à nouveau');
   });
 
+  it('CU-357 critère 3 : une nouvelle simulation repart d’une fiche non ouverte et d’une case décochée', async () => {
+    const { page, http, rafraichir, saisir, repondre } = await ouvrir();
+    await saisir('10000', '60');
+    await repondre(SIMULATION);
+    page.querySelector<HTMLElement>('[data-test="lire-fiche"]')!.click();
+    await rafraichir();
+    http.expectOne(`${URL}/simulations/1/fiche`).flush({ ...SIMULATION, simulationId: 1, version: 'v', preteur: 'p', typeCredit: 't', mentions: [], ouverteLe: SIMULATION.simuleeLe, lue: false });
+    await rafraichir();
+    page.querySelector<HTMLElement>('[data-test="case-fiche"]')!.click();
+    await rafraichir();
+    http.expectOne(`${URL}/simulations/1/fiche/lue`).flush({ ...SIMULATION, simulationId: 1, version: 'v', preteur: 'p', typeCredit: 't', mentions: [], ouverteLe: SIMULATION.simuleeLe, lue: true });
+    await rafraichir();
+    expect(page.querySelector<HTMLInputElement>('[data-test="case-fiche"]')!.checked).toBe(true);
+
+    await saisir('12000', '48');
+    await repondre({ ...SIMULATION, id: 2, montant: 12000, dureeMois: 48 });
+    expect(page.querySelector<HTMLInputElement>('[data-test="case-fiche"]')!.checked).toBe(false);
+    expect(page.querySelector<HTMLButtonElement>('[data-test="faire-demande"]')!.disabled).toBe(true);
+    expect(page.querySelector('[data-test="lire-fiche"]')).not.toBeNull();
+    http.verify();
+  });
+
   it('CU-363 : retour du formulaire avec ?montant=&duree= : saisie reprise et simulation relancée', async () => {
     const { page, http, texte, repondre } = await ouvrir(CONDITIONS, 200, { montant: '10000', duree: '60' });
     const requete = await repondre({ ...SIMULATION, tauxEndettementPct: 41.74 });
