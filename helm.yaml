@@ -13,7 +13,7 @@ applications:
     # remplace tout jusqu'à la fin de la ligne.
     tag:
       dev: "7679533"
-      qualif: fc08088
+      qualif: "7679533"
       preprod: ""
       prod: ""
     containerPort: 8080
@@ -267,7 +267,7 @@ applications:
     # remplace tout jusqu'à la fin de la ligne.
     tag:
       dev: "7679533"
-      qualif: fc08088
+      qualif: "7679533"
       preprod: ""
       prod: ""
     containerPort: 8080
