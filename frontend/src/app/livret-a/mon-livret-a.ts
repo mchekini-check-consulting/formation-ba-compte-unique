@@ -5,6 +5,7 @@ import { formaterDate, formaterSolde } from '../comptes/comptes';
 import { SuiviSession } from '../session/suivi-session';
 import { DEPUIS_ESPACE, LivretAService, MonLivretA, SOLDE_INDISPONIBLE } from './livret-a';
 import { dateLongue, pourcentage } from './parametres';
+import { VirementLivretAComponent } from './virement-livret-a';
 
 /** Message du backend quand la cliente n'a pas de Livret A. */
 export const SANS_LIVRET_A = 'Vous n’avez pas encore de Livret A.';
@@ -15,7 +16,7 @@ type Etat = { lu: false } | { lu: true; livret: MonLivretA } | { lu: true; erreu
 // plafond) ; l'écran ne fait que le mettre en forme. Erreur de lecture : message simple, aucune valeur affichée.
 @Component({
   selector: 'app-mon-livret-a',
-  imports: [RouterLink],
+  imports: [RouterLink, VirementLivretAComponent],
   template: `
     <div class="page">
       <section class="block">
@@ -63,6 +64,7 @@ type Etat = { lu: false } | { lu: true; livret: MonLivretA } | { lu: true; erreu
                   </dd>
                 </div>
               </dl>
+              <app-virement-livret-a [plafondAtteint]="e.livret.plafondAtteint" (effectue)="lire()" />
             } @else {
               <p class="lead refus" role="alert" data-test="erreur">{{ e.erreur }}</p>
               @if (e.sansLivret) {
@@ -86,6 +88,7 @@ type Etat = { lu: false } | { lu: true; livret: MonLivretA } | { lu: true; erreu
   `,
 })
 export class MonLivretAPage {
+  private readonly livrets = inject(LivretAService);
   protected readonly etat = signal<Etat>({ lu: false });
   protected readonly depuisEspace = DEPUIS_ESPACE;
   protected readonly montant = formaterSolde;
@@ -98,7 +101,12 @@ export class MonLivretAPage {
     const suivi = inject(SuiviSession);
     suivi.ouvrir().subscribe({ error: () => undefined });
     inject(DestroyRef).onDestroy(() => suivi.arreter());
-    inject(LivretAService)
+    this.lire();
+  }
+
+  /** Lecture du Livret A, relue après un virement (CU-41) : solde, intérêts et versable à jour. */
+  protected lire(): void {
+    this.livrets
       .monLivret()
       .subscribe({
         next: (livret) => this.etat.set({ lu: true, livret }),

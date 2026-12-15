@@ -74,6 +74,28 @@ export interface MonLivretA {
   plafondAtteint: boolean;
 }
 
+/** CU-41 : ce que la page affiche avant la saisie d'un virement exceptionnel. */
+export interface PreparationVirement {
+  compteDebite: string;
+  soldeDisponibleCentimes: number;
+  versableCentimes: number;
+  minimumCentimes: number;
+  plafondAtteint: boolean;
+}
+
+/** CU-41 : virement exceptionnel EN_ATTENTE (code envoyé) ou EFFECTUE (récapitulatif). */
+export interface VirementLivretA {
+  id: number;
+  statut: 'EN_ATTENTE' | 'EFFECTUE' | 'ANNULE';
+  compteDebite: string;
+  montantCentimes: number;
+  nouveauSoldeCentimes: number;
+  codeEnvoyeLe: string | null;
+  effectueLe: string | null;
+  interetsAPartirDu: string;
+  information: string;
+}
+
 /** CU-37 : erreur de lecture, aucune valeur affichée. */
 export const SOLDE_INDISPONIBLE = 'Votre solde est momentanément indisponible';
 
@@ -248,6 +270,26 @@ export class LivretAService {
   /** CU-37 : Livret A ouvert de la cliente (404 si elle n'en a pas). */
   monLivret(): Observable<MonLivretA> {
     return this.http.get<MonLivretA>(`${this.base}/livret-a/mon-livret`, { withCredentials: true });
+  }
+
+  /** CU-41 : compte courant proposé par défaut, son solde disponible, et montant encore versable. */
+  preparerVirement(): Observable<PreparationVirement> {
+    return this.http.get<PreparationVirement>(`${this.base}/livret-a/virements/preparation`, { withCredentials: true });
+  }
+
+  /** CU-41 : virement en attente du code envoyé par SMS. */
+  demanderVirement(montant: string): Observable<VirementLivretA> {
+    return this.http.post<VirementLivretA>(`${this.base}/livret-a/virements`, { montant }, { withCredentials: true });
+  }
+
+  /** CU-41 : nouveau code pour un virement en attente. */
+  nouveauCodeVirement(id: number): Observable<VirementLivretA> {
+    return this.http.post<VirementLivretA>(`${this.base}/livret-a/virements/${id}/code`, null, { withCredentials: true });
+  }
+
+  /** CU-41 : bon code -> virement effectué (récapitulatif). */
+  confirmerVirement(id: number, code: string): Observable<VirementLivretA> {
+    return this.http.post<VirementLivretA>(`${this.base}/livret-a/virements/${id}/confirmation`, { code }, { withCredentials: true });
   }
 
   /** CU-297 : compteCloture vrai si le compte courant est clôturé (aucune ouverture possible). */
