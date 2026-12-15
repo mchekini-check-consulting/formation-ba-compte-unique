@@ -5,8 +5,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * CU-355 critère 5 : revenus, charges et crédits en cours de la cliente, repris de son dossier. Ils seront déclarés
- * avec CU-363 ; d'ici là, {@link BudgetNonDeclare} répond « inconnu » et le taux d'endettement reste à calculer.
+ * CU-355 critère 5 : revenus, charges et crédits en cours de la cliente, déclarés avec CU-363
+ * ({@link SituationFinanciereCliente}). Vide si rien n'a été déclaré ou si la déclaration date de plus de 12 mois :
+ * le taux d'endettement reste alors à calculer.
  */
 public interface BudgetCliente {
 

@@ -177,6 +177,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     loadComponent: () => import('./credit/simulateur-credit-page').then((m) => m.SimulateurCreditPage),
     data: ariane({ rubrique: 'Simulateurs', page: 'Simuler un crédit', retour: { libelle: 'Simulateurs', lien: '/espace', fragment: 'simulateurs' } }),
   },
+  // CU-363 : déclarer ses revenus et ses charges, lien « Déclarer mes revenus et mes charges » du simulateur de crédit.
+  {
+    path: 'situation-financiere',
+    loadComponent: () => import('./credit/situation-financiere-page').then((m) => m.SituationFinancierePage),
+    data: ariane({ rubrique: 'Simulateurs', parent: { libelle: 'Simuler un crédit', lien: '/simulateur-credit' }, page: 'Ma situation financière', retour: { libelle: 'Simuler un crédit', lien: '/simulateur-credit' } }),
+  },
   // AV-09 (CU-334) / PER-10 (CU-317) : suivre son contrat (?contrat=<numéro>), bouton « Suivre mon contrat » de l'espace.
   {
     path: 'suivi',

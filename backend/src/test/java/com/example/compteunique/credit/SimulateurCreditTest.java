@@ -138,7 +138,7 @@ class SimulateurCreditTest {
 	}
 
 	@Test
-	@DisplayName("Option A : sans revenus ni charges connus (CU-363), le taux d'endettement reste à calculer")
+	@DisplayName("Sans revenus ni charges déclarés depuis moins de 12 mois (CU-363), le taux d'endettement reste à calculer")
 	void sansBudget() {
 		var r = simulateur.simuler(JETON, new Demande(new BigDecimal("10000"), 60));
 
@@ -147,7 +147,6 @@ class SimulateurCreditTest {
 		assertThat(conditions.budgetConnu()).isFalse();
 		assertThat(conditions.tauxNominalPct()).isEqualByComparingTo("5.50");
 		assertThat(conditions.dureeMax()).isEqualTo(84);
-		assertThat(new BudgetNonDeclare().budget(CLIENTE)).isEmpty();
 	}
 
 	@Test

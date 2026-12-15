@@ -1,5 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, inject, signal } from '@angular/core';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
 import { lireMontant } from '../souscription/souscription-page';
 import { montant } from '../suivi/suivi';
@@ -16,10 +17,11 @@ const SIMULATION_IMPOSSIBLE = 'La simulation n’a pas pu être calculée. Rées
 export const pourcent = (taux: number): string => `${taux.toFixed(2).replace('.', ',')}\u00a0%`;
 
 // CU-355 : simuler un crédit depuis la rubrique Simulateurs (cliente connectée). Hypothèses visibles, contrôles du
-// montant et de la durée, mensualité, TAEG, coût total et taux d'endettement (à calculer tant que CU-363 n'existe pas).
+// montant et de la durée, mensualité, TAEG, coût total et taux d'endettement (à calculer tant que les revenus et charges
+// ne sont pas déclarés : lien vers CU-363, qui revient ici avec ?montant=&duree= et relance la simulation).
 @Component({
   selector: 'app-simulateur-credit-page',
-  imports: [ErreurChamp],
+  imports: [ErreurChamp, RouterLink],
   template: `
     <div class="page simulateur-credit">
       <h1>Simuler un crédit</h1>
@@ -75,8 +77,10 @@ export const pourcent = (taux: number): string => `${taux.toFixed(2).replace('.'
               <dd data-test="endettement">
                 @if (s.tauxEndettementPct !== null) {
                   {{ pct(s.tauxEndettementPct) }}
+                  <a routerLink="/situation-financiere" [queryParams]="{ montant: s.montant, duree: s.dureeMois }" data-test="modifier-situation">Modifier mes revenus et mes charges</a>
                 } @else {
                   À calculer : déclarez vos revenus et vos charges pour le connaître.
+                  <a routerLink="/situation-financiere" [queryParams]="{ montant: s.montant, duree: s.dureeMois }" data-test="declarer-situation">Déclarer mes revenus et mes charges</a>
                 }
                 <span class="aide">Loyer ou crédit immobilier, crédits en cours et nouvelle mensualité, divisés par vos revenus nets.
                   Le seuil d'acceptation est de {{ pct(s.seuilEndettementPct) }}.</span>
@@ -109,6 +113,7 @@ export const pourcent = (taux: number): string => `${taux.toFixed(2).replace('.'
 })
 export class SimulateurCreditPage implements OnInit {
   private readonly service = inject(SimulateurCreditService);
+  private readonly parametres = inject(ActivatedRoute).snapshot.queryParamMap;
 
   protected readonly chargement = signal(true);
   protected readonly conditions = signal<ConditionsCredit | null>(null);
@@ -124,6 +129,8 @@ export class SimulateurCreditPage implements OnInit {
   protected readonly id = idErreur;
 
   ngOnInit(): void {
+    this.montantSaisi.set(this.parametres.get('montant') ?? '');
+    this.dureeSaisie.set(this.parametres.get('duree') ?? '');
     this.charger();
   }
 
@@ -134,6 +141,9 @@ export class SimulateurCreditPage implements OnInit {
       next: (c) => {
         this.conditions.set(c);
         this.chargement.set(false);
+        if (this.parametres.has('montant') && this.parametres.has('duree') && !this.simulation()) {
+          this.simuler();
+        }
       },
       error: (refus: HttpErrorResponse) => {
         this.erreurPage.set(refus.error?.message ?? CHARGEMENT_IMPOSSIBLE);
