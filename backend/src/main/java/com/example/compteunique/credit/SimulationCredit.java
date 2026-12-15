@@ -84,6 +84,18 @@ public class SimulationCredit {
 		return dureeMois;
 	}
 
+	public BigDecimal getTauxNominalPct() {
+		return tauxNominalPct;
+	}
+
+	public BigDecimal getTauxAssurancePct() {
+		return tauxAssurancePct;
+	}
+
+	public BigDecimal getCoutTotal() {
+		return coutTotal;
+	}
+
 	public BigDecimal getMensualite() {
 		return mensualite;
 	}

@@ -4,6 +4,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
 import { lireMontant } from '../souscription/souscription-page';
 import { montant } from '../suivi/suivi';
+import { FicheCreditComponent } from './fiche-credit';
 import { ConditionsCredit, SimulateurCreditService, SimulationCredit } from './simulateur-credit';
 
 // Textes de la story CU-355, mot pour mot ; durée maximale : BA, 14/12/2026.
@@ -21,7 +22,7 @@ export const pourcent = (taux: number): string => `${taux.toFixed(2).replace('.'
 // ne sont pas déclarés : lien vers CU-363, qui revient ici avec ?montant=&duree= et relance la simulation).
 @Component({
   selector: 'app-simulateur-credit-page',
-  imports: [ErreurChamp, RouterLink],
+  imports: [ErreurChamp, FicheCreditComponent, RouterLink],
   template: `
     <div class="page simulateur-credit">
       <h1>Simuler un crédit</h1>
@@ -91,6 +92,10 @@ export const pourcent = (taux: number): string => `${taux.toFixed(2).replace('.'
               {{ recalculee() ? 'Simulation recalculée : la fiche d’information devra être lue à nouveau avant de vous engager.'
                 : 'Avant de vous engager, vous devrez lire la fiche d’information de cette simulation.' }}
             </p>
+            <!-- CU-357 : une fiche par simulation ; recréée à chaque nouvelle simulation, la case repart décochée. -->
+            @for (id of [s.id]; track id) {
+              <app-fiche-credit [simulationId]="id" />
+            }
           </section>
         }
       }
