@@ -65,6 +65,12 @@ public class LivretA {
 		this.soldeMisAJourLe = ouvertLe;
 	}
 
+	/** CU-41 : virement exceptionnel crédité ; le solde et sa date de mise à jour changent. */
+	void crediter(long montantCentimes, OffsetDateTime le) {
+		soldeCentimes += montantCentimes;
+		soldeMisAJourLe = le;
+	}
+
 	public Long getId() {
 		return id;
 	}

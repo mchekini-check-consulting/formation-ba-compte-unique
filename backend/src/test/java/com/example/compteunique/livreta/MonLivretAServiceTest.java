@@ -38,7 +38,8 @@ class MonLivretAServiceTest {
 	private final LivretARepository livrets = mock(LivretARepository.class);
 	private final DateMetier dateMetier = mock(DateMetier.class);
 	private final Compte compte = mock(Compte.class);
-	private final MonLivretAService service = new MonLivretAService(comptes, livrets, dateMetier);
+	private final VirementLivretARepository virements = mock(VirementLivretARepository.class);
+	private final MonLivretAService service = new MonLivretAService(comptes, livrets, dateMetier, virements);
 	private final MonLivretAController controleur = new MonLivretAController(service);
 
 	@BeforeEach
@@ -79,6 +80,26 @@ class MonLivretAServiceTest {
 		MonLivretA vue = service.lire(JETON).orElseThrow();
 		assertEquals(0L, vue.versableCentimes());
 		assertTrue(vue.plafondAtteint());
+	}
+
+	// CU-41 : un virement rapporte à partir de la quinzaine qui suit son crédit, le versement initial depuis
+	// l'ouverture.
+	@Test
+	void interetsAvecVirement() {
+		LivretA livret = livret(124_050L);
+		org.springframework.test.util.ReflectionTestUtils.setField(livret, "id", 5L);
+		OffsetDateTime credite = OffsetDateTime.of(2026, 4, 3, 10, 0, 0, 0, ZoneOffset.UTC);
+		VirementLivretA virement = new VirementLivretA(livret, 3L, 100_000L, credite);
+		virement.effectuer(credite);
+		livret.crediter(100_000L, credite);
+		when(livrets.findByCustomerId(CLIENTE)).thenReturn(Optional.of(livret));
+		when(virements.findByLivretAIdAndStatut(5L, VirementLivretA.EFFECTUE)).thenReturn(java.util.List.of(virement));
+		when(dateMetier.aujourdhui()).thenReturn(LocalDate.of(2026, 5, 1));
+		MonLivretA vue = service.lire(JETON).orElseThrow();
+		assertEquals(224_050L, vue.soldeCentimes());
+		assertEquals(credite, vue.soldeMisAJourLe());
+		// Versement initial : quinzaines des 16 mars, 1er et 16 avril (264) ; virement : quinzaine du 16 avril (71).
+		assertEquals(264L + 71L, vue.interetsAcquisCentimes());
 	}
 
 	// Sans Livret A : vide, et 404 avec le message affiché à la cliente.

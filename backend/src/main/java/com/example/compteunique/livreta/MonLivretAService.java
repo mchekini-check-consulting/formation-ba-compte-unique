@@ -30,10 +30,13 @@ public class MonLivretAService {
 	private final CompteService comptes;
 	private final LivretARepository livrets;
 	private final DateMetier dateMetier;
+	private final VirementLivretARepository virements;
 
-	public MonLivretAService(CompteService comptes, LivretARepository livrets, DateMetier dateMetier) {
+	public MonLivretAService(CompteService comptes, LivretARepository livrets, DateMetier dateMetier,
+			VirementLivretARepository virements) {
 		this.comptes = comptes;
 		this.livrets = livrets;
+		this.virements = virements;
 		this.dateMetier = dateMetier;
 	}
 
@@ -48,11 +51,23 @@ public class MonLivretAService {
 		long solde = livret.getSoldeCentimes();
 		long plafond = ParametresLivretA.plafondCentimes();
 		long versable = Math.max(0, plafond - solde);
-		long interets = InteretsLivretA.acquisCentimes(solde, ParametresLivretA.TAUX,
-				DateMetier.heureDeParis(livret.getSoldeMisAJourLe()).toLocalDate(), aujourdhui);
+		// CU-41 : chaque virement rapporte à partir de la quinzaine qui suit son crédit ; le reste du solde (versement
+		// initial) à partir de celle qui suit l'ouverture.
+		long interets = 0;
+		long initial = solde;
+		for (VirementLivretA virement : virements.findByLivretAIdAndStatut(livret.getId(), VirementLivretA.EFFECTUE)) {
+			initial -= virement.getMontantCentimes();
+			interets += acquis(virement.getMontantCentimes(), virement.getEffectueLe(), aujourdhui);
+		}
+		interets += acquis(initial, livret.getOuvertLe(), aujourdhui);
 		return new MonLivretA(livret.getNumero(), solde, livret.getSoldeMisAJourLe(), livret.getOuvertLe(),
 				ParametresLivretA.TAUX, ParametresLivretA.DATE_EFFET, interets, aujourdhui.withDayOfYear(1), plafond,
 				versable, versable == 0);
+	}
+
+	private static long acquis(long centimes, OffsetDateTime le, LocalDate aujourdhui) {
+		return InteretsLivretA.acquisCentimes(centimes, ParametresLivretA.TAUX,
+				DateMetier.heureDeParis(le).toLocalDate(), aujourdhui);
 	}
 
 }

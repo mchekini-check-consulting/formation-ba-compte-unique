@@ -65,8 +65,20 @@ describe('MonLivretAPage (CU-37)', () => {
     expect(suivi.ouvrir).toHaveBeenCalled();
   });
 
+  it('CU-41 : virement effectué → le Livret A est relu (nouveau solde)', async () => {
+    const { fixture, page } = await afficher(LIVRET);
+    expect(page.querySelector('[data-test="ouvrir-virement"]')).not.toBeNull();
+    const virement = fixture.debugElement.query((d) => d.name === 'app-virement-livret-a');
+    virement.triggerEventHandler('effectue', {});
+    http.expectOne(MON_LIVRET).flush({ ...LIVRET, soldeCentimes: 139100 });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(page.querySelector('[data-test="solde"]')?.textContent).toBe(formaterSolde(139100));
+  });
+
   it('plafond atteint : plus de versement possible', async () => {
     const { page } = await afficher({ ...LIVRET, soldeCentimes: 2295000, versableCentimes: 0, plafondAtteint: true });
+    expect(page.querySelector('[data-test="ouvrir-virement"]')).toBeNull();
     expect(page.querySelector('[data-test="plafond"]')?.textContent).toContain(
       'Plafond atteint : vous ne pouvez plus effectuer de versement.',
     );
