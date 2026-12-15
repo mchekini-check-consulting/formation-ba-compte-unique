@@ -1,0 +1,81 @@
+package com.example.compteunique.credit;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.example.compteunique.beneficiaire.DemandeRefusee;
+import com.example.compteunique.compte.ClienteNonConnecteeException;
+import com.example.compteunique.compte.CompteInaccessibleException;
+import com.example.compteunique.connexion.ConnexionController;
+import com.example.compteunique.credit.DemandeCreditCliente.Demande;
+import com.example.compteunique.credit.DemandeCreditCliente.DemandeImpossible;
+import com.example.compteunique.credit.FicheInformationCredit.SimulationIntrouvable;
+
+// CU-366 : demande de crédit depuis une simulation de la cliente connectée (session obligatoire).
+// GET  /simulateur-credit/simulations/{id}/demande : 200 demande déjà faite, 204 demande possible (récapitulatif)
+// POST /simulateur-credit/simulations/{id}/demande : enregistre la demande (ou renvoie celle déjà faite) -> demande
+// Refus : {message, lien} ; 409 compte courant clôturé, fiche non lue, situation financière à déclarer
+// (lien « situation-financiere »), interrupteur « simulateur-credit » désactivé ; 404 simulation inconnue ou d'une
+// autre cliente ; 401 sans session.
+@RestController
+@RequestMapping("/simulateur-credit/simulations/{simulationId}/demande")
+public class DemandeCreditController {
+
+	private static final String COOKIE = ConnexionController.COOKIE_SESSION;
+
+	private final DemandeCreditCliente demandes;
+
+	public DemandeCreditController(DemandeCreditCliente demandes) {
+		this.demandes = demandes;
+	}
+
+	public record Refus(String message, String lien) {
+	}
+
+	@GetMapping
+	public ResponseEntity<Demande> preparer(@CookieValue(name = COOKIE, required = false) String jetonSession,
+			@PathVariable long simulationId) {
+		return demandes.preparer(jetonSession, simulationId).map(ResponseEntity::ok)
+				.orElseGet(() -> ResponseEntity.noContent().build());
+	}
+
+	@PostMapping
+	public Demande demander(@CookieValue(name = COOKIE, required = false) String jetonSession,
+			@PathVariable long simulationId) {
+		return demandes.demander(jetonSession, simulationId);
+	}
+
+	@ExceptionHandler(DemandeImpossible.class)
+	public ResponseEntity<Refus> impossible(DemandeImpossible refus) {
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(new Refus(refus.getMessage(), refus.getLien()));
+	}
+
+	@ExceptionHandler(SimulationIntrouvable.class)
+	public ResponseEntity<Refus> introuvable(SimulationIntrouvable refus) {
+		return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new Refus(refus.getMessage(), null));
+	}
+
+	@ExceptionHandler(DemandeRefusee.class)
+	public ResponseEntity<Refus> refus(DemandeRefusee refus) {
+		return ResponseEntity.status(refus.getStatut()).body(new Refus(refus.getMessage(), null));
+	}
+
+	@ExceptionHandler(ClienteNonConnecteeException.class)
+	public ResponseEntity<Void> nonConnectee() {
+		return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+	}
+
+	@ExceptionHandler(CompteInaccessibleException.class)
+	public ResponseEntity<Refus> sansCompte() {
+		return ResponseEntity.status(HttpStatus.CONFLICT)
+				.body(new Refus(DemandeCreditCliente.COMPTE_FERME, null));
+	}
+
+}

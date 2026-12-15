@@ -79,4 +79,25 @@ export class SimulateurCreditService {
   cocherFiche(simulationId: number): Observable<FicheCredit> {
     return this.http.post<FicheCredit>(`${this.url}/simulations/${simulationId}/fiche/lue`, null, { withCredentials: true });
   }
+
+  /** CU-366 : demande déjà faite depuis cette simulation (200), ou demande possible (204 : null). */
+  preparerDemande(simulationId: number): Observable<DemandeCredit | null> {
+    return this.http.get<DemandeCredit | null>(`${this.url}/simulations/${simulationId}/demande`, { withCredentials: true });
+  }
+
+  /** CU-366 : « Valider ma demande ». */
+  demander(simulationId: number): Observable<DemandeCredit> {
+    return this.http.post<DemandeCredit>(`${this.url}/simulations/${simulationId}/demande`, null, { withCredentials: true });
+  }
+}
+
+/** CU-366 : demande de crédit, statut « Demandée » ou « Refusée » (motif). */
+export interface DemandeCredit {
+  id: number;
+  simulationId: number;
+  montant: number;
+  dureeMois: number;
+  statut: string;
+  motif: string | null;
+  demandeeLe: string;
 }

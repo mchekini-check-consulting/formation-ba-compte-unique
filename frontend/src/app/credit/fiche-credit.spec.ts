@@ -1,7 +1,8 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { DEMANDE_BIENTOT, FicheCreditComponent, dateHeure } from './fiche-credit';
+import { provideRouter } from '@angular/router';
+import { DEMANDE_IMPOSSIBLE, FicheCreditComponent, dateHeure } from './fiche-credit';
 
 const URL = '/api/backend/simulateur-credit/simulations/41/fiche';
 const FICHE = {
@@ -14,7 +15,7 @@ const FICHE = {
 };
 
 async function ouvrir() {
-  TestBed.configureTestingModule({ imports: [FicheCreditComponent], providers: [provideHttpClient(), provideHttpClientTesting()] });
+  TestBed.configureTestingModule({ imports: [FicheCreditComponent], providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
   const fixture = TestBed.createComponent(FicheCreditComponent);
   fixture.componentRef.setInput('simulationId', 41);
   const http = TestBed.inject(HttpTestingController);
@@ -38,6 +39,19 @@ async function ouvrir() {
     await rafraichir();
   };
   return { http, el, texte, cliquer, repondre, rafraichir };
+}
+
+// CU-366 : fiche ouverte et case cochée, prête pour « Faire une demande ».
+const DEMANDE = '/api/backend/simulateur-credit/simulations/41/demande';
+const DEMANDEE = { id: 7, simulationId: 41, montant: 10000, dureeMois: 60, statut: 'Demandée', motif: null, demandeeLe: '2026-12-15T10:40:00+01:00' };
+
+async function lue() {
+  const outils = await ouvrir();
+  await outils.cliquer('lire-fiche');
+  await outils.repondre(URL, FICHE);
+  await outils.cliquer('case-fiche');
+  await outils.repondre(`${URL}/lue`, { ...FICHE, lue: true });
+  return outils;
 }
 
 // CU-357 : lire la fiche d'information avant de s'engager.
@@ -75,19 +89,79 @@ describe('Fiche d’information du crédit', () => {
     expect(el<HTMLButtonElement>('faire-demande')!.disabled).toBe(true);
   });
 
-  it('critère 2 : case cochée → « Faire une demande » actif ; au clic, demande bientôt disponible (CU-366)', async () => {
-    const { el, texte, cliquer, repondre } = await ouvrir();
-    await cliquer('lire-fiche');
-    await repondre(URL, FICHE);
-    await cliquer('case-fiche');
-    await repondre(`${URL}/lue`, { ...FICHE, lue: true });
-
+  it('critère 2 : case cochée → « Faire une demande » actif', async () => {
+    const { http, el, cliquer } = await lue();
     expect(el<HTMLInputElement>('case-fiche')!.checked).toBe(true);
     expect(el<HTMLInputElement>('case-fiche')!.disabled).toBe(true);
     expect(el<HTMLButtonElement>('faire-demande')!.disabled).toBe(false);
-    expect(el('demande-bientot')).toBeNull();
+    expect(el('recap-demande')).toBeNull();
     await cliquer('faire-demande');
-    expect(texte('demande-bientot')).toBe(DEMANDE_BIENTOT);
+    expect(http.expectOne(DEMANDE).request.method).toBe('GET');
+  });
+
+  // CU-366 : faire ma demande de crédit.
+  it('CU-366 critère 2 : récapitulatif puis « Valider ma demande » → statut « Demandée »', async () => {
+    const { http, el, texte, cliquer, rafraichir } = await lue();
+    await cliquer('faire-demande');
+    const preparation = http.expectOne(DEMANDE);
+    expect(preparation.request.withCredentials).toBe(true);
+    preparation.flush(null, { status: 204, statusText: 'No Content' });
+    await rafraichir();
+
+    const recap = texte('recap-demande')!;
+    expect(recap).toContain('Montant');
+    expect(recap).toContain('10 000,00 €');
+    expect(recap).toContain('60 mois');
+    expect(recap).toContain('193,51 €');
+    expect(recap).toContain('6,21 %');
+
+    await cliquer('valider-demande');
+    const envoi = http.expectOne(DEMANDE);
+    expect(envoi.request.method).toBe('POST');
+    expect(envoi.request.withCredentials).toBe(true);
+    envoi.flush(DEMANDEE);
+    await rafraichir();
+    expect(texte('demande-enregistree')).toBe('Votre demande de crédit a bien été enregistrée. Statut : Demandée. Vous serez informée de la décision.');
+    expect(el('faire-demande')).toBeNull();
+    expect(el('recap-demande')).toBeNull();
+    http.verify();
+  });
+
+  it('CU-366 : demande déjà faite réaffichée ; refus « Montant hors cadre » affiché avec son motif', async () => {
+    const { http, el, texte, cliquer, rafraichir } = await lue();
+    await cliquer('faire-demande');
+    http.expectOne(DEMANDE).flush({ ...DEMANDEE, statut: 'Refusée', motif: 'Montant hors cadre' });
+    await rafraichir();
+    expect(texte('demande-enregistree')).toBe('Votre demande de crédit est refusée. Motif : Montant hors cadre.');
+    expect(el('recap-demande')).toBeNull();
+  });
+
+  it('CU-366 critère 1 et situation à déclarer : message du serveur, et lien vers le formulaire', async () => {
+    const { http, el, texte, cliquer, rafraichir } = await lue();
+    await cliquer('faire-demande');
+    http.expectOne(DEMANDE).flush({ message: 'Pour demander un crédit, vous devez d\'abord avoir un compte courant ouvert.', lien: null },
+      { status: 409, statusText: 'Refus' });
+    await rafraichir();
+    expect(texte('refus-demande')).toBe('Pour demander un crédit, vous devez d\'abord avoir un compte courant ouvert.');
+    expect(el('lien-situation')).toBeNull();
+    expect(el('recap-demande')).toBeNull();
+
+    await cliquer('faire-demande');
+    http.expectOne(DEMANDE).flush({ message: 'Déclarez vos revenus et vos charges avant de faire votre demande.', lien: 'situation-financiere' },
+      { status: 409, statusText: 'Refus' });
+    await rafraichir();
+    expect(texte('refus-demande')).toContain('Déclarez vos revenus et vos charges avant de faire votre demande.');
+    expect(el('lien-situation')!.getAttribute('href')).toBe('/situation-financiere?montant=10000&duree=60');
+
+    await cliquer('faire-demande');
+    http.expectOne(DEMANDE).flush(null, { status: 204, statusText: 'No Content' });
+    await rafraichir();
+    expect(el('refus-demande')).toBeNull();
+    await cliquer('valider-demande');
+    http.expectOne(DEMANDE).flush({}, { status: 500, statusText: 'Erreur' });
+    await rafraichir();
+    expect(texte('refus-demande')).toBe(DEMANDE_IMPOSSIBLE);
+    expect(el('recap-demande')).toBeNull();
   });
 
   it('refus du serveur : message affiché, la case reste décochée', async () => {
