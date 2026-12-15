@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { routes } from '../app.routes';
 import { FONCTIONNALITES } from '../fonctionnalites/fonctionnalites';
 import { DUREE_TROP_COURTE, DUREE_TROP_LONGUE, MONTANT_HORS_LIMITES, SimulateurCreditPage, pourcent } from './simulateur-credit-page';
@@ -17,8 +18,16 @@ const SIMULATION = {
   simuleeLe: '2026-12-14T10:00:00+01:00', information: INFORMATION,
 };
 
-async function ouvrir(conditions: object = CONDITIONS, statut = 200) {
-  TestBed.configureTestingModule({ imports: [SimulateurCreditPage], providers: [provideHttpClient(), provideHttpClientTesting()] });
+async function ouvrir(conditions: object = CONDITIONS, statut = 200, parametres: Record<string, string> = {}) {
+  TestBed.configureTestingModule({
+    imports: [SimulateurCreditPage],
+    providers: [
+      provideHttpClient(),
+      provideHttpClientTesting(),
+      provideRouter([]),
+      { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(parametres) } } },
+    ],
+  });
   const fixture = TestBed.createComponent(SimulateurCreditPage);
   const http = TestBed.inject(HttpTestingController);
   const page = fixture.nativeElement as HTMLElement;
@@ -95,10 +104,12 @@ describe('Simulateur de crédit', () => {
   });
 
   it('critère 6 : taux d’endettement « à calculer » sans revenus connus, sinon affiché ; seuil de 35 %', async () => {
-    const { texte, saisir, repondre } = await ouvrir();
+    const { page, texte, saisir, repondre } = await ouvrir();
     await saisir('10000', '60');
     await repondre(SIMULATION);
     expect(texte('[data-test="endettement"]')).toContain('À calculer : déclarez vos revenus et vos charges');
+    // CU-363 : lien vers le formulaire, avec le montant et la durée de la simulation pour revenir ici.
+    expect(page.querySelector('[data-test="declarer-situation"]')!.getAttribute('href')).toBe('/situation-financiere?montant=10000&duree=60');
     expect(texte('[data-test="endettement"]')).toContain('Le seuil d\'acceptation est de 35,00 %');
 
     await saisir('10000', '60');
@@ -106,6 +117,17 @@ describe('Simulateur de crédit', () => {
     expect(texte('[data-test="endettement"]')).toContain('31,50 %');
     // Critère 7 : une simulation recalculée doit faire relire la fiche d'information.
     expect(texte('[data-test="fiche"]')).toContain('Simulation recalculée : la fiche d’information devra être lue à nouveau');
+  });
+
+  it('CU-363 : retour du formulaire avec ?montant=&duree= : saisie reprise et simulation relancée', async () => {
+    const { page, http, texte, repondre } = await ouvrir(CONDITIONS, 200, { montant: '10000', duree: '60' });
+    const requete = await repondre({ ...SIMULATION, tauxEndettementPct: 41.74 });
+    expect(requete.body).toEqual({ montant: 10000, dureeMois: 60 });
+    expect(page.querySelector<HTMLInputElement>('[data-test="saisie-montant"]')!.value).toBe('10000');
+    expect(texte('[data-test="endettement"]')).toContain('41,74 %');
+    expect(page.querySelector('[data-test="modifier-situation"]')!.getAttribute('href')).toBe('/situation-financiere?montant=10000&duree=60');
+    expect(texte('[data-test="fiche"]')).toContain('Avant de vous engager');
+    http.verify();
   });
 
   it('refus du serveur : erreurs par champ, ou message général (TAEG au-dessus du taux d’usure)', async () => {

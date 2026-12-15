@@ -39,7 +39,7 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
     // CU-34 : la copie d'un document signé s'ouvre depuis « Consulter » dans Mes documents (rubrique du menu).
     // PER-08 : « Ma situation fiscale » s'ouvre depuis le suivi d'un PER, les récapitulatifs et « Mon profil ».
     // CU-355 : « Simuler un crédit » s'ouvre depuis les boutons de la rubrique Simulateurs et de la carte Crédits.
-    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre', 'documents/:reference', 'situation-fiscale', 'mon-livret-a', 'simulateur-credit'];
+    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre', 'documents/:reference', 'situation-fiscale', 'mon-livret-a', 'simulateur-credit', 'situation-financiere'];
     for (const page of PAGES_CLIENTE.filter((p) => !horsMenu.includes(p))) {
       expect(relies.has(page), `/${page}`).toBe(true);
     }
