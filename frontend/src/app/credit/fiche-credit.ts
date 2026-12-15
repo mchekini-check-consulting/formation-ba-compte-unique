@@ -1,9 +1,10 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { montant } from '../suivi/suivi';
-import { FicheCredit, SimulateurCreditService } from './simulateur-credit';
+import { DemandeCredit, FicheCredit, SimulateurCreditService } from './simulateur-credit';
 
-export const DEMANDE_BIENTOT = 'La demande de crédit sera bientôt disponible.';
+export const DEMANDE_IMPOSSIBLE = 'La demande n’a pas pu être envoyée. Réessayez.';
 const OUVERTURE_IMPOSSIBLE = 'La fiche d’information n’a pas pu être ouverte. Réessayez.';
 const LECTURE_IMPOSSIBLE = 'La case n’a pas pu être enregistrée. Réessayez.';
 
@@ -20,9 +21,13 @@ export function dateHeure(iso: string): string {
 // CU-357 : fiche d'information d'une simulation de crédit. « Lire la fiche d'information » l'ouvre (ouverture
 // enregistrée) ; la case « J'ai lu la fiche d'information » ne peut être cochée qu'ensuite ; « Faire une demande »
 // reste désactivé tant qu'elle n'est pas cochée. Le simulateur recrée ce composant à chaque nouvelle simulation : la
-// case repart décochée (critère 3). La demande elle-même viendra avec CU-366 (BA, 15/12/2026).
+// case repart décochée (critère 3).
+// CU-366 : « Faire une demande » vérifie d'abord que la demande est possible (compte courant ouvert, situation
+// financière à jour), puis affiche un récapitulatif ; « Valider ma demande » l'enregistre (BA, 15/12/2026). Une
+// demande déjà faite depuis cette simulation est réaffichée.
 @Component({
   selector: 'app-fiche-credit',
+  imports: [RouterLink],
   template: `
     <section class="fiche" data-test="fiche-credit" aria-labelledby="titre-fiche">
       <h3 id="titre-fiche">Fiche d'information</h3>
@@ -53,9 +58,36 @@ export function dateHeure(iso: string): string {
       @if (erreur()) {
         <p class="alerte" role="alert" data-test="erreur-fiche">{{ erreur() }}</p>
       }
-      <button class="btn p" type="button" data-test="faire-demande" [disabled]="!lue()" (click)="demande.set(true)">Faire une demande</button>
-      @if (demande()) {
-        <p class="info" role="status" data-test="demande-bientot">{{ bientot }}</p>
+      @if (demandeFaite(); as d) {
+        <p class="info" role="status" data-test="demande-enregistree">
+          @if (d.motif) {
+            Votre demande de crédit est refusée. Motif : {{ d.motif }}.
+          } @else {
+            Votre demande de crédit a bien été enregistrée. Statut : {{ d.statut }}. Vous serez informée de la décision.
+          }
+        </p>
+      } @else {
+        <button class="btn p" type="button" data-test="faire-demande" [disabled]="!lue() || envoi()" (click)="preparer()">Faire une demande</button>
+        @if (recapitulatif() && fiche(); as f) {
+          <section class="recap" data-test="recap-demande" aria-labelledby="titre-recap">
+            <h4 id="titre-recap">Ma demande de crédit</h4>
+            <dl>
+              <dt>Montant</dt><dd>{{ euros(f.montant) }}</dd>
+              <dt>Durée</dt><dd>{{ f.dureeMois }} mois</dd>
+              <dt>Mensualité</dt><dd>{{ euros(f.mensualite) }}</dd>
+              <dt>TAEG</dt><dd>{{ pourcent(f.taegPct) }}</dd>
+            </dl>
+            <button class="btn p" type="button" data-test="valider-demande" [disabled]="envoi()" (click)="demander()">Valider ma demande</button>
+          </section>
+        }
+      }
+      @if (refusDemande(); as r) {
+        <p class="alerte" role="alert" data-test="refus-demande">
+          {{ r.message }}
+          @if (r.lien === 'situation-financiere' && fiche(); as f) {
+            <a routerLink="/situation-financiere" [queryParams]="{ montant: f.montant, duree: f.dureeMois }" data-test="lien-situation">Déclarer mes revenus et mes charges</a>
+          }
+        </p>
       }
     </section>
   `,
@@ -70,6 +102,8 @@ export function dateHeure(iso: string): string {
     .aide { font-size: 13px; color: #475467; margin: 0; }
     .alerte { padding: 10px 14px; border-radius: 10px; background: #fef3f2; color: #b42318; font-weight: 700; }
     .info { padding: 10px 14px; border-radius: 10px; background: #eef6ff; }
+    .recap { display: grid; gap: 8px; justify-items: start; }
+    h4 { margin: 0; }
     @media (max-width: 560px) { dl { grid-template-columns: 1fr; } }
   `,
 })
@@ -82,9 +116,12 @@ export class FicheCreditComponent {
   protected readonly lue = computed(() => this.fiche()?.lue ?? false);
   protected readonly envoi = signal(false);
   protected readonly erreur = signal('');
-  protected readonly demande = signal(false);
-  protected readonly bientot = DEMANDE_BIENTOT;
+  protected readonly recapitulatif = signal(false);
+  protected readonly demandeFaite = signal<DemandeCredit | null>(null);
+  protected readonly refusDemande = signal<{ message: string; lien: string | null } | null>(null);
   protected readonly quand = dateHeure;
+  protected readonly euros = montant;
+  protected readonly pourcent = pct;
 
   protected readonly rubriques = computed((): [string, string][] => {
     const f = this.fiche();
@@ -111,6 +148,35 @@ export class FicheCreditComponent {
 
   protected cocher(): void {
     this.appeler(this.service.cocherFiche(this.simulationId()), LECTURE_IMPOSSIBLE);
+  }
+
+  /** CU-366 : « Faire une demande » : demande déjà faite, récapitulatif, ou raison du refus. */
+  protected preparer(): void {
+    this.envoyerDemande(this.service.preparerDemande(this.simulationId()), (d) => {
+      this.demandeFaite.set(d);
+      this.recapitulatif.set(!d);
+    });
+  }
+
+  /** CU-366 : « Valider ma demande ». */
+  protected demander(): void {
+    this.envoyerDemande(this.service.demander(this.simulationId()), (d) => this.demandeFaite.set(d));
+  }
+
+  private envoyerDemande(appel: ReturnType<SimulateurCreditService['preparerDemande']>, suite: (d: DemandeCredit | null) => void): void {
+    this.envoi.set(true);
+    this.refusDemande.set(null);
+    appel.subscribe({
+      next: (d) => {
+        this.envoi.set(false);
+        suite(d);
+      },
+      error: (refus: HttpErrorResponse) => {
+        this.envoi.set(false);
+        this.recapitulatif.set(false);
+        this.refusDemande.set({ message: refus.error?.message ?? DEMANDE_IMPOSSIBLE, lien: refus.error?.lien ?? null });
+      },
+    });
   }
 
   private appeler(appel: ReturnType<SimulateurCreditService['ouvrirFiche']>, echec: string): void {
