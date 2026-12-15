@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
+import { choisirScenario, revenirAuCasNominal } from '../outils-test/scenarios';
 import { DEMANDE_IMPOSSIBLE, FicheCreditComponent, dateHeure } from './fiche-credit';
 
 const URL = '/api/backend/simulateur-credit/simulations/41/fiche';
@@ -162,6 +163,66 @@ describe('Fiche d’information du crédit', () => {
     await rafraichir();
     expect(texte('refus-demande')).toBe(DEMANDE_IMPOSSIBLE);
     expect(el('recap-demande')).toBeNull();
+  });
+
+  // CU-367 : décision sur la demande.
+  it('CU-367 critère 1 : décision immédiate « Acceptée » avec le taux d’endettement et le seuil', async () => {
+    const { http, el, texte, cliquer, rafraichir } = await lue();
+    await cliquer('faire-demande');
+    http.expectOne(DEMANDE).flush(null, { status: 204, statusText: 'No Content' });
+    await rafraichir();
+    await cliquer('valider-demande');
+    const envoi = http.expectOne(DEMANDE);
+    expect(envoi.request.body).toEqual({ casDeTest: 'SANS_INCIDENT' });
+    envoi.flush({ ...DEMANDEE, statut: 'Acceptée', tauxEndettementPct: 27.9, seuilEndettementPct: 35, decideeLe: '2026-12-15T10:40:00+01:00' });
+    await rafraichir();
+    expect(texte('demande-enregistree')).toBe('Votre demande de crédit est acceptée. Taux d\'endettement : 27,9 % (seuil : 35 %).');
+    expect(el('obtenir-decision')).toBeNull();
+    expect(el('demander-explication')).toBeNull();
+    http.verify();
+  });
+
+  it('CU-367 : Banque de France indisponible → « Obtenir la décision » avec le scénario choisi, puis refus et explication écrite', async () => {
+    choisirScenario('credit.banque-de-france', 'INCIDENT');
+    try {
+      const { http, el, texte, cliquer, rafraichir } = await lue();
+      await cliquer('faire-demande');
+      http.expectOne(DEMANDE).flush({ ...DEMANDEE, message: 'La vérification n\'a pas pu être faite. Réessayez dans quelques minutes.' });
+      await rafraichir();
+      expect(texte('demande-enregistree')).toBe(
+        'Votre demande de crédit a bien été enregistrée. Statut : Demandée. La vérification n\'a pas pu être faite. Réessayez dans quelques minutes.',
+      );
+
+      await cliquer('obtenir-decision');
+      const relance = http.expectOne(DEMANDE);
+      expect(relance.request.method).toBe('POST');
+      expect(relance.request.body).toEqual({ casDeTest: 'INCIDENT' });
+      relance.flush({ ...DEMANDEE, statut: 'Refusée', motif: 'Incident de paiement inscrit au fichier de la Banque de France', explicationDemandee: false });
+      await rafraichir();
+      expect(texte('demande-enregistree')).toBe('Votre demande de crédit est refusée. Motif : Incident de paiement inscrit au fichier de la Banque de France.');
+      expect(el('obtenir-decision')).toBeNull();
+
+      await cliquer('demander-explication');
+      const explication = http.expectOne(`${DEMANDE}/explication`);
+      expect(explication.request.method).toBe('POST');
+      expect(explication.request.withCredentials).toBe(true);
+      explication.flush({ ...DEMANDEE, statut: 'Refusée', motif: 'Incident de paiement inscrit au fichier de la Banque de France', explicationDemandee: true });
+      await rafraichir();
+      expect(texte('explication-deposee')).toBe('Votre explication écrite est disponible dans Mes documents.');
+      expect(el('explication-deposee')!.querySelector('a')!.getAttribute('href')).toBe('/espace#documents');
+      expect(el('demander-explication')).toBeNull();
+      http.verify();
+    } finally {
+      revenirAuCasNominal();
+    }
+  });
+
+  it('CU-367 : taux non calculé', async () => {
+    const { http, texte, cliquer, rafraichir } = await lue();
+    await cliquer('faire-demande');
+    http.expectOne(DEMANDE).flush({ ...DEMANDEE, statut: 'Acceptée', tauxEndettementPct: null, seuilEndettementPct: 35.5 });
+    await rafraichir();
+    expect(texte('demande-enregistree')).toContain('Taux d\'endettement : non calculé (seuil : 35,5 %).');
   });
 
   it('refus du serveur : message affiché, la case reste décochée', async () => {

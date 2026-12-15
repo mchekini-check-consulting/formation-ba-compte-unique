@@ -23,7 +23,7 @@ export const INDISPONIBLE = 'Vos documents sont momentanément indisponibles. Ve
           } @else if (document(); as d) {
             <div class="eyebrow">Mes documents</div>
             <h1 class="titre">{{ d.titre }}</h1>
-            <p class="lead">Signée le {{ jour(d.signeLe) }} · version {{ d.version }}</p>
+            <p class="lead">{{ d.type === 'EXPLICATION_REFUS_CREDIT' ? 'Établie' : 'Signée' }} le {{ jour(d.signeLe) }} · version {{ d.version }}</p>
             <pre class="contenu">{{ d.contenu }}</pre>
             <p class="empreinte">Empreinte du document (SHA-256) : {{ d.empreinte }}</p>
             <button type="button" class="btn p sm" (click)="imprimer()">Imprimer ou enregistrer en PDF</button>

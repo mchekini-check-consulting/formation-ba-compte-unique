@@ -173,6 +173,14 @@ describe('Espace', () => {
     expect(page.querySelectorAll('#documents .doc')).toHaveLength(4);
   });
 
+  it('Mes documents (CU-367) : courrier d’explication d’un refus de crédit, « Établie le »', async () => {
+    const documents = [{ reference: 'doc-2', type: 'EXPLICATION_REFUS_CREDIT', titre: 'Explication du refus de votre demande de crédit', signeLe: '2026-12-15T10:00:00Z' }];
+    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { documents });
+    const ligne = page.querySelector('#documents [data-test="document-signe"]')!;
+    expect(ligne.textContent).toContain('Explication du refus de votre demande de crédit');
+    expect(ligne.textContent).toContain('Établie le 15/12/2026');
+  });
+
   it('Mes documents : liste indisponible, seules les lignes de la maquette restent', async () => {
     const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { documents: 'erreur' });
     expect(page.querySelectorAll('#documents [data-test="document-signe"]')).toHaveLength(0);

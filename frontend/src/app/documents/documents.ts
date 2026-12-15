@@ -4,7 +4,7 @@ import { Observable } from 'rxjs';
 import { apiBase } from '../api';
 
 /** CU-34 : document signé de « Mes documents » (copie figée à la signature). */
-export type TypeDocument = 'CONVENTION_LIVRET_A';
+export type TypeDocument = 'CONVENTION_LIVRET_A' | 'EXPLICATION_REFUS_CREDIT';
 
 /** Ligne de la liste « Mes documents ». */
 export interface DocumentResume {

@@ -55,6 +55,13 @@ describe('DocumentPage', () => {
     expect(imprimer).toHaveBeenCalled();
   });
 
+  it('CU-367 : courrier d’explication d’un refus de crédit, « Établie le »', async () => {
+    documents.lire.mockReturnValue(of({ ...COPIE, type: 'EXPLICATION_REFUS_CREDIT', titre: 'Explication du refus de votre demande de crédit' }));
+    const { page } = await afficher();
+    expect(page.textContent).toContain('Établie le 02/12/2026 · version V1');
+    expect(page.textContent).not.toContain('Signée le');
+  });
+
   it.each([
     [404, INTROUVABLE],
     [503, INDISPONIBLE],

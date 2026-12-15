@@ -2,6 +2,9 @@ package com.example.compteunique.credit;
 
 import static org.hamcrest.Matchers.is;
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -14,6 +17,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -44,6 +49,12 @@ class DemandeCreditIT {
 	@Autowired
 	private ConnexionService connexion;
 
+	@Autowired
+	private JdbcTemplate base;
+
+	@MockitoBean
+	private BanqueDeFrance banqueDeFrance;
+
 	private Cookie session(String identifiant) {
 		return new Cookie(ConnexionController.COOKIE_SESSION,
 				connexion.connecter(identifiant, "Demo-Connexion1!", null).jetonSession());
@@ -73,15 +84,57 @@ class DemandeCreditIT {
 				.andExpect(status().isOk());
 
 		mvc.perform(get(demande).cookie(session)).andExpect(status().isNoContent());
-		mvc.perform(post(demande).cookie(session)).andExpect(status().isOk())
+		// CU-367 : Banque de France indisponible, la demande reste « Demandée ».
+		when(banqueDeFrance.consulter(any(), any(), eq("INDISPONIBLE"))).thenReturn(BanqueDeFrance.Resultat.INDISPONIBLE);
+		mvc.perform(post(demande).cookie(session).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"casDeTest\": \"INDISPONIBLE\"}")).andExpect(status().isOk())
 				.andExpect(jsonPath("$.statut", is("Demandée"))).andExpect(jsonPath("$.motif", nullValue()))
+				.andExpect(jsonPath("$.message", is(DemandeCreditCliente.VERIFICATION_IMPOSSIBLE)))
 				.andExpect(jsonPath("$.montant", is(10000.0))).andExpect(jsonPath("$.dureeMois", is(60)));
 		mvc.perform(get(demande).cookie(session)).andExpect(status().isOk())
 				.andExpect(jsonPath("$.statut", is("Demandée")));
-		mvc.perform(post(demande).cookie(session)).andExpect(status().isOk())
-				.andExpect(jsonPath("$.simulationId", is((int) simulation)));
+		// « Obtenir la décision » : (700 + 193,51) / 3 200 = 27,92 % <= 35 %, acceptée.
+		when(banqueDeFrance.consulter(any(), any(), eq("SANS_INCIDENT")))
+				.thenReturn(BanqueDeFrance.Resultat.AUCUN_INCIDENT);
+		mvc.perform(post(demande).cookie(session).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"casDeTest\": \"SANS_INCIDENT\"}")).andExpect(status().isOk())
+				.andExpect(jsonPath("$.simulationId", is((int) simulation)))
+				.andExpect(jsonPath("$.statut", is("Acceptée"))).andExpect(jsonPath("$.tauxEndettementPct", is(27.92)))
+				.andExpect(jsonPath("$.seuilEndettementPct", is(35)));
+		mvc.perform(post(demande + "/explication").cookie(session)).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.message", is(DemandeCreditCliente.EXPLICATION_IMPOSSIBLE)));
 
 		mvc.perform(post(demande).cookie(session("TEST-CLIENTE-B"))).andExpect(status().isNotFound());
+	}
+
+	@Test
+	void refusEtExplicationEcrite() throws Exception {
+		Cookie session = session("TEST-CLIENTE-B");
+		mvc.perform(put("/situation-financiere").cookie(session).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"revenusNets\": 2400, \"loyerOuCreditImmobilier\": 900, \"creditsEnCours\": 180}"))
+				.andExpect(status().isOk());
+		String reponse = mvc.perform(post("/simulateur-credit/simulations").cookie(session)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"montant\": 10000, \"dureeMois\": 60}"))
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		long simulation = ((Number) JsonPath.read(reponse, "$.id")).longValue();
+		String demande = "/simulateur-credit/simulations/" + simulation + "/demande";
+		mvc.perform(post("/simulateur-credit/simulations/" + simulation + "/fiche").cookie(session));
+		mvc.perform(post("/simulateur-credit/simulations/" + simulation + "/fiche/lue").cookie(session));
+		when(banqueDeFrance.consulter(any(), any(), any())).thenReturn(BanqueDeFrance.Resultat.AUCUN_INCIDENT);
+
+		mvc.perform(post(demande).cookie(session)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.statut", is("Refusée")))
+				.andExpect(jsonPath("$.motif", is(DecisionCredit.CAPACITE_INSUFFISANTE)))
+				.andExpect(jsonPath("$.explicationDemandee", is(false)));
+		mvc.perform(post(demande + "/explication").cookie(session)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.explicationDemandee", is(true)));
+		mvc.perform(post(demande + "/explication").cookie(session)).andExpect(status().isOk());
+		org.assertj.core.api.Assertions.assertThat(base.queryForObject(
+				"select count(*) from document_signe where type = 'EXPLICATION_REFUS_CREDIT'", Integer.class))
+				.isEqualTo(1);
+		org.assertj.core.api.Assertions.assertThat(base.queryForObject(
+				"select contenu from document_signe where type = 'EXPLICATION_REFUS_CREDIT'", String.class))
+				.contains("Motif : Capacité de remboursement insuffisante.");
 	}
 
 	@Test

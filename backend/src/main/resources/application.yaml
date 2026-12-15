@@ -219,6 +219,9 @@ app:
     taux-assurance: ${CREDIT_TAUX_ASSURANCE:0.30}
     # CU-355 / CU-367 : seuil d'acceptation du taux d'endettement, en %.
     seuil-endettement: ${CREDIT_SEUIL_ENDETTEMENT:35}
+    # CU-367 : service de la Banque de France (incidents de paiement), appelé par le serveur à la décision
+    # (bouchons-identite en local, dev et qualif). Vide ou sans réponse : décision reportée, la demande reste « Demandée ».
+    banque-de-france-url: ${BANQUE_DE_FRANCE_URL:http://localhost:8081}
 
 logging:
   level:
