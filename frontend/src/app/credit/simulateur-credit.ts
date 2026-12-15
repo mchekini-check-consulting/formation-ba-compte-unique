@@ -85,13 +85,33 @@ export class SimulateurCreditService {
     return this.http.get<DemandeCredit | null>(`${this.url}/simulations/${simulationId}/demande`, { withCredentials: true });
   }
 
-  /** CU-366 : « Valider ma demande ». */
-  demander(simulationId: number): Observable<DemandeCredit> {
-    return this.http.post<DemandeCredit>(`${this.url}/simulations/${simulationId}/demande`, null, { withCredentials: true });
+  /**
+   * CU-366 : « Valider ma demande » ; CU-367 : décision immédiate, ou relance (« Obtenir la décision ») d'une demande
+   * restée « Demandée ». casDeTest : résultat simulé de la Banque de France choisi sur /test/scenarios.
+   */
+  demander(simulationId: number, casDeTest: CasBanqueDeFrance): Observable<DemandeCredit> {
+    return this.http.post<DemandeCredit>(`${this.url}/simulations/${simulationId}/demande`, { casDeTest }, { withCredentials: true });
+  }
+
+  /** CU-367 : explication écrite d'un refus, déposée dans « Mes documents ». */
+  demanderExplication(simulationId: number): Observable<DemandeCredit> {
+    return this.http.post<DemandeCredit>(`${this.url}/simulations/${simulationId}/demande/explication`, null, { withCredentials: true });
   }
 }
 
-/** CU-366 : demande de crédit, statut « Demandée » ou « Refusée » (motif). */
+/** CU-367 : résultat simulé du bouchon de la Banque de France (CU-373). */
+export type CasBanqueDeFrance = 'SANS_INCIDENT' | 'INCIDENT' | 'INDISPONIBLE';
+
+export const CAS_BANQUE_DE_FRANCE: { code: CasBanqueDeFrance; libelle: string }[] = [
+  { code: 'SANS_INCIDENT', libelle: 'Aucun incident de paiement' },
+  { code: 'INCIDENT', libelle: 'Incident de paiement inscrit' },
+  { code: 'INDISPONIBLE', libelle: 'Service indisponible' },
+];
+
+/**
+ * CU-366 : demande de crédit ; CU-367 : statut « Demandée », « Acceptée » ou « Refusée » (motif), taux d'endettement
+ * calculé et seuil appliqué, message si la vérification n'a pas pu être faite, explication écrite déjà demandée.
+ */
 export interface DemandeCredit {
   id: number;
   simulationId: number;
@@ -100,4 +120,9 @@ export interface DemandeCredit {
   statut: string;
   motif: string | null;
   demandeeLe: string;
+  tauxEndettementPct?: number | null;
+  seuilEndettementPct?: number | null;
+  decideeLe?: string | null;
+  explicationDemandee?: boolean;
+  message?: string | null;
 }

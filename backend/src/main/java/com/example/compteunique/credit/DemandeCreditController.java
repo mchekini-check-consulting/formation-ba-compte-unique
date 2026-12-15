@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -20,7 +21,9 @@ import com.example.compteunique.credit.FicheInformationCredit.SimulationIntrouva
 
 // CU-366 : demande de crédit depuis une simulation de la cliente connectée (session obligatoire).
 // GET  /simulateur-credit/simulations/{id}/demande : 200 demande déjà faite, 204 demande possible (récapitulatif)
-// POST /simulateur-credit/simulations/{id}/demande : enregistre la demande (ou renvoie celle déjà faite) -> demande
+// POST /simulateur-credit/simulations/{id}/demande : {casDeTest?} enregistre la demande et la décide (CU-367) ; une
+//      demande restée « Demandée » est redécidée, une demande décidée est renvoyée telle quelle -> demande
+// POST /simulateur-credit/simulations/{id}/demande/explication : explication écrite d'un refus (« Mes documents »)
 // Refus : {message, lien} ; 409 compte courant clôturé, fiche non lue, situation financière à déclarer
 // (lien « situation-financiere »), interrupteur « simulateur-credit » désactivé ; 404 simulation inconnue ou d'une
 // autre cliente ; 401 sans session.
@@ -46,10 +49,20 @@ public class DemandeCreditController {
 				.orElseGet(() -> ResponseEntity.noContent().build());
 	}
 
+	/** CU-367 : résultat simulé de la Banque de France choisi sur /test/scenarios (bouchon seulement). */
+	public record Validation(String casDeTest) {
+	}
+
 	@PostMapping
 	public Demande demander(@CookieValue(name = COOKIE, required = false) String jetonSession,
+			@PathVariable long simulationId, @RequestBody(required = false) Validation validation) {
+		return demandes.demander(jetonSession, simulationId, validation == null ? null : validation.casDeTest());
+	}
+
+	@PostMapping("/explication")
+	public Demande expliquer(@CookieValue(name = COOKIE, required = false) String jetonSession,
 			@PathVariable long simulationId) {
-		return demandes.demander(jetonSession, simulationId);
+		return demandes.expliquer(jetonSession, simulationId);
 	}
 
 	@ExceptionHandler(DemandeImpossible.class)

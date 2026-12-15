@@ -5,6 +5,7 @@ import { CAS_FISCAUX, CAS_SANCTIONS } from '../identification/bouchons-identite'
 import { CAS_DE_TEST } from '../identification/etape-identite';
 import { SCENARIOS_PIECE } from '../identification/etape-piece';
 import { SCENARIOS_SELFIE } from '../identification/etape-selfie';
+import { CAS_BANQUE_DE_FRANCE } from '../credit/simulateur-credit';
 import { SCENARIOS_PIECE_LIVRET_A, SCENARIOS_SELFIE_LIVRET_A } from '../livret-a/etape-piece-livret-a';
 import { CODES_DE_TEST } from '../ouverture/etape-signature';
 import { ControlePpe } from './controle-ppe';
@@ -36,6 +37,13 @@ export const GROUPES: { parcours: string; ancre: string; groupes: Groupe[] }[] =
       { cle: 'livret-a.piece', titre: 'Nouvelle pièce d’identité : analyse (CU-29)', liste: SCENARIOS_PIECE_LIVRET_A },
       { cle: 'livret-a.selfie', titre: 'Nouvelle pièce : vérification de présence (CU-29)', liste: SCENARIOS_SELFIE_LIVRET_A },
       { cle: 'livret-a.fiscal', titre: 'Administration fiscale (CU-295)', liste: CAS_FISCAUX },
+    ],
+  },
+  {
+    parcours: 'Crédit à la consommation',
+    ancre: 'credit',
+    groupes: [
+      { cle: 'credit.banque-de-france', titre: 'Banque de France : incidents de paiement (CU-373, CU-367)', liste: CAS_BANQUE_DE_FRANCE },
     ],
   },
 ];

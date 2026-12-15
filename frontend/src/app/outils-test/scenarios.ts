@@ -10,7 +10,8 @@ export type CleScenario =
   | 'livret-a.sanctions'
   | 'livret-a.fiscal'
   | 'livret-a.piece'
-  | 'livret-a.selfie';
+  | 'livret-a.selfie'
+  | 'credit.banque-de-france';
 
 const PREFIXE = 'scenario-test.';
 

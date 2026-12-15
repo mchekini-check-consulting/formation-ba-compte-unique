@@ -246,6 +246,10 @@ applications:
       # selfies du bouchon d'identification. Vide en preprod et prod : aucun appel.
       - key: BOUCHONS_IDENTITE_URL
         value: {dev: "http://bouchons-identite:80", qualif: "http://bouchons-identite:80", preprod: "", prod: ""}
+      # CU-367 : consultation de la Banque de France à la décision de crédit (bouchon CU-373 en dev et qualif). En
+      # preprod et prod : adresse du service réel à renseigner ; vide, la décision est reportée.
+      - key: BANQUE_DE_FRANCE_URL
+        value: {dev: "http://bouchons-identite:80", qualif: "http://bouchons-identite:80", preprod: "", prod: ""}
   - name: gateway
     type: gateway
     # Pas d'image/tag : fourni par la plateforme (petit Traefik autonome),

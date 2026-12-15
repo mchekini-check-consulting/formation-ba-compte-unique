@@ -3,6 +3,9 @@ package com.example.compteunique.documents;
 // CU-34 : types de documents signés conservés dans « Mes documents ».
 public enum TypeDocument {
 
-	CONVENTION_LIVRET_A
+	CONVENTION_LIVRET_A,
+
+	/** CU-367 : explication écrite du refus d'une demande de crédit (signeLe = date du courrier). */
+	EXPLICATION_REFUS_CREDIT
 
 }

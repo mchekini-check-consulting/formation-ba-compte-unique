@@ -2,7 +2,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { montant } from '../suivi/suivi';
-import { DemandeCredit, FicheCredit, SimulateurCreditService } from './simulateur-credit';
+import { scenarioChoisi } from '../outils-test/scenarios';
+import { CAS_BANQUE_DE_FRANCE, DemandeCredit, FicheCredit, SimulateurCreditService } from './simulateur-credit';
 
 export const DEMANDE_IMPOSSIBLE = 'La demande n’a pas pu être envoyée. Réessayez.';
 const OUVERTURE_IMPOSSIBLE = 'La fiche d’information n’a pas pu être ouverte. Réessayez.';
@@ -60,12 +61,29 @@ export function dateHeure(iso: string): string {
       }
       @if (demandeFaite(); as d) {
         <p class="info" role="status" data-test="demande-enregistree">
-          @if (d.motif) {
-            Votre demande de crédit est refusée. Motif : {{ d.motif }}.
-          } @else {
-            Votre demande de crédit a bien été enregistrée. Statut : {{ d.statut }}. Vous serez informée de la décision.
+          @switch (d.statut) {
+            @case ('Acceptée') {
+              Votre demande de crédit est acceptée. Taux d'endettement : {{ taux(d.tauxEndettementPct) }} (seuil : {{ taux(d.seuilEndettementPct) }}).
+            }
+            @case ('Refusée') {
+              Votre demande de crédit est refusée. Motif : {{ d.motif }}.
+            }
+            @default {
+              Votre demande de crédit a bien été enregistrée. Statut : {{ d.statut }}. {{ d.message ?? 'Vous serez informée de la décision.' }}
+            }
           }
         </p>
+        @if (d.statut === 'Demandée') {
+          <button class="btn p" type="button" data-test="obtenir-decision" [disabled]="envoi()" (click)="demander()">Obtenir la décision</button>
+        } @else if (d.statut === 'Refusée') {
+          @if (d.explicationDemandee) {
+            <p class="aide" data-test="explication-deposee">
+              Votre explication écrite est disponible dans <a routerLink="/espace" fragment="documents">Mes documents</a>.
+            </p>
+          } @else {
+            <button class="btn" type="button" data-test="demander-explication" [disabled]="envoi()" (click)="expliquer()">Demander une explication écrite</button>
+          }
+        }
       } @else {
         <button class="btn p" type="button" data-test="faire-demande" [disabled]="!lue() || envoi()" (click)="preparer()">Faire une demande</button>
         @if (recapitulatif() && fiche(); as f) {
@@ -158,9 +176,24 @@ export class FicheCreditComponent {
     });
   }
 
-  /** CU-366 : « Valider ma demande ». */
+  /** CU-366 : « Valider ma demande » ; CU-367 : décision, ou « Obtenir la décision » d'une demande restée « Demandée ». */
   protected demander(): void {
-    this.envoyerDemande(this.service.demander(this.simulationId()), (d) => this.demandeFaite.set(d));
+    const cas = scenarioChoisi('credit.banque-de-france', CAS_BANQUE_DE_FRANCE);
+    this.envoyerDemande(this.service.demander(this.simulationId(), cas), (d) => this.demandeFaite.set(d));
+  }
+
+  /** CU-367 critère 5 : explication écrite d'un refus, déposée dans « Mes documents ». */
+  protected expliquer(): void {
+    this.envoyerDemande(this.service.demanderExplication(this.simulationId()), (d) => this.demandeFaite.set(d));
+  }
+
+  /** « 27,9 % », « 35 % ». */
+  protected taux(valeur: number | null | undefined): string {
+    if (valeur === null || valeur === undefined) {
+      return 'non calculé';
+    }
+    const texte = Number.isInteger(valeur) ? String(valeur) : valeur.toFixed(1).replace('.', ',');
+    return `${texte} %`;
   }
 
   private envoyerDemande(appel: ReturnType<SimulateurCreditService['preparerDemande']>, suite: (d: DemandeCredit | null) => void): void {

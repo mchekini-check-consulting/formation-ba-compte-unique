@@ -359,7 +359,7 @@
           <div class="docs">
             <!-- CU-34 : documents signés conservés (copie figée à la signature). -->
             @for (d of documentsSignes(); track d.reference) {
-              <div class="doc" data-test="document-signe"><div><b>{{ d.titre }}</b><span>Signée le {{ jourSignature(d.signeLe) }} · horodatage conservé</span></div><a class="btn o sm" [routerLink]="['/documents', d.reference]">Consulter</a></div>
+              <div class="doc" data-test="document-signe"><div><b>{{ d.titre }}</b><span>{{ d.type === 'EXPLICATION_REFUS_CREDIT' ? 'Établie' : 'Signée' }} le {{ jourSignature(d.signeLe) }} · horodatage conservé</span></div><a class="btn o sm" [routerLink]="['/documents', d.reference]">Consulter</a></div>
             }
             <div class="doc"><div><b>Convention de compte courant</b><span>Signée à l'ouverture de votre compte · horodatage conservé</span></div><app-bouton-fonctionnalite cle="document-convention" classe="btn o sm">Consulter</app-bouton-fonctionnalite></div>
             <div class="doc"><div><b>Relevé de compte courant</b><span>Dernier relevé disponible à la fin du mois</span></div><app-bouton-fonctionnalite cle="document-releve" classe="btn o sm">Consulter</app-bouton-fonctionnalite></div>
