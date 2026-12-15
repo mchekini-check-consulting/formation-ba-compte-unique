@@ -23,7 +23,8 @@ export const FONCTIONNALITES = {
   'cloture-compte': { phrase: 'Demandez la clôture de votre compte en ligne : disponible prochainement.' },
   ldds: { phrase: 'Ouvrez votre LDDS en ligne : disponible prochainement.' },
   cel: { phrase: 'Ouvrez votre CEL en ligne : disponible prochainement.' },
-  'simulateur-credit': { phrase: 'Simulez votre crédit avant de vous engager : disponible prochainement.' },
+  // CU-355 : page /simulateur-credit (BA, 14/12/2026).
+  'simulateur-credit': { lien: '/simulateur-credit', phrase: 'Simulez votre crédit avant de vous engager : disponible prochainement.' },
   'demande-credit-conso': { phrase: 'Faites votre demande de crédit en ligne : disponible prochainement.' },
   'demande-credit-immo': { phrase: 'Faites votre demande de crédit immobilier en ligne : disponible prochainement.' },
   'demande-rachat-credits': { phrase: 'Faites votre demande de rachat de crédits en ligne : disponible prochainement.' },

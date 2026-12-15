@@ -171,6 +171,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     loadComponent: () => import('./fiscalite/situation-fiscale-page').then((m) => m.SituationFiscalePage),
     data: ariane({ rubrique: 'Mon profil et sécurité', page: 'Ma situation fiscale', retour: { libelle: 'Mon profil investisseur', lien: '/profil' } }),
   },
+  // CU-355 : simuler un crédit, boutons « Simuler un crédit » et « Simuler mon projet » de l'espace.
+  {
+    path: 'simulateur-credit',
+    loadComponent: () => import('./credit/simulateur-credit-page').then((m) => m.SimulateurCreditPage),
+    data: ariane({ rubrique: 'Simulateurs', page: 'Simuler un crédit', retour: { libelle: 'Simulateurs', lien: '/espace', fragment: 'simulateurs' } }),
+  },
   // AV-09 (CU-334) / PER-10 (CU-317) : suivre son contrat (?contrat=<numéro>), bouton « Suivre mon contrat » de l'espace.
   {
     path: 'suivi',

@@ -182,9 +182,9 @@ applications:
       # Souscrire un CEL (story à créer).
       - key: FONCTIONNALITE_CEL
         value: "false"
-      # Simulateur de crédit (CU-355, autre projet de la banque).
+      # Simulateur de crédit (CU-355) : page /simulateur-credit de l'espace, en dev et qualif.
       - key: FONCTIONNALITE_SIMULATEUR_CREDIT
-        value: "false"
+        value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
       # Demande de crédit à la consommation (CU-366, autre projet).
       - key: FONCTIONNALITE_DEMANDE_CREDIT_CONSO
         value: "false"

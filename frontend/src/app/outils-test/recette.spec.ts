@@ -37,7 +37,10 @@ async function ouvrir<C>(composant: Type<C>) {
   // CU-374 : /test/parametres affiche aussi le taux d'usure (testé dans taux-usure-test.spec.ts).
   const usure = http.match((q) => q.url === T + '/taux-usure');
   usure.forEach((r) => r.flush({ tauxPct: 8, tauxOfficielPct: 8, tauxDeTest: false, modifiable: true }));
-  if (baremes.length || usure.length) {
+  // CU-355 : et les taux du crédit (testés dans taux-credit-test.spec.ts).
+  const credit = http.match((q) => q.url === T + '/taux-credit');
+  credit.forEach((r) => r.flush({ enVigueur: { tauxNominalPct: 5.5, tauxAssurancePct: 0.3 }, produit: { tauxNominalPct: 5.5, tauxAssurancePct: 0.3 }, tauxDeTest: false, modifiable: true }));
+  if (baremes.length || usure.length || credit.length) {
     await rafraichir();
   }
   const repondre = async (url: string, corps: object, statut = 200) => {
