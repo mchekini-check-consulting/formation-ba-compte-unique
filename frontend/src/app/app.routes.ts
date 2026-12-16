@@ -14,7 +14,7 @@ import { MessagesTest } from './messages-test/messages-test';
 import { PageInfo } from './page-info/page-info';
 import { MotDePasseOublie } from './reinitialisation/mot-de-passe-oublie';
 import { ReinitialisationPage } from './reinitialisation/reinitialisation-page';
-import { connexionPublique, espaceProtege } from './session/garde-session';
+import { connexionPublique, espaceProtege, visiteur } from './session/garde-session';
 import { VerificationTest } from './verification-test/verification-test';
 import { VersementPage } from './versement/versement-page';
 
@@ -70,7 +70,8 @@ export const PAGES_PUBLIQUES: Routes = ([
   // Lot 3 : état des interrupteurs de fonctionnalités et accès aux outils de test.
   { path: 'test/fonctionnalites', loadComponent: () => import('./fonctionnalites/fonctionnalites-test').then((m) => m.FonctionnalitesTest) },
   // CU-27 : présentation du Livret A, ouverte à toutes ; son bouton d'ouverture mène à /livret-a (protégée).
-  { path: 'epargne/livret-a', loadComponent: () => import('./livret-a/presentation-livret-a').then((m) => m.PresentationLivretA) },
+  // Menu Livret A : version publique pour les visiteurs sans session ; connectée, version de l'espace (plus bas).
+  { path: 'epargne/livret-a', canMatch: [visiteur], loadComponent: () => import('./livret-a/presentation-livret-a').then((m) => m.PresentationLivretA) },
   { path: 'mentions-legales', component: PageInfo, data: { titre: 'Mentions légales' } },
   { path: 'protection-des-donnees', component: PageInfo, data: { titre: 'Politique de protection des données' } },
   { path: 'accessibilite', component: PageInfo, data: { titre: 'Accessibilité' } },
@@ -96,6 +97,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     path: 'beneficiaires',
     component: MesBeneficiaires,
     data: ariane({ rubrique: 'Virements et bénéficiaires', page: 'Mes bénéficiaires', retour: { libelle: 'Faire un virement', lien: '/versement' } }),
+  },
+  // Menu Livret A (PO, 16/12/2026) : présentation du Livret A dans l'espace, entrée « Livret A » du menu.
+  {
+    path: 'epargne/livret-a',
+    loadComponent: () => import('./livret-a/presentation-livret-a').then((m) => m.PresentationLivretA),
+    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Livret A', retour: EPARGNE }), dansEspace: true },
   },
   // CU-31 : ouverture d'un Livret A (éligibilité et contrôle de multidétention).
   {

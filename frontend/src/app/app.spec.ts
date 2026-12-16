@@ -6,7 +6,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { throwError } from 'rxjs';
 import { PAGES_PUBLIQUES, routes } from './app.routes';
 import { ConnexionService } from './connexion';
-import { espaceProtege } from './session/garde-session';
+import { espaceProtege, visiteur } from './session/garde-session';
 
 describe('Routes', () => {
   beforeEach(() => {
@@ -33,11 +33,24 @@ describe('Routes', () => {
     expect(ecran.querySelector('a')?.getAttribute('href')).toBe('/');
   });
 
-  it('CU-27 : la page Livret A est publique', async () => {
+  it('CU-27 : la page Livret A est publique (visiteur sans session)', async () => {
     const route = PAGES_PUBLIQUES.find((r) => r.path === 'epargne/livret-a');
     expect(route?.canActivate).toBeUndefined();
+    expect(route?.canMatch).toEqual([visiteur]);
+    TestBed.overrideProvider(ConnexionService, {
+      useValue: { session: () => throwError(() => new HttpErrorResponse({ status: 401, statusText: 'Unauthorized' })) },
+    });
     const harness = await RouterTestingHarness.create('/epargne/livret-a');
     expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toContain('Livret A');
+  });
+
+  it('Menu Livret A : connectée, la présentation du Livret A est une page de l’espace, protégée, avec son fil d’Ariane', () => {
+    const espace = routes.flatMap((r) => r.children ?? []).find((r) => r.path === 'epargne/livret-a');
+    expect(espace?.canActivate).toContain(espaceProtege);
+    expect(espace?.data).toEqual({
+      ariane: { rubrique: 'Épargne et placements', page: 'Livret A', retour: { libelle: 'Produits à souscrire', lien: '/espace', fragment: 'epargne' } },
+      dansEspace: true,
+    });
   });
 });
 
