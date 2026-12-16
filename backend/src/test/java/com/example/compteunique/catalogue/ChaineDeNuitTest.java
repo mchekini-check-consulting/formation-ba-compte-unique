@@ -62,7 +62,7 @@ class ChaineDeNuitTest {
 	private final List<JournalBatch> baseJournaux = new ArrayList<>();
 	private final List<String> alertesEnvoyees = new ArrayList<>();
 
-	private final CalendrierBourse calendrier = CalendriersDeTest.avec(LocalDate.of(2026, 12, 25),
+	private final CalendrierBourse calendrier = CalendriersSimules.avec(LocalDate.of(2026, 12, 25),
 			LocalDate.of(2026, 12, 26), LocalDate.of(2027, 1, 1));
 	private final ChargementCatalogue chargement = new ChargementCatalogue(supports, historique, fichiers, journaux,
 			evenements, dateMetier, kafka, alertes, calendrier, new ReglagesBatch(2, 15, 11, 3, 5));
@@ -461,7 +461,7 @@ class ChaineDeNuitTest {
 	@DisplayName("Calendrier : en décembre, s'il ne contient aucun jour non ouvré pour l'année suivante, une alerte "
 			+ "« Calendrier des jours non ouvrés de AAAA à compléter », une seule fois")
 	void calendrierAnneeSuivante() {
-		CalendrierBourse sans2028 = CalendriersDeTest.avec(LocalDate.of(2027, 1, 1));
+		CalendrierBourse sans2028 = CalendriersSimules.avec(LocalDate.of(2027, 1, 1));
 		ChargementCatalogue chaine = new ChargementCatalogue(supports, historique, fichiers, journaux, evenements,
 				dateMetier, kafka, alertes, sans2028, new ReglagesBatch(2, 15, 11, 3, 5));
 		BatchCatalogue batch2027 = new BatchCatalogue(chaine, dateMetier, simulation);

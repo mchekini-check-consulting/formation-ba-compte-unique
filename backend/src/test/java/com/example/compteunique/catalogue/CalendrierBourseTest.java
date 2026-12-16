@@ -31,7 +31,7 @@ class CalendrierBourseTest {
 
 	private final DateMetier dateMetier = mock(DateMetier.class);
 	private final List<JourFerme> base = new ArrayList<>();
-	private final CalendrierBourse calendrier = CalendriersDeTest.enMemoire(base, dateMetier);
+	private final CalendrierBourse calendrier = CalendriersSimules.enMemoire(base, dateMetier);
 	private final JournalRecette recette = mock(JournalRecette.class);
 	private final CalendrierTestController routes = new CalendrierTestController(calendrier, recette);
 

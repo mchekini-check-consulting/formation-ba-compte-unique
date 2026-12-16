@@ -13,9 +13,9 @@ import java.util.List;
 import com.example.compteunique.datemetier.DateMetier;
 
 /** TECH-18 : calendrier de la Bourse en mémoire pour les tests unitaires (jours non ouvrés donnés). */
-public final class CalendriersDeTest {
+public final class CalendriersSimules {
 
-	private CalendriersDeTest() {
+	private CalendriersSimules() {
 	}
 
 	/** Du lundi au vendredi, sauf les jours donnés. */

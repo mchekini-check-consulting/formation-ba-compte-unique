@@ -67,6 +67,8 @@ public class ChargementCatalogue {
 
 	static final String ORIGINE_ALERTE = "Batch catalogue";
 	static final String ORIGINE_CALENDRIER = "Calendrier des jours non ouvrés";
+	private static final String METHODE_CONTROLER = "ChargementCatalogue.controler";
+	private static final String CATALOGUE_DU = "Catalogue du ";
 
 	static final String FICHIER_ABSENT = "FICHIER_ABSENT";
 	static final String FICHIER_ILLISIBLE = "FICHIER_ILLISIBLE";
@@ -169,7 +171,7 @@ public class ChargementCatalogue {
 		}
 		JournalBatch charge = charger(journal, lecture, debut);
 		if (premierSucces && apresEchec) {
-			alertes.signaler(ORIGINE_ALERTE, "Catalogue du " + JJ_MM.format(jour)
+			alertes.signaler(ORIGINE_ALERTE, CATALOGUE_DU + JJ_MM.format(jour)
 					+ " chargé après un échec : la chaîne de nuit reprend (exécution des ordres, positions).");
 			Activite.etapeNuit("ChargementCatalogue.lancer", Level.INFO, "catalogue chargé après un échec", jour,
 					REPRISE);
@@ -203,17 +205,17 @@ public class ChargementCatalogue {
 			journaux.save(JournalBatch.controle(jour, Statut.NON_LANCE, NON_LANCE, message,
 					maintenant.toOffsetDateTime()));
 			alertes.signaler(ORIGINE_ALERTE, message);
-			Activite.etapeNuit("ChargementCatalogue.controler", Level.ERROR, "batch catalogue non lancé", jour,
+			Activite.etapeNuit(METHODE_CONTROLER, Level.ERROR, "batch catalogue non lancé", jour,
 					NON_LANCE);
 		}
 		if (!avantLimite(maintenant) && tente && !dejaCharge(jour)
 				&& !journaux.existsByDateMetierAndStatut(jour, Statut.NON_CHARGE)) {
-			String message = "Catalogue du " + JJ_MM.format(jour)
+			String message = CATALOGUE_DU + JJ_MM.format(jour)
 					+ " non chargé : ordres reportés au prochain jour ouvré, relance manuelle possible.";
 			journaux.save(JournalBatch.controle(jour, Statut.NON_CHARGE, HEURE_LIMITE, message,
 					maintenant.toOffsetDateTime()));
 			alertes.signaler(ORIGINE_ALERTE, message);
-			Activite.etapeNuit("ChargementCatalogue.controler", Level.ERROR,
+			Activite.etapeNuit(METHODE_CONTROLER, Level.ERROR,
 					"catalogue non chargé à l'heure limite", jour, HEURE_LIMITE);
 		}
 	}
@@ -221,10 +223,10 @@ public class ChargementCatalogue {
 	/** Décision PO du 16/12/2026 : chaque 1er décembre (ou au premier contrôle de décembre), une alerte par année. */
 	private void controlerCalendrier(LocalDate jour) {
 		int anneeSuivante = jour.getYear() + 1;
-		if (jour.getMonth() == Month.DECEMBER && calendrier.anneeVide(anneeSuivante)
+		if (Month.DECEMBER.equals(jour.getMonth()) && calendrier.anneeVide(anneeSuivante)
 				&& alertes.signalerUneFois(ORIGINE_CALENDRIER,
 						"Calendrier des jours non ouvrés de " + anneeSuivante + " à compléter")) {
-			Activite.etapeNuit("ChargementCatalogue.controler", Level.WARN,
+			Activite.etapeNuit(METHODE_CONTROLER, Level.WARN,
 					"calendrier des jours non ouvrés à compléter", jour, CALENDRIER_INCOMPLET);
 		}
 	}
@@ -382,7 +384,7 @@ public class ChargementCatalogue {
 			// CU-382 : alerte de l'équipe par le mécanisme commun (e-mail à ALERTE_EQUIPE_EMAIL et journal des alertes).
 			alertes.signaler(ORIGINE_ALERTE, "Batch catalogue en échec : " + indisponible.causeAlerte);
 		} else if (premierEchecAutomatique && avantLimite(maintenant)) {
-			alertes.signaler(ORIGINE_ALERTE, "Catalogue du " + JJ_MM.format(jour) + " : " + indisponible.causeAlerte
+			alertes.signaler(ORIGINE_ALERTE, CATALOGUE_DU + JJ_MM.format(jour) + " : " + indisponible.causeAlerte
 					+ ", nouvel essai toutes les " + reglages.relanceMinutes() + " minutes jusqu'à "
 					+ reglages.heureLimite() + " h.");
 		}

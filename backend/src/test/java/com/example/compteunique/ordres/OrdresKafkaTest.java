@@ -26,7 +26,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.kafka.core.KafkaOperations;
 import org.springframework.kafka.support.SendResult;
 
-import com.example.compteunique.catalogue.CalendriersDeTest;
+import com.example.compteunique.catalogue.CalendriersSimules;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.evenements.BoiteDEnvoiEnMemoire;
@@ -57,7 +57,7 @@ class OrdresKafkaTest {
 	private final RelaisEvenements relais = boiteDEnvoi.relais();
 	private final OrdresService service = new OrdresService(ordres,
 			new PositionsContrat(mock(Registre.class), catalogue, mock(ContratsSouscrits.class), true), boiteDEnvoi.evenements(),
-			dateMetier, catalogue, LocalTime.NOON, CalendriersDeTest.avec());
+			dateMetier, catalogue, LocalTime.NOON, CalendriersSimules.avec());
 
 	@BeforeEach
 	void baseEnMemoire() {

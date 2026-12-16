@@ -24,7 +24,7 @@ import java.util.function.Function;
 import org.springframework.kafka.core.KafkaOperations;
 
 import com.example.compteunique.arrondi.DecimalesParts;
-import com.example.compteunique.catalogue.CalendriersDeTest;
+import com.example.compteunique.catalogue.CalendriersSimules;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.SupportUc;
 import com.example.compteunique.catalogue.CatalogueService.ValeurLiquidative;
@@ -56,7 +56,7 @@ public final class OrdresEnMemoire {
 	public final ContratsSouscrits contratsSouscrits = mock(ContratsSouscrits.class);
 	public final PositionsContrat positions = new PositionsContrat(registre, catalogue, contratsSouscrits, true);
 	public final OrdresService service = new OrdresService(depot, positions, boite.evenements(), dateMetier, catalogue,
-			LocalTime.NOON, CalendriersDeTest.avec());
+			LocalTime.NOON, CalendriersSimules.avec());
 	public final SuiviOrdres suivi = new SuiviOrdres(depot, dateMetier, LocalTime.NOON);
 
 	public OrdresEnMemoire() {

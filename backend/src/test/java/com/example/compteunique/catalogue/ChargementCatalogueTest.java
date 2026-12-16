@@ -69,7 +69,7 @@ class ChargementCatalogueTest {
 
 	private final AlertesEquipe alertes = mock(AlertesEquipe.class);
 	private final ChargementCatalogue chargement = new ChargementCatalogue(supports, historique, fichiers, journaux,
-			evenements, dateMetier, kafka, alertes, CalendriersDeTest.avec(), SANS_RATTRAPAGE);
+			evenements, dateMetier, kafka, alertes, CalendriersSimules.avec(), SANS_RATTRAPAGE);
 	private final CatalogueService catalogue = new CatalogueService(supports, historique, evenements);
 
 	@BeforeEach
@@ -390,7 +390,7 @@ class ChargementCatalogueTest {
 		assertThat(baseJournaux).isEmpty();
 		verify(alertes, never()).signaler(anyString(), anyString());
 		assertThatThrownBy(() -> chargement.lancer(Declenchement.MANUEL)).isInstanceOf(JourNonOuvre.class);
-		assertThat(CalendriersDeTest.avec().estOuvre(LocalDate.of(2026, 11, 29))).isFalse();
+		assertThat(CalendriersSimules.avec().estOuvre(LocalDate.of(2026, 11, 29))).isFalse();
 	}
 
 	@Test
