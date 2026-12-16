@@ -57,6 +57,17 @@ class LogsMetierAspectTest {
         }
     }
 
+    /** TECH-18 : action dont la ligne de succès reste visible avec LOG_LEVEL=warn. */
+    class CatalogueService {
+
+        @LogMetier(message = "catalogue chargé")
+        public void charger(boolean toujoursVisible) {
+            if (toujoursVisible) {
+                Activite.toujoursVisible();
+            }
+        }
+    }
+
     interface Remise {
 
         int pourcentage(String formule);
@@ -149,6 +160,27 @@ class LogsMetierAspectTest {
                 assertThat(ligne.mdc().values()).doesNotContain("marie.dupont@exemple.fr");
             });
         }
+    }
+
+    @Test
+    void ligneToujoursVisibleEcriteParSonPropreJournal() {
+        CatalogueService service = avecLogs(new CatalogueService());
+
+        try (CaptureLogs aspect = CaptureLogs.de(LogsMetierAspect.class);
+                CaptureLogs visibles = CaptureLogs.de(LogsMetierAspect.TOUJOURS_VISIBLE)) {
+            service.charger(true);
+            service.charger(false);
+
+            assertThat(visibles.lignes()).singleElement().satisfies(ligne -> {
+                assertThat(ligne.niveau()).isEqualTo("INFO");
+                assertThat(ligne.message()).isEqualTo("catalogue chargé");
+                assertThat(ligne.mdc()).containsEntry("layer", "service")
+                        .containsEntry("method", "CatalogueService.charger");
+            });
+            assertThat(aspect.lignes()).singleElement()
+                    .satisfies(ligne -> assertThat(ligne.message()).isEqualTo("catalogue chargé"));
+        }
+        Activite.toujoursVisible(); // hors d'une action : sans effet
     }
 
     @Test

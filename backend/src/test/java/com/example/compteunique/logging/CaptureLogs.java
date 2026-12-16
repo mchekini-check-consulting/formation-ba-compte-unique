@@ -22,7 +22,7 @@ public final class CaptureLogs extends AppenderBase<ILoggingEvent> implements Au
     private final Level niveauOrigine;
     private final List<Ligne> lignes = new CopyOnWriteArrayList<>();
 
-    private CaptureLogs(Class<?> source) {
+    private CaptureLogs(String source) {
         logger = (Logger) LoggerFactory.getLogger(source);
         niveauOrigine = logger.getLevel();
         logger.setLevel(Level.DEBUG);
@@ -31,7 +31,12 @@ public final class CaptureLogs extends AppenderBase<ILoggingEvent> implements Au
     }
 
     public static CaptureLogs de(Class<?> source) {
-        return new CaptureLogs(source);
+        return new CaptureLogs(source.getName());
+    }
+
+    /** Journal désigné par son nom (ex. TECH-18 : lignes toujours visibles). */
+    public static CaptureLogs de(String nom) {
+        return new CaptureLogs(nom);
     }
 
     @Override

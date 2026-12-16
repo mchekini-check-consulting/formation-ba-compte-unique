@@ -32,6 +32,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import com.example.compteunique.alertes.AlertesEquipe;
 import com.example.compteunique.backoffice.EvenementRecu;
 import com.example.compteunique.backoffice.JournalBackOffice;
+import com.example.compteunique.catalogue.CatalogueTestController;
 import com.example.compteunique.catalogue.ChargementCatalogue;
 import com.example.compteunique.catalogue.FondsEuros;
 import com.example.compteunique.datemetier.DateMetier;
@@ -74,6 +75,8 @@ class ExecutionIT {
 	private PositionsContrat positions;
 	@Autowired
 	private ChargementCatalogue catalogue;
+	@Autowired
+	private CatalogueTestController pageCatalogue;
 	@Autowired
 	private DateMetier dateMetier;
 	@Autowired
@@ -204,6 +207,31 @@ class ExecutionIT {
 		var versement = registre.versements("AV-TEST-IT1").getFirst();
 		assertThat(ordresExecutes.ordresDesEvenements(List.of(versement.evenementOrigine())))
 				.containsEntry(versement.evenementOrigine(), achat.getId());
+	}
+
+	@Test
+	@DisplayName("TECH-18 (D3) : catalogue chargé tard (12 h 45) → l'exécution du jour ne prend pas l'ordre demandé "
+			+ "après 12 h, qui reste pour la nuit du prochain jour ouvré")
+	void chargementTardif() {
+		dateMetier.changer(LocalDateTime.of(2026, 12, 4, 10, 0), "Test TECH-18");
+		Ordre avantMidi = passer("AV-TEST-IT3", TypeOrdre.VERSEMENT, null, UC, "100");
+		dateMetier.changer(LocalDateTime.of(2026, 12, 4, 12, 30), "Test TECH-18");
+		Ordre apresMidi = passer("AV-TEST-IT3", TypeOrdre.VERSEMENT, null, UC, "200");
+		assertThat(avantMidi.getDateExecutionPrevue()).isEqualTo(LocalDate.of(2026, 12, 4));
+		assertThat(apresMidi.getDateExecutionPrevue()).isEqualTo(LocalDate.of(2026, 12, 7));
+
+		dateMetier.changer(LocalDateTime.of(2026, 12, 4, 12, 45), "Test TECH-18");
+		catalogue.deposer("catalogue_uc_2026-12-04.csv", "code_isin;nom;type;categorie;produits_ouverts;niveau_risque;"
+				+ "cote;frais_support_pct;statut;valeur_liquidative;date_vl;devise;periodicite_vl;label;societe_gestion\n"
+				+ UC + ";UC;A;A;PER|AV;4;oui;0.1;actif;20.00;2026-12-04;EUR;quotidienne;aucun;SG\n");
+		pageCatalogue.lancer(); // comme la testeuse : « Lancer le batch » de /test/catalogue
+		await().atMost(DELAI).until(() -> jours.findByDateMetier(LocalDate.of(2026, 12, 4))
+				.map(j -> j.getFin() != null).orElse(false));
+
+		assertThat(relire(avantMidi).getStatut()).isEqualTo(StatutOrdre.EXECUTE);
+		assertThat(relire(avantMidi).getPartsReelles()).isEqualByComparingTo("5");
+		assertThat(relire(apresMidi).getStatut()).isEqualTo(StatutOrdre.DEMANDE);
+		dateMetier.revenirALaDateReelle("Test TECH-18");
 	}
 
 	@Test

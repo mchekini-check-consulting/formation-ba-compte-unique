@@ -33,6 +33,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import com.example.compteunique.catalogue.CalendrierBourse;
+import com.example.compteunique.catalogue.CalendriersDeTest;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.SupportUc;
 import com.example.compteunique.datemetier.DateMetier;
@@ -75,7 +77,7 @@ class OrdresServiceTest {
 	private final PositionsContrat positions = new PositionsContrat(registre.registre(true), catalogue, contratsSouscrits,
 			true);
 	private final OrdresService service = new OrdresService(ordres, positions, evenements, dateMetier, catalogue,
-			LocalTime.NOON);
+			LocalTime.NOON, CalendriersDeTest.avec());
 
 	@BeforeEach
 	void baseEnMemoire() {
@@ -237,14 +239,29 @@ class OrdresServiceTest {
 	@DisplayName("Heure limite et week-end : après 12 h un vendredi, ou un samedi, l'ordre part sur la VL du lundi")
 	void heureLimiteEtWeekEnd() {
 		ZonedDateTime vendredi = ZonedDateTime.of(2026, 12, 4, 0, 0, 0, 0, DateMetier.PARIS);
-		assertThat(OrdresService.dateExecutionPrevue(vendredi.withHour(11), LocalTime.NOON))
+		CalendrierBourse semaine = CalendriersDeTest.avec();
+		assertThat(OrdresService.dateExecutionPrevue(vendredi.withHour(11), LocalTime.NOON, semaine::estOuvre))
 				.isEqualTo(LocalDate.of(2026, 12, 4));
-		assertThat(OrdresService.dateExecutionPrevue(vendredi.withHour(12), LocalTime.NOON))
+		assertThat(OrdresService.dateExecutionPrevue(vendredi.withHour(12), LocalTime.NOON, semaine::estOuvre))
 				.isEqualTo(LocalDate.of(2026, 12, 7));
-		assertThat(OrdresService.dateExecutionPrevue(vendredi.plusDays(1).withHour(9), LocalTime.NOON))
-				.isEqualTo(LocalDate.of(2026, 12, 7));
-		assertThat(OrdresService.dateExecutionPrevue(vendredi.plusDays(2).withHour(9), LocalTime.of(9, 30)))
-				.isEqualTo(LocalDate.of(2026, 12, 7));
+		assertThat(OrdresService.dateExecutionPrevue(vendredi.plusDays(1).withHour(9), LocalTime.NOON,
+				semaine::estOuvre)).isEqualTo(LocalDate.of(2026, 12, 7));
+		assertThat(OrdresService.dateExecutionPrevue(vendredi.plusDays(2).withHour(9), LocalTime.of(9, 30),
+				semaine::estOuvre)).isEqualTo(LocalDate.of(2026, 12, 7));
+	}
+
+	@Test
+	@DisplayName("TECH-18 scénario 6 : un ordre demandé le 24/12 après 12 h part sur la VL du lundi 28/12 (25 et 26/12 "
+			+ "non ouvrés) ; demandé le 25/12, sur celle du 28/12 aussi")
+	void heureLimiteEtJoursFeries() {
+		CalendrierBourse calendrier = CalendriersDeTest.avec(LocalDate.of(2026, 12, 25), LocalDate.of(2026, 12, 26));
+		ZonedDateTime veilleDeNoel = ZonedDateTime.of(2026, 12, 24, 0, 0, 0, 0, DateMetier.PARIS);
+		assertThat(OrdresService.dateExecutionPrevue(veilleDeNoel.withHour(11), LocalTime.NOON, calendrier::estOuvre))
+				.isEqualTo(LocalDate.of(2026, 12, 24));
+		assertThat(OrdresService.dateExecutionPrevue(veilleDeNoel.withHour(13), LocalTime.NOON, calendrier::estOuvre))
+				.isEqualTo(LocalDate.of(2026, 12, 28));
+		assertThat(OrdresService.dateExecutionPrevue(veilleDeNoel.plusDays(1).withHour(9), LocalTime.NOON,
+				calendrier::estOuvre)).isEqualTo(LocalDate.of(2026, 12, 28));
 	}
 
 	@Test

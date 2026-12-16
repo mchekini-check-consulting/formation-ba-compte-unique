@@ -50,6 +50,9 @@ class ChargementCatalogueTest {
 	/** Lundi 23/11/2026, 2 h à Paris : date du fichier de test. */
 	private static final ZonedDateTime LUNDI_2H = ZonedDateTime.of(2026, 11, 23, 2, 0, 0, 0, DateMetier.PARIS);
 
+	/** Réglages du batch ; sans rattrapage pour les critères de CU-381 (le rattrapage TECH-18 a ses propres tests). */
+	static final ReglagesBatch SANS_RATTRAPAGE = new ReglagesBatch(2, 15, 11, 3, 0);
+
 	private final SupportRepository supports = mock(SupportRepository.class);
 	private final HistoriqueVlRepository historique = mock(HistoriqueVlRepository.class);
 	private final FichierDeposeRepository fichiers = mock(FichierDeposeRepository.class);
@@ -66,7 +69,7 @@ class ChargementCatalogueTest {
 
 	private final AlertesEquipe alertes = mock(AlertesEquipe.class);
 	private final ChargementCatalogue chargement = new ChargementCatalogue(supports, historique, fichiers, journaux,
-			evenements, dateMetier, kafka, alertes);
+			evenements, dateMetier, kafka, alertes, CalendriersDeTest.avec(), SANS_RATTRAPAGE);
 	private final CatalogueService catalogue = new CatalogueService(supports, historique, evenements);
 
 	@BeforeEach
@@ -111,11 +114,7 @@ class ChargementCatalogueTest {
 		when(fichiers.findFirstByDateFichierOrderByIdDesc(any())).thenAnswer(appel -> baseFichiers.reversed().stream()
 				.filter(f -> f.getDateFichier().equals(appel.getArgument(0))).findFirst());
 		when(fichiers.findTop20ByOrderByIdDesc()).thenAnswer(appel -> baseFichiers.reversed());
-		when(journaux.save(any())).thenAnswer(appel -> ajouter(baseJournaux, appel.getArgument(0)));
-		when(journaux.existsByDateMetierAndDeclenchement(any(), any())).thenAnswer(appel -> baseJournaux.stream()
-				.anyMatch(j -> j.getDateMetier().equals(appel.getArgument(0))
-						&& j.getDeclenchement() == appel.getArgument(1)));
-		when(journaux.findTop20ByOrderByIdDesc()).thenAnswer(appel -> baseJournaux.reversed());
+		JournauxEnMemoire.brancher(journaux, baseJournaux);
 		when(evenements.save(any())).thenAnswer(appel -> ajouter(baseEvenements, appel.getArgument(0)));
 		when(evenements.existsByTypeAndDateMetier(anyString(), any())).thenAnswer(appel -> baseEvenements.stream()
 				.anyMatch(e -> e.getType().equals(appel.getArgument(0))
@@ -357,9 +356,10 @@ class ChargementCatalogueTest {
 		assertThat(baseEvenements).hasSize(1);
 		assertThat(catalogue.catalogueMisAJour(LocalDate.of(2026, 11, 24))).isFalse();
 		assertThat(catalogue.valeurLiquidative("QZ0000000017", LocalDate.of(2026, 11, 24))).isEmpty();
-		assertThat(chargement.dejaLance(LocalDate.of(2026, 11, 24))).isTrue();
+		assertThat(chargement.dejaCharge(LocalDate.of(2026, 11, 24))).isFalse();
 		// CU-382 critère 11 : l'équipe est alertée par le mécanisme commun (e-mail et journal des alertes).
-		verify(alertes).signaler("Batch catalogue", "Batch catalogue en échec : fichier absent");
+		verify(alertes).signaler("Batch catalogue",
+				"Catalogue du 24/11 : fichier absent, nouvel essai toutes les 15 minutes jusqu'à 11 h.");
 		verify(kafka, never()).enregistrer(Topic.CATALOGUE, "CatalogueMisAJour", "2026-11-24", Map.of("ajoutes", 0,
 				"modifies", 0, "retires", 0, "rejetees", 0));
 	}
@@ -383,14 +383,14 @@ class ChargementCatalogueTest {
 			+ "ne s'exécute pas")
 	void critere8Samedi() {
 		dateMetier(ZonedDateTime.of(2026, 11, 28, 2, 0, 0, 0, DateMetier.PARIS));
-		BatchCatalogue batch = new BatchCatalogue(chargement, dateMetier, 2);
+		BatchCatalogue batch = new BatchCatalogue(chargement, dateMetier, new SimulationBatch());
 
 		batch.verifier();
 
 		assertThat(baseJournaux).isEmpty();
-		verify(journaux, never()).verrouiller();
+		verify(alertes, never()).signaler(anyString(), anyString());
 		assertThatThrownBy(() -> chargement.lancer(Declenchement.MANUEL)).isInstanceOf(JourNonOuvre.class);
-		assertThat(ChargementCatalogue.estOuvre(LocalDate.of(2026, 11, 29))).isFalse();
+		assertThat(CalendriersDeTest.avec().estOuvre(LocalDate.of(2026, 11, 29))).isFalse();
 	}
 
 	@Test
@@ -410,7 +410,7 @@ class ChargementCatalogueTest {
 	@DisplayName("Le batch automatique s'exécute une seule fois par jour ouvré, à partir de l'heure prévue")
 	void batchAutomatiqueUneFoisParJour() {
 		deposer(fichier(ligne()));
-		BatchCatalogue batch = new BatchCatalogue(chargement, dateMetier, 2);
+		BatchCatalogue batch = new BatchCatalogue(chargement, dateMetier, new SimulationBatch());
 
 		dateMetier(LUNDI_2H.minusMinutes(1));
 		batch.verifier();
@@ -427,8 +427,8 @@ class ChargementCatalogueTest {
 	@Test
 	@DisplayName("Une erreur inattendue du batch automatique est journalisée sans arrêter les vérifications")
 	void erreurInattendue() {
-		when(journaux.existsByDateMetierAndDeclenchement(any(), any())).thenThrow(new IllegalStateException());
-		BatchCatalogue batch = new BatchCatalogue(chargement, dateMetier, 2);
+		when(journaux.existsByDateMetierAndStatut(any(), any())).thenThrow(new IllegalStateException());
+		BatchCatalogue batch = new BatchCatalogue(chargement, dateMetier, new SimulationBatch());
 
 		batch.verifier();
 
@@ -454,7 +454,7 @@ class ChargementCatalogueTest {
 	void routesDeTest() {
 		JournalRecette recette = mock(JournalRecette.class);
 		CatalogueTestController routes = new CatalogueTestController(chargement, catalogue, new SimulationSupports(),
-				recette);
+				new SimulationBatch(), recette);
 
 		assertThat(routes.deposer(new Depot(" catalogue_uc_2026-11-23.csv ", FichiersCatalogue.avecAnomalies())))
 				.satisfies(f -> assertThat(f.dateFichier()).isEqualTo(LocalDate.of(2026, 11, 23)));
@@ -483,7 +483,7 @@ class ChargementCatalogueTest {
 			+ "« Vider le catalogue »")
 	void routesHistoriqueEtVider() {
 		CatalogueTestController routes = new CatalogueTestController(chargement, catalogue, new SimulationSupports(),
-				mock(JournalRecette.class));
+				new SimulationBatch(), mock(JournalRecette.class));
 		routes.deposer(new Depot("catalogue_uc_2026-11-23.csv", FichiersCatalogue.principal()));
 		routes.lancer();
 

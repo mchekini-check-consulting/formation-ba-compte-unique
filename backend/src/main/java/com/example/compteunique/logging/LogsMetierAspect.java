@@ -37,6 +37,14 @@ public class LogsMetierAspect {
 
     private static final Logger log = LoggerFactory.getLogger(LogsMetierAspect.class);
 
+    /**
+     * TECH-18 : journal des lignes de succès toujours visibles ({@link Activite#toujoursVisible()}), réglé au niveau info
+     * quel que soit LOG_LEVEL (application.yaml). Seule ligne concernée : « catalogue chargé ».
+     */
+    static final String TOUJOURS_VISIBLE = "com.example.compteunique.logging.LignesToujoursVisibles";
+
+    private static final Logger toujoursVisible = LoggerFactory.getLogger(TOUJOURS_VISIBLE);
+
     @Around("@annotation(com.example.compteunique.logging.LogMetier)")
     public Object journaliser(ProceedingJoinPoint point) throws Throwable {
         Object cible = point.getTarget();
@@ -158,6 +166,8 @@ public class LogsMetierAspect {
                 log.info("{}", activite.message());
             } else if ("db".equals(couche) && dureeMs >= SEUIL_DB_LENT_MS) {
                 log.warn("slow db call");
+            } else if (activite.toujoursVisible()) {
+                toujoursVisible.info("{}", appel.message(false, couche + " call completed"));
             } else {
                 log.info("{}", appel.message(false, couche + " call completed"));
             }
