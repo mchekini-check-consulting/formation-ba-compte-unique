@@ -19,16 +19,19 @@ import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 
 // CU-381 : journal d'une exécution du batch (compteurs, lignes rejetées avec leur motif, statut).
+// TECH-18 : chaque tentative garde sa ligne (relances comprises), avec son motif. RATTRAPAGE : jour manqué chargé plus
+// tard. CONTROLE : résultat d'un contrôle (rien chargé à l'heure limite, aucune tentative à l'heure de contrôle), écrit
+// une seule fois par jour pour ne jamais alerter deux fois.
 @Entity
 @Table(schema = "catalogue", name = "journal_batch")
 class JournalBatch {
 
 	enum Declenchement {
-		AUTOMATIQUE, MANUEL
+		AUTOMATIQUE, MANUEL, RATTRAPAGE, CONTROLE
 	}
 
 	enum Statut {
-		TERMINE, ECHEC
+		TERMINE, ECHEC, NON_CHARGE, NON_LANCE
 	}
 
 	@Id
@@ -59,6 +62,8 @@ class JournalBatch {
 
 	private String message;
 
+	private String motif;
+
 	@OneToMany(cascade = CascadeType.ALL, fetch = FetchType.EAGER)
 	@JoinColumn(name = "journal_id", nullable = false)
 	@OrderBy("numeroLigne")
@@ -74,6 +79,18 @@ class JournalBatch {
 		this.debut = debut;
 	}
 
+	/** Ligne d'un contrôle (TECH-18) : statut NON_CHARGE ou NON_LANCE, avec son motif et son message. */
+	static JournalBatch controle(LocalDate dateMetier, Statut statut, String motif, String message,
+			OffsetDateTime le) {
+		JournalBatch journal = new JournalBatch(dateMetier, Declenchement.CONTROLE,
+				"catalogue_uc_" + dateMetier + ".csv", le);
+		journal.statut = statut;
+		journal.motif = motif;
+		journal.message = message;
+		journal.fin = le;
+		return journal;
+	}
+
 	void terminer(int ajoutes, int modifies, int retires, List<LigneRejetee> rejets, OffsetDateTime fin) {
 		this.ajoutes = ajoutes;
 		this.modifies = modifies;
@@ -84,8 +101,9 @@ class JournalBatch {
 		this.fin = fin;
 	}
 
-	void echouer(String message, OffsetDateTime fin) {
+	void echouer(String motif, String message, OffsetDateTime fin) {
 		this.statut = Statut.ECHEC;
+		this.motif = motif;
 		this.message = message;
 		this.fin = fin;
 	}
@@ -136,6 +154,14 @@ class JournalBatch {
 
 	String getMessage() {
 		return message;
+	}
+
+	String getMotif() {
+		return motif;
+	}
+
+	void motif(String motif) {
+		this.motif = motif;
 	}
 
 	List<LigneRejetee> getLignesRejetees() {

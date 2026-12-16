@@ -4,7 +4,6 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
-import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.OffsetDateTime;
@@ -12,7 +11,6 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.EnumMap;
-import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +18,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -27,6 +26,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.compteunique.arrondi.Arrondi;
+import com.example.compteunique.catalogue.CalendrierBourse;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.SupportUc;
 import com.example.compteunique.catalogue.FondsEuros;
@@ -58,8 +58,6 @@ public class OrdresService {
 
 	static final int CONTRAT_LONGUEUR_MAX = 30;
 
-	private static final Set<DayOfWeek> WEEK_END = EnumSet.of(DayOfWeek.SATURDAY, DayOfWeek.SUNDAY);
-
 	private static final Map<StatutOrdre, String> LIBELLES = Map.of(StatutOrdre.DEMANDE, "demandé",
 			StatutOrdre.EN_COURS, "en cours", StatutOrdre.EXECUTE, "exécuté", StatutOrdre.REJETE, "rejeté",
 			StatutOrdre.ANNULE, "annulé");
@@ -72,17 +70,19 @@ public class OrdresService {
 	private final DateMetier dateMetier;
 	private final CatalogueService catalogue;
 	private final LocalTime heureLimite;
+	private final CalendrierBourse calendrier;
 
 	@Autowired
 	public OrdresService(OrdreRepository ordres, PositionsContrat positions, Evenements evenements,
 			DateMetier dateMetier, CatalogueService catalogue,
-			@Value("${app.ordres.heure-limite:12:00}") LocalTime heureLimite) {
+			@Value("${app.ordres.heure-limite:12:00}") LocalTime heureLimite, CalendrierBourse calendrier) {
 		this.ordres = ordres;
 		this.positions = positions;
 		this.evenements = evenements;
 		this.dateMetier = dateMetier;
 		this.catalogue = catalogue;
 		this.heureLimite = heureLimite;
+		this.calendrier = calendrier;
 	}
 
 	/**
@@ -135,7 +135,8 @@ public class OrdresService {
 		}
 		ZonedDateTime maintenant = dateMetier.maintenant();
 		Ordre ordre = ordres.saveAndFlush(
-				new Ordre(demande, maintenant.toOffsetDateTime(), dateExecutionPrevue(maintenant, heureLimite)));
+				new Ordre(demande, maintenant.toOffsetDateTime(),
+						dateExecutionPrevue(maintenant, heureLimite, calendrier::estOuvre)));
 		ordre.evenementEnregistre(evenements.enregistrer(Topic.ORDRES, "OrdreDemande", contrat, contenu(ordre)));
 		return new Enregistrement(ordre, true);
 	}
@@ -192,7 +193,7 @@ public class OrdresService {
 	 * date métier), affichée au récapitulatif du versement.
 	 */
 	public LocalDate dateExecutionPrevue() {
-		return dateExecutionPrevue(dateMetier.maintenant(), heureLimite);
+		return dateExecutionPrevue(dateMetier.maintenant(), heureLimite, calendrier::estOuvre);
 	}
 
 	/** AV-03 / PER-05 (V9) : versement rejeté à l'exécution, avec son motif. */
@@ -286,23 +287,20 @@ public class OrdresService {
 
 	/**
 	 * Date de la VL d'exécution : le jour ouvré même si l'ordre arrive avant l'heure limite un jour ouvré ; sinon le
-	 * jour ouvré suivant (12:00:00 pile compte comme après). Jours ouvrés : du lundi au vendredi, sans jours fériés,
-	 * comme le batch du catalogue.
+	 * jour ouvré suivant (12:00:00 pile compte comme après). Jours ouvrés : ceux du calendrier de la Bourse, comme le
+	 * batch du catalogue (TECH-18, décision PO du 16/12/2026 : du lundi au vendredi, sans les jours non ouvrés).
 	 */
-	static LocalDate dateExecutionPrevue(ZonedDateTime maintenant, LocalTime heureLimite) {
+	static LocalDate dateExecutionPrevue(ZonedDateTime maintenant, LocalTime heureLimite,
+			Predicate<LocalDate> estOuvre) {
 		LocalDate jour = maintenant.toLocalDate();
-		if (estOuvre(jour) && maintenant.toLocalTime().isBefore(heureLimite)) {
+		if (estOuvre.test(jour) && maintenant.toLocalTime().isBefore(heureLimite)) {
 			return jour;
 		}
 		LocalDate suivant = jour.plusDays(1);
-		while (!estOuvre(suivant)) {
+		while (!estOuvre.test(suivant)) {
 			suivant = suivant.plusDays(1);
 		}
 		return suivant;
-	}
-
-	private static boolean estOuvre(LocalDate jour) {
-		return !WEEK_END.contains(jour.getDayOfWeek());
 	}
 
 	// Règle 5 de l'ADR-001 : un événement petit, identifiants et montants seulement.

@@ -64,6 +64,25 @@ class AlertesEquipeTest {
 	}
 
 	@Test
+	@DisplayName("TECH-18 : une alerte « une seule fois » n'est envoyée qu'au premier appel pour un même message")
+	void alerteUneSeuleFois() {
+		when(journal.existsByOrigineAndMessage(anyString(), anyString())).thenAnswer(appel -> base.stream()
+				.anyMatch(a -> a.getOrigine().equals(appel.getArgument(0))
+						&& a.getMessage().equals(appel.getArgument(1))));
+		AlertesEquipe service = alertes("");
+
+		assertThat(service.signalerUneFois("Calendrier", "Calendrier des jours non ouvrés de 2028 à compléter"))
+				.isTrue();
+		assertThat(service.signalerUneFois("Calendrier", "Calendrier des jours non ouvrés de 2028 à compléter"))
+				.isFalse();
+		assertThat(service.signalerUneFois("Calendrier", "Calendrier des jours non ouvrés de 2029 à compléter"))
+				.isTrue();
+
+		assertThat(base).extracting(Alerte::getMessage).containsExactly(
+				"Calendrier des jours non ouvrés de 2028 à compléter", "Calendrier des jours non ouvrés de 2029 à compléter");
+	}
+
+	@Test
 	@DisplayName("E-mail non remis (pas de fournisseur, erreur d'envoi) : l'alerte est quand même au journal, avec "
 			+ "« e-mail non envoyé » ; une panne de la messagerie n'empêche jamais l'alerte")
 	void emailNonRemis() {

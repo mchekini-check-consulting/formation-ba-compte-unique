@@ -95,6 +95,15 @@ type Etat = 'chargement' | 'affiche' | 'indisponible';
             {{ supportsIndisponibles() ? 'Rétablir la liste des supports' : 'Simuler la liste des supports indisponible' }}
           </button>
 
+          <h2>Batch automatique (chaîne de nuit)</h2>
+          <p class="vide" data-test="simulation-batch">
+            Batch automatique : <strong>{{ batchBloque() ? 'bloqué (simulé)' : 'actif' }}</strong>. Bloqué, il ne tente plus
+            aucun chargement, mais les contrôles continuent : à 3 h, un jour ouvré, l’alerte « batch catalogue non lancé » part.
+          </p>
+          <button type="button" class="secondaire" data-test="basculer-batch" (click)="basculerBatch()">
+            {{ batchBloque() ? 'Débloquer le batch automatique' : 'Simuler un batch automatique bloqué' }}
+          </button>
+
           <h2>Vider le catalogue</h2>
           <p class="vide">Avant une recette : efface les supports et leurs valeurs liquidatives, puis redéposez le fichier de référence et relancez le batch. Le journal est conservé.</p>
           @if (confirmerVidage()) {
@@ -114,14 +123,19 @@ type Etat = 'chargement' | 'affiche' | 'indisponible';
             <p class="vide">Aucune exécution.</p>
           } @else {
             @for (j of journal(); track $index) {
-              <section class="execution" [class.echec]="j.statut === 'ECHEC'">
+              <section class="execution" [class.echec]="j.statut !== 'TERMINE'" data-test="execution">
                 <h3>
-                  {{ j.nomFichier }} — {{ j.statut === 'TERMINE' ? 'Terminé' : 'Échec' }}
-                  <span class="badge">{{ j.declenchement === 'MANUEL' ? 'Lancé à la main' : 'Automatique' }}</span>
+                  {{ j.nomFichier }} — {{ statuts[j.statut] }}
+                  <span class="badge">{{ declenchements[j.declenchement] }}</span>
+                  @if (j.motif) {
+                    <span class="badge" data-test="motif">{{ j.motif }}</span>
+                  }
                 </h3>
                 <p class="vide">Débuté le {{ afficher(j.debut) }} (date métier)</p>
                 @if (j.statut === 'ECHEC') {
                   <p class="erreur">{{ j.message }} — catalogue et dernières valeurs liquidatives conservés.</p>
+                } @else if (j.statut !== 'TERMINE') {
+                  <p class="erreur">{{ j.message }}</p>
                 } @else {
                   <p data-test="compteurs">
                     {{ j.ajoutes }} ajoutés · {{ j.modifies }} modifiés · {{ j.retires }} retirés ·
@@ -198,6 +212,19 @@ export class CatalogueTest {
   protected readonly messageVl = signal<string | null>(null);
   protected readonly confirmerVidage = signal(false);
   protected readonly supportsIndisponibles = signal(false);
+  protected readonly batchBloque = signal(false);
+  protected readonly statuts: Record<JournalBatch['statut'], string> = {
+    TERMINE: 'Terminé',
+    ECHEC: 'Échec',
+    NON_CHARGE: 'Non chargé à l’heure limite',
+    NON_LANCE: 'Batch non lancé',
+  };
+  protected readonly declenchements: Record<JournalBatch['declenchement'], string> = {
+    AUTOMATIQUE: 'Automatique',
+    MANUEL: 'Lancé à la main',
+    RATTRAPAGE: 'Rattrapage',
+    CONTROLE: 'Contrôle',
+  };
 
   constructor() {
     this.charger();
@@ -241,6 +268,16 @@ export class CatalogueTest {
     this.erreur.set(null);
     this.service.simulerSupports(!this.supportsIndisponibles()).subscribe({
       next: (simulation) => this.supportsIndisponibles.set(simulation.indisponible),
+      error: () => this.erreur.set('La simulation n’a pas pu être changée. Réessayez.'),
+    });
+  }
+
+  /** TECH-18 : bloque (ou débloque) le batch automatique, pour vérifier l'alerte « batch catalogue non lancé ». */
+  protected basculerBatch(): void {
+    this.message.set(null);
+    this.erreur.set(null);
+    this.service.simulerBatch(!this.batchBloque()).subscribe({
+      next: (simulation) => this.batchBloque.set(simulation.bloque),
       error: () => this.erreur.set('La simulation n’a pas pu être changée. Réessayez.'),
     });
   }
@@ -309,9 +346,11 @@ export class CatalogueTest {
       fichiers: this.service.fichiers(),
       journal: this.service.journal(),
       simulation: this.service.simulationSupports(),
+      batch: this.service.simulationBatch(),
     }).subscribe({
-      next: ({ date, fichiers, journal, simulation }) => {
+      next: ({ date, fichiers, journal, simulation, batch }) => {
         this.supportsIndisponibles.set(simulation.indisponible);
+        this.batchBloque.set(batch.bloque);
         this.dateMetier.set(new Date(date.dateMetier).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', dateStyle: 'full' }));
         this.fichiers.set(fichiers);
         this.journal.set(journal);

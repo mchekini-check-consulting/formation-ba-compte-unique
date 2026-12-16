@@ -249,7 +249,7 @@ public class VirementLivretAService {
 	}
 
 	private static Virement vue(VirementLivretA virement, Compte compte, LivretA livret) {
-		boolean effectue = virement.effectue();
+		boolean effectue = virement.estEffectue();
 		long nouveauSolde = effectue ? livret.getSoldeCentimes()
 				: livret.getSoldeCentimes() + virement.getMontantCentimes();
 		LocalDate jour = DateMetier.heureDeParis(effectue ? virement.getEffectueLe() : virement.getPrepareLe())

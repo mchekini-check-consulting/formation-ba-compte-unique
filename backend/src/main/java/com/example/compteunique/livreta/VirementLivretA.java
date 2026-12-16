@@ -74,7 +74,7 @@ public class VirementLivretA {
 		return EN_ATTENTE.equals(statut);
 	}
 
-	boolean effectue() {
+	boolean estEffectue() {
 		return EFFECTUE.equals(statut);
 	}
 

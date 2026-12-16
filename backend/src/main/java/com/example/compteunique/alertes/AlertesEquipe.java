@@ -49,6 +49,19 @@ public class AlertesEquipe {
 				envoyer(origine, message)));
 	}
 
+	/**
+	 * TECH-18 : alerte une seule fois pour un même message (ex. « Calendrier des jours non ouvrés de 2028 à compléter ») ;
+	 * vrai si elle vient d'être envoyée. À appeler sous un verrou si plusieurs instances peuvent alerter en même temps.
+	 */
+	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	public boolean signalerUneFois(String origine, String message) {
+		if (journal.existsByOrigineAndMessage(origine, message)) {
+			return false;
+		}
+		signaler(origine, message);
+		return true;
+	}
+
 	/** Les 50 dernières alertes, de la plus récente à la plus ancienne (pages de test). */
 	@Transactional(readOnly = true)
 	public List<Alerte> dernieres() {

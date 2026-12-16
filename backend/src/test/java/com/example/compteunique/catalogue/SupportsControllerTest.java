@@ -118,7 +118,7 @@ class SupportsControllerTest {
 	void interrupteurDeTest() {
 		SimulationSupports simulation = new SimulationSupports();
 		CatalogueTestController routes = new CatalogueTestController(mock(ChargementCatalogue.class),
-				mock(CatalogueService.class), simulation, mock(JournalRecette.class));
+				mock(CatalogueService.class), simulation, new SimulationBatch(), mock(JournalRecette.class));
 
 		assertThat(routes.simulationSupports().indisponible()).isFalse();
 		assertThat(routes.simulerSupports(new CatalogueTestController.Simulation(true)).indisponible()).isTrue();
