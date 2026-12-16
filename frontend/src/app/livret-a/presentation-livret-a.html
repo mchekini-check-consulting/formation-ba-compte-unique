@@ -1,4 +1,5 @@
 <div class="page-livret-a">
+  @if (!dansEspace) {
   <header class="entete">
     <div class="contenu">
       <a class="logo" routerLink="/"><span class="pastille" aria-hidden="true"></span>Hi-Tech Bank</a>
@@ -12,10 +13,11 @@
         @if (connectee() === false) {
           <a class="btn clair" routerLink="/connexion" [queryParams]="{ suite: '/livret-a' }" (click)="garderPosition()">Me connecter</a>
         }
-        <a class="btn fonce" href="/livret-a" (click)="ouvrir($event)">Ouvrir mon Livret A</a>
+        <a class="btn fonce" [attr.href]="bouton().lien" (click)="ouvrir($event)">{{ bouton().libelle }}</a>
       </div>
     </div>
   </header>
+  }
 
   <main>
     <section class="bandeau" aria-labelledby="titre-livret-a">
@@ -28,7 +30,7 @@
             Votre identité et vos coordonnées sont reprises de votre dossier : rien à ressaisir.
           </p>
           <div class="boutons">
-            <a class="btn vert" href="/livret-a" (click)="ouvrir($event)">Ouvrir mon Livret A</a>
+            <a class="btn vert" [attr.href]="bouton().lien" (click)="ouvrir($event)">{{ bouton().libelle }}</a>
             <a class="btn clair" href="#simulateur" (click)="allerA($event, 'simulateur')">Simuler mes intérêts</a>
           </div>
           <ul class="garanties">
@@ -70,7 +72,7 @@
           <p class="lateral-titre">Livret A</p>
           <p class="lateral-taux"><strong>{{ taux }}</strong> {{ detailTaux }}</p>
           <p>Ouverture en ligne dès {{ minimum }}, pour les clientes titulaires d’un compte courant Hi-Tech Bank.</p>
-          <a class="btn vert" href="/livret-a" (click)="ouvrir($event)">Ouvrir mon Livret A</a>
+          <a class="btn vert" [attr.href]="bouton().lien" (click)="ouvrir($event)">{{ bouton().libelle }}</a>
         </aside>
       </div>
     </section>
@@ -176,7 +178,7 @@
             <p>Ouvrez votre Livret A en ligne depuis votre espace client.</p>
           </div>
           <div class="boutons">
-            <a class="btn blanc" href="/livret-a" (click)="ouvrir($event)">Ouvrir mon Livret A</a>
+            <a class="btn blanc" [attr.href]="bouton().lien" (click)="ouvrir($event)">{{ bouton().libelle }}</a>
             @if (connectee() === false) {
               <a class="btn contour" routerLink="/connexion" [queryParams]="{ suite: '/livret-a' }" (click)="garderPosition()">Me connecter</a>
             }
@@ -186,6 +188,7 @@
     </section>
   </main>
 
+  @if (!dansEspace) {
   <footer class="pied">
     <div class="contenu deux-colonnes">
       <div>
@@ -202,4 +205,5 @@
       </div>
     </div>
   </footer>
+  }
 </div>

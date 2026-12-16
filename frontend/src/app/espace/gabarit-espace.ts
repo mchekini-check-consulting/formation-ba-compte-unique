@@ -13,6 +13,8 @@ export interface EntreeMenu {
   lien: string;
   fragment?: string;
   queryParams?: Record<string, string>;
+  /** Pages (chemins, sans paramètres) où l'entrée est marquée active, à la place de son seul lien. */
+  actifSur?: string[];
 }
 
 /** Une rubrique du menu : un lien seul, ou un titre suivi de ses entrées. */
@@ -45,7 +47,8 @@ export const MENU: RubriqueMenu[] = [
     titre: 'Épargne et placements',
     entrees: [
       { libelle: 'Produits à souscrire', lien: '/espace', fragment: 'epargne' },
-      { libelle: 'Ouvrir mon Livret A', lien: '/livret-a' },
+      // Menu Livret A (PO, 16/12/2026) : présentation, active aussi sur le parcours d'ouverture et sur « Mon Livret A ».
+      { libelle: 'Livret A', lien: '/epargne/livret-a', actifSur: ['/epargne/livret-a', '/livret-a', '/mon-livret-a'] },
       { libelle: 'Supports disponibles', lien: '/supports' },
       { libelle: 'Gestion de mon PER', lien: '/gestion', queryParams: { produit: 'PER' } },
       { libelle: 'Gestion de mon assurance vie', lien: '/gestion', queryParams: { produit: 'AV' } },
@@ -97,8 +100,12 @@ export interface Ariane {
               <ul [attr.aria-labelledby]="'menu-' + $index">
                 @for (e of r.entrees; track e.libelle) {
                   <li>
-                    <a [routerLink]="e.lien" [fragment]="e.fragment" [queryParams]="e.queryParams"
-                       routerLinkActive="actif" ariaCurrentWhenActive="page" [routerLinkActiveOptions]="exact"><i></i>{{ e.libelle }}</a>
+                    @if (e.actifSur; as pages) {
+                      <a [routerLink]="e.lien" [class.actif]="pages.includes(chemin())" [attr.aria-current]="chemin() === e.lien ? 'page' : null"><i></i>{{ e.libelle }}</a>
+                    } @else {
+                      <a [routerLink]="e.lien" [fragment]="e.fragment" [queryParams]="e.queryParams"
+                         routerLinkActive="actif" ariaCurrentWhenActive="page" [routerLinkActiveOptions]="exact"><i></i>{{ e.libelle }}</a>
+                    }
                   </li>
                 }
               </ul>
@@ -175,6 +182,8 @@ export class GabaritEspace {
   protected readonly identifiant = signal('');
   protected readonly prenom = signal('');
   protected readonly ariane = signal<Ariane | null>(null);
+  /** Chemin de la page affichée, sans paramètres (entrées du menu actives sur plusieurs pages). */
+  protected readonly chemin = signal('');
   private readonly produit = signal<string | null>(null);
   protected readonly retourParams = computed(() => {
     const produit = this.produit();
@@ -223,6 +232,7 @@ export class GabaritEspace {
       page = page.firstChild;
     }
     this.ariane.set((page?.data['ariane'] as Ariane | undefined) ?? null);
+    this.chemin.set('/' + (page?.pathFromRoot ?? []).flatMap((r) => r.url.map((s) => s.path)).join('/'));
     this.produit.set(page?.queryParamMap.get('produit') ?? null);
   }
 }

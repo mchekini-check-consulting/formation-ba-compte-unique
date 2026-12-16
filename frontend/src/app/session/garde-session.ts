@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { inject } from '@angular/core';
-import { CanActivateFn, Router } from '@angular/router';
+import { CanActivateFn, CanMatchFn, Router } from '@angular/router';
 import { catchError, map, of } from 'rxjs';
 import { ConnexionService } from '../connexion';
 import { MOTIF_EXPIREE } from './suivi-session';
@@ -39,6 +39,18 @@ export const espaceProtege: CanActivateFn = (_route, etat) => {
       }),
     );
 };
+
+/**
+ * Menu Livret A (PO, 16/12/2026) : version publique d'une page qui existe aussi dans l'espace (/epargne/livret-a).
+ * Elle ne s'applique qu'aux visiteurs sans session ; une cliente connectée obtient la version de l'espace.
+ */
+export const visiteur: CanMatchFn = () =>
+  inject(ConnexionService)
+    .session()
+    .pipe(
+      map(() => false),
+      catchError(() => of(true)),
+    );
 
 /** CU-18 critère 6 : déjà connectée, la page de connexion renvoie vers l'espace (CU-27 : ou vers la page demandée). */
 export const connexionPublique: CanActivateFn = (route) => {

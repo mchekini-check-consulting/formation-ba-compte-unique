@@ -21,6 +21,8 @@ const SOUSCRIRE: Ariane = {
   garderProduit: true,
 };
 
+const LIVRET_A: Ariane = { rubrique: 'Épargne et placements', page: 'Livret A', retour: { libelle: 'Produits à souscrire', lien: '/espace', fragment: 'epargne' } };
+
 // Lot 2 (PO, 27/11/2026) : gabarit unique des pages connectées (en-tête, menu unique, fil d'Ariane, retour).
 describe('GabaritEspace', () => {
   const suivi = {
@@ -48,6 +50,9 @@ describe('GabaritEspace', () => {
               { path: 'espace', component: PageTest },
               { path: 'versement', component: PageTest, data: { ariane: VIREMENT } },
               { path: 'souscrire', component: PageTest, data: { ariane: SOUSCRIRE } },
+              { path: 'epargne/livret-a', component: PageTest, data: { ariane: LIVRET_A } },
+              { path: 'livret-a', component: PageTest },
+              { path: 'mon-livret-a', component: PageTest },
             ],
           },
         ]),
@@ -96,7 +101,7 @@ describe('GabaritEspace', () => {
     const liens = [...page.querySelectorAll<HTMLAnchorElement>('aside nav a')].map((a) => a.getAttribute('href'));
     for (const attendu of ['/espace', '/espace#compte', '/comptes', '/espace#epargne', '/espace#credits', '/espace#patrimoine', '/espace#optimisation',
       '/espace#simulateurs', '/espace#documents', '/espace#infos', '/espace#bientot', '/versement', '/beneficiaires', '/profil',
-      '/livret-a', '/supports', '/gestion?produit=PER', '/gestion?produit=AV']) {
+      '/epargne/livret-a', '/supports', '/gestion?produit=PER', '/gestion?produit=AV']) {
       expect(liens, attendu).toContain(attendu);
     }
     const actifs = page.querySelectorAll('aside a[aria-current="page"]');
@@ -130,6 +135,30 @@ describe('GabaritEspace', () => {
     messages.click();
     expect(page.querySelector('.toast')).toBeNull();
     expect(page.querySelector('[data-test="outils-test"]')).toBeNull();
+  });
+
+  // Menu Livret A (PO, 16/12/2026).
+  it('Menu Livret A : l’entrée « Livret A » remplace « Ouvrir mon Livret A » et mène à la présentation', async () => {
+    const { page } = await ouvrir('/versement');
+    const liens = [...page.querySelectorAll<HTMLAnchorElement>('aside nav a')];
+    expect(liens.some((a) => a.textContent?.includes('Ouvrir mon Livret A'))).toBe(false);
+    const livret = liens.filter((a) => a.textContent?.trim() === 'Livret A');
+    expect(livret).toHaveLength(1);
+    expect(livret[0].getAttribute('href')).toBe('/epargne/livret-a');
+    expect(livret[0].classList.contains('actif')).toBe(false);
+  });
+
+  it.each(['/epargne/livret-a', '/livret-a?depuis=espace', '/mon-livret-a'])('Menu Livret A : l’entrée « Livret A » est active sur %s', async (adresse) => {
+    const { page } = await ouvrir(adresse);
+    const actifs = [...page.querySelectorAll('aside nav a.actif')].map((a) => a.textContent?.trim());
+    expect(actifs).toEqual(['Livret A']);
+    const courant = page.querySelector('aside a[aria-current="page"]');
+    expect(courant?.textContent?.trim() ?? null).toBe(adresse === '/epargne/livret-a' ? 'Livret A' : null);
+  });
+
+  it('Menu Livret A : fil d’Ariane « Accueil › Épargne et placements › Livret A »', async () => {
+    const { page } = await ouvrir('/epargne/livret-a');
+    expect([...page.querySelectorAll('.ariane li')].map((li) => li.textContent?.trim())).toEqual(['Accueil', 'Épargne et placements', 'Livret A']);
   });
 
   it('« Outils de test » apparaît quand son interrupteur est activé (dev et qualif)', async () => {

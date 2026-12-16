@@ -1,15 +1,17 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { ActivatedRoute, Router, provideRouter } from '@angular/router';
 import { Observable, of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { ConnexionService, SessionEnCours } from '../connexion';
+import { EtatLivretA, LivretAService, StatutDemande } from './livret-a';
 import { PLAFOND_ATTEINT, SOUS_LE_MINIMUM } from './parametres';
 import { memoriserPosition, reprendrePosition } from './position-page';
 import { PresentationLivretA } from './presentation-livret-a';
 
 const SESSION: SessionEnCours = { identifiant: '12345678', expireDansSecondes: 600 };
 const SANS_SESSION = () => throwError(() => new HttpErrorResponse({ status: 401 }));
+const demande = (statut: StatutDemande): EtatLivretA => ({ demande: { statut } as EtatLivretA['demande'] & object });
 
 // CU-27 (US-18) : page publique de présentation du Livret A.
 describe('PresentationLivretA', () => {
@@ -17,11 +19,17 @@ describe('PresentationLivretA', () => {
   let page: HTMLElement;
   let session: () => Observable<SessionEnCours>;
   let defilement: ReturnType<typeof vi.spyOn>;
+  let etat: () => Observable<EtatLivretA>;
 
-  const creer = async () => {
+  const creer = async (dansEspace = false) => {
     TestBed.configureTestingModule({
       imports: [PresentationLivretA],
-      providers: [provideRouter([]), { provide: ConnexionService, useValue: { session: () => session() } }],
+      providers: [
+        provideRouter([]),
+        { provide: ConnexionService, useValue: { session: () => session() } },
+        { provide: LivretAService, useValue: { etat: () => etat() } },
+        ...(dansEspace ? [{ provide: ActivatedRoute, useValue: { snapshot: { data: { dansEspace: true } } } }] : []),
+      ],
     });
     fixture = TestBed.createComponent(PresentationLivretA);
     page = fixture.nativeElement;
@@ -40,6 +48,7 @@ describe('PresentationLivretA', () => {
 
   beforeEach(() => {
     session = SANS_SESSION;
+    etat = () => of({ demande: null });
     reprendrePosition();
     defilement = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   });
@@ -183,5 +192,66 @@ describe('PresentationLivretA', () => {
   it('ne montre pas la mention « maquette de validation »', async () => {
     await creer();
     expect(texte().toLowerCase()).not.toContain('maquette');
+  });
+
+  // Menu Livret A (PO, 16/12/2026) : boutons selon le Livret A de la cliente, page dans l'espace.
+  describe('Menu Livret A', () => {
+    it('connectée sans Livret A : « Ouvrir mon Livret A » mène au parcours /livret-a', async () => {
+      session = () => of(SESSION);
+      await creer();
+      expect(liens('Ouvrir mon Livret A')).toHaveLength(4);
+      liens('Ouvrir mon Livret A').forEach((a) => expect(a.getAttribute('href')).toBe('/livret-a'));
+      expect(liens('Voir mon Livret A')).toHaveLength(0);
+    });
+
+    it.each<StatutDemande>(['EN_COURS_DE_VERIFICATION', 'OUVERTURE_VALIDEE', 'ANNULEE', 'RENONCEE'])(
+      'demande %s (pas de Livret A ouvert) : « Ouvrir mon Livret A » reste',
+      async (statut) => {
+        session = () => of(SESSION);
+        etat = () => of(demande(statut));
+        await creer();
+        expect(liens('Ouvrir mon Livret A')).toHaveLength(4);
+      },
+    );
+
+    it('Livret A ouvert : « Voir mon Livret A » mène à /mon-livret-a, le reste de la page ne change pas', async () => {
+      session = () => of(SESSION);
+      etat = () => of(demande('SIGNEE'));
+      await creer();
+      const voir = liens('Voir mon Livret A');
+      expect(voir).toHaveLength(4);
+      voir.forEach((a) => expect(a.getAttribute('href')).toBe('/mon-livret-a'));
+      expect(liens('Ouvrir mon Livret A')).toHaveLength(0);
+      expect(page.querySelector('#simulateur')).not.toBeNull();
+      expect(page.querySelector('#comparatif')).not.toBeNull();
+      expect(page.querySelector('#questions')).not.toBeNull();
+      const navigation = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+      voir[1].click();
+      expect(navigation).toHaveBeenCalledWith('/mon-livret-a');
+    });
+
+    it('état du Livret A indisponible : « Ouvrir mon Livret A » reste', async () => {
+      session = () => of(SESSION);
+      etat = () => throwError(() => new HttpErrorResponse({ status: 500 }));
+      await creer();
+      expect(liens('Ouvrir mon Livret A')).toHaveLength(4);
+    });
+
+    it('sans session, l’état du Livret A n’est pas lu', async () => {
+      const lecture = vi.fn(() => of(demande('SIGNEE')));
+      etat = lecture;
+      await creer();
+      expect(lecture).not.toHaveBeenCalled();
+      expect(liens('Ouvrir mon Livret A')).toHaveLength(4);
+    });
+
+    it('dans l’espace : ni l’en-tête ni le bas de page publics, les autres boutons restent', async () => {
+      session = () => of(SESSION);
+      await creer(true);
+      expect(page.querySelector('.entete')).toBeNull();
+      expect(page.querySelector('.pied')).toBeNull();
+      expect(liens('Ouvrir mon Livret A')).toHaveLength(3);
+      expect(page.querySelector('#simulateur')).not.toBeNull();
+    });
   });
 });
