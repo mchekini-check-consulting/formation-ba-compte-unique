@@ -51,11 +51,13 @@ public class DemandeCreditCliente {
 	private final Fonctionnalites fonctionnalites;
 	private final DecisionCredit decisions;
 	private final MesDocuments documents;
+	private final OffresPret offres;
 
 	@SuppressWarnings({ "java:S107", "PMD.ExcessiveParameterList" })
 	public DemandeCreditCliente(CompteService comptes, SimulationCreditRepository simulations,
 			DemandeCreditRepository demandes, FicheInformationCredit fiches, BudgetCliente budgets,
-			DateMetier dateMetier, Fonctionnalites fonctionnalites, DecisionCredit decisions, MesDocuments documents) {
+			DateMetier dateMetier, Fonctionnalites fonctionnalites, DecisionCredit decisions, MesDocuments documents,
+			OffresPret offres) {
 		this.comptes = comptes;
 		this.simulations = simulations;
 		this.demandes = demandes;
@@ -65,16 +67,17 @@ public class DemandeCreditCliente {
 		this.fonctionnalites = fonctionnalites;
 		this.decisions = decisions;
 		this.documents = documents;
+		this.offres = offres;
 	}
 
 	/**
 	 * Demande affichée : statut en toutes lettres (« Demandée », « Acceptée », « Refusée »), motif d'un refus, taux
 	 * d'endettement calculé et seuil appliqué (CU-367), message (Banque de France indisponible) et explication écrite
-	 * déjà demandée.
+	 * déjà demandée ; offre de prêt d'une demande acceptée (CU-368).
 	 */
 	public record Demande(long id, long simulationId, BigDecimal montant, int dureeMois, String statut, String motif,
 			OffsetDateTime demandeeLe, BigDecimal tauxEndettementPct, BigDecimal seuilEndettementPct,
-			OffsetDateTime decideeLe, boolean explicationDemandee, String message) {
+			OffsetDateTime decideeLe, boolean explicationDemandee, String message, OffresPret.Offre offre) {
 	}
 
 	/** Demande impossible pour l'instant : message, et page où y remédier (« situation-financiere ») s'il y en a une. */
@@ -118,17 +121,26 @@ public class DemandeCreditCliente {
 	public Demande demander(String jetonSession, long simulationId, String casDeTest) {
 		Contexte contexte = contexte(jetonSession, simulationId);
 		Optional<DemandeCredit> existante = demandes.findBySimulationIdAndCustomerId(simulationId, contexte.cliente());
+		SimulationCredit s = contexte.simulation();
 		if (existante.isPresent() && !DemandeCredit.DEMANDEE.equals(existante.get().getStatut())) {
-			return vue(existante.get(), null);
+			// CU-368 : une demande acceptée avant cette version reçoit ici son offre.
+			return vue(avecOffre(existante.get(), s), null);
 		}
 		exigerPrete(contexte.cliente(), simulationId);
-		SimulationCredit s = contexte.simulation();
 		DemandeCredit demande = existante.orElseGet(() -> nouvelle(contexte.cliente(), simulationId, s));
 		if (!DemandeCredit.DEMANDEE.equals(demande.getStatut())) {
 			return vue(demande, null);
 		}
 		boolean decidee = decisions.decider(demande, s, contexte.compte(), casDeTest);
-		return vue(demande, decidee ? null : VERIFICATION_IMPOSSIBLE);
+		return vue(avecOffre(demande, s), decidee ? null : VERIFICATION_IMPOSSIBLE);
+	}
+
+	/** CU-368 : offre préparée dès que la demande est acceptée. */
+	private DemandeCredit avecOffre(DemandeCredit demande, SimulationCredit simulation) {
+		if (DemandeCredit.ACCEPTEE.equals(demande.getStatut())) {
+			offres.preparer(demande, simulation);
+		}
+		return demande;
 	}
 
 	/** CU-367 critère 5 : explication écrite d'un refus, déposée une fois dans « Mes documents ». */
@@ -189,7 +201,7 @@ public class DemandeCreditCliente {
 		}
 	}
 
-	private static Demande vue(DemandeCredit d, String message) {
+	private Demande vue(DemandeCredit d, String message) {
 		String statut = switch (d.getStatut()) {
 			case DemandeCredit.REFUSEE -> "Refusée";
 			case DemandeCredit.ACCEPTEE -> "Acceptée";
@@ -198,7 +210,7 @@ public class DemandeCreditCliente {
 		return new Demande(d.getId(), d.getSimulationId(), d.getMontant(), d.getDureeMois(), statut, d.getMotif(),
 				DateMetier.heureDeParis(d.getDemandeeLe()), d.getTauxEndettement(), d.getSeuilEndettement(),
 				d.getDecideeLe() == null ? null : DateMetier.heureDeParis(d.getDecideeLe()),
-				d.getExplicationDemandeeLe() != null, message);
+				d.getExplicationDemandeeLe() != null, message, offres.vue(d).orElse(null));
 	}
 
 }

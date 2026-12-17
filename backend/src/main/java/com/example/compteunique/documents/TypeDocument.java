@@ -6,6 +6,9 @@ public enum TypeDocument {
 	CONVENTION_LIVRET_A,
 
 	/** CU-367 : explication écrite du refus d'une demande de crédit (signeLe = date du courrier). */
-	EXPLICATION_REFUS_CREDIT
+	EXPLICATION_REFUS_CREDIT,
+
+	/** CU-368 : offre de prêt personnel envoyée (signeLe = date d'envoi). */
+	OFFRE_PRET
 
 }
