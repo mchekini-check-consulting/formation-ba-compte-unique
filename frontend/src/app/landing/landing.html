@@ -191,7 +191,11 @@
           <div class="sim-row">
             <a class="sim" href="#parcours" (click)="ouvrirParcours($event)"><span class="tag t-rose">Crédit</span><h3>Simulateur de crédit</h3><p>Mensualité, coût total et durée, avec le taux et l'assurance utilisés.</p><span class="go">Simuler un crédit →</span></a>
             <a class="sim" href="#parcours" (click)="ouvrirParcours($event)"><span class="tag t-violet">Retraite</span><h3>Simulateur PER</h3><p>Capital projeté à la retraite, avec versements mensuels et frais d'entrée de 0 %.</p><span class="go">Simuler mon PER →</span></a>
-            <a class="sim" href="#parcours" (click)="ouvrirParcours($event)"><span class="tag t-blue">Placement</span><h3>Simulateur assurance-vie</h3><p>Intérêts du fonds en euros, crédités une fois par an, et effet des frais.</p><span class="go">Simuler mon assurance-vie →</span></a>
+            @if (simulateurAv()) {
+              <a class="sim" routerLink="/simulateur-assurance-vie" data-test="simulateur-av"><span class="tag t-blue">Placement</span><h3>Simulateur assurance-vie</h3><p>Capital estimé, frais de gestion en euros et capital net après impôt, hypothèses visibles.</p><span class="go">Simuler mon assurance-vie →</span></a>
+            } @else {
+              <a class="sim" href="#parcours" (click)="ouvrirParcours($event)"><span class="tag t-blue">Placement</span><h3>Simulateur assurance-vie</h3><p>Intérêts du fonds en euros, crédités une fois par an, et effet des frais.</p><span class="go">Simuler mon assurance-vie →</span></a>
+            }
           </div>
         </div>
       </section>

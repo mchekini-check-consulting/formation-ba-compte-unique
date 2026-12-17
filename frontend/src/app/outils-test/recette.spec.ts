@@ -43,7 +43,10 @@ async function ouvrir<C>(composant: Type<C>) {
   // TECH-18 : et le calendrier des jours non ouvrés (testé dans jours-non-ouvres-test.spec.ts).
   const calendrier = http.match((q) => q.url === T + '/calendrier');
   calendrier.forEach((r) => r.flush([]));
-  if (baremes.length || usure.length || credit.length || calendrier.length) {
+  // CU-548 / CU-549 : et les paramètres datés du simulateur d'assurance vie (testés dans simulateur-av-test.spec.ts).
+  const simulateurAv = http.match((q) => q.url === T + '/simulateur-av');
+  simulateurAv.forEach((r) => r.flush({ fiscalite: [], simulateur: [] }));
+  if (baremes.length || usure.length || credit.length || calendrier.length || simulateurAv.length) {
     await rafraichir();
   }
   const repondre = async (url: string, corps: object, statut = 200) => {

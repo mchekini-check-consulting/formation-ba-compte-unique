@@ -54,6 +54,8 @@ export class Landing {
   protected readonly fondsEurosPer = signal<TauxAffiche | null>(null);
   /** Lien discret vers /test, seulement si « Outils de test » est activé (local, dev et qualif). */
   protected readonly outilsTest = toSignal(inject(FonctionnalitesService).etats().pipe(map((e) => !!e['outils-test'])), { initialValue: false });
+  /** CU-548 : carte « Simulateur assurance-vie » vers le simulateur quand il est livré ; sinon, le parcours d'ouverture. */
+  protected readonly simulateurAv = toSignal(inject(FonctionnalitesService).etats().pipe(map((e) => !!e['simulateur-av'])), { initialValue: false });
   protected readonly parcoursOuvert = signal(false);
   protected readonly etape = signal(1);
   protected readonly totalEtapes = DERNIERE_ETAPE;
