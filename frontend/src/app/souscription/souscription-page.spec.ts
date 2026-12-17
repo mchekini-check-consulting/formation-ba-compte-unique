@@ -7,6 +7,7 @@ import { EstimationFiscale } from '../fiscalite/fiscalite';
 import { DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EtatSouscription, Produit } from './souscription';
 import { SouscriptionPage, lireMontant } from './souscription-page';
 import { effacerSimulation, garderSimulation, lireSimulation } from '../simulateur-av/simulateur-av';
+import { effacerSimulationPer, garderSimulationPer, lireSimulationPer } from '../simulateur-per/simulateur-per';
 
 const URL = '/api/backend/souscriptions';
 
@@ -412,6 +413,7 @@ describe('SouscriptionPage : simulation d’assurance vie gardée dans le naviga
 
     garderSimulation({ versementInitial: 10000, versementProgramme: 0, frequence: 'AUCUNE', dureeAns: 8, capital: 13868 });
     const per = await ouvrirPage(etat());
+    // La simulation d’assurance vie ne s’affiche pas à la souscription PER.
     expect(per.page.querySelector('[data-test="votre-simulation"]')).toBeNull();
   });
 
@@ -419,5 +421,37 @@ describe('SouscriptionPage : simulation d’assurance vie gardée dans le naviga
     garderSimulation({ versementInitial: 10000, versementProgramme: 0, frequence: 'AUCUNE', dureeAns: 8, capital: 13868 });
     await ouvrirPage(etat({ produit: 'AV', etape: 'SIGNEE', numeroContrat: 'AV-1A2B3C4D', montant: 10000 }), 'AV');
     expect(lireSimulation()).toBeNull();
+  });
+});
+
+// CU-555 (BA, 17/12/2026) : simulation PER retrouvée à la souscription PER, montants sans centimes, puis effacée.
+describe('SouscriptionPage : simulation PER gardée dans le navigateur (CU-555)', () => {
+  afterEach(() => effacerSimulationPer());
+
+  it('PER : encadré « Votre simulation », versement initial pré-rempli, versement mensuel rappelé', async () => {
+    garderSimulationPer({ versementInitial: 5000, versementMensuel: 100, ageDepart: 64, capital: 52300 });
+    const { page } = await ouvrirPage(etat());
+
+    const encadre = page.querySelector('[data-test="votre-simulation"]')!.textContent!.replace(/\s+/g, ' ');
+    expect(encadre).toContain('Capital estimé à 64 ans : 52 300 €, avec un versement initial de 5 000 € et 100 € par mois.');
+    expect(page.querySelector('[data-test="programme-indisponible"]')).not.toBeNull();
+    expect(champ(page, 'montant').value).toBe('5000');
+  });
+
+  it('montant déjà saisi (brouillon) : il n’est pas écrasé ; pas de simulation PER à la souscription AV', async () => {
+    garderSimulationPer({ versementInitial: 5000, versementMensuel: 0, ageDepart: 64, capital: 7000 });
+    const { page } = await ouvrirPage(etat({ montant: 1200 }));
+    expect(champ(page, 'montant').value).not.toBe('5000');
+    expect(page.querySelector('[data-test="programme-indisponible"]')).toBeNull();
+    TestBed.resetTestingModule();
+
+    const av = await ouvrirPage(etat({ produit: 'AV' }), 'AV');
+    expect(av.page.querySelector('[data-test="votre-simulation"]')).toBeNull();
+  });
+
+  it('contrat PER souscrit : la simulation PER est effacée du navigateur', async () => {
+    garderSimulationPer({ versementInitial: 5000, versementMensuel: 0, ageDepart: 64, capital: 7000 });
+    await ouvrirPage(etat({ etape: 'SIGNEE', numeroContrat: 'PER-1A2B3C4D', montant: 5000 }));
+    expect(lireSimulationPer()).toBeNull();
   });
 });

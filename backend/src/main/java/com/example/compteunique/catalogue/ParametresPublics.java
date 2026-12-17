@@ -52,7 +52,7 @@ public class ParametresPublics {
 
 	static final List<String> MENTIONS = List.of("taux-non-garanti", "capital-garanti-fonds-euros",
 			"etiquette-fonds-euros", "perte-capital-uc", "performances-passees", "non-cote", "interets-fonds-euros",
-			"gains-per", "estimation-non-contractuelle");
+			"gains-per", "estimation-non-contractuelle", "epargne-bloquee-per");
 
 	private final SupportsEligibles eligibles;
 	private final ParametresTarifaires tarifs;

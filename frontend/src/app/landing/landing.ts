@@ -56,6 +56,8 @@ export class Landing {
   protected readonly outilsTest = toSignal(inject(FonctionnalitesService).etats().pipe(map((e) => !!e['outils-test'])), { initialValue: false });
   /** CU-548 : carte « Simulateur assurance-vie » vers le simulateur quand il est livré ; sinon, le parcours d'ouverture. */
   protected readonly simulateurAv = toSignal(inject(FonctionnalitesService).etats().pipe(map((e) => !!e['simulateur-av'])), { initialValue: false });
+  /** CU-555 : carte « Simulateur PER » vers le simulateur quand il est livré ; sinon, le parcours d'ouverture. */
+  protected readonly simulateurPer = toSignal(inject(FonctionnalitesService).etats().pipe(map((e) => !!e['simulateur-per'])), { initialValue: false });
   protected readonly parcoursOuvert = signal(false);
   protected readonly etape = signal(1);
   protected readonly totalEtapes = DERNIERE_ETAPE;

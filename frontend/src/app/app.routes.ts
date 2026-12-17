@@ -74,6 +74,8 @@ export const PAGES_PUBLIQUES: Routes = ([
   { path: 'epargne/livret-a', canMatch: [visiteur], loadComponent: () => import('./livret-a/presentation-livret-a').then((m) => m.PresentationLivretA) },
   // CU-548 (AV-18) : simulateur d'assurance vie de la landing page, sans connexion ; connectée, version de l'espace.
   { path: 'simulateur-assurance-vie', canMatch: [visiteur], loadComponent: () => import('./simulateur-av/simulateur-av-page').then((m) => m.SimulateurAvPage) },
+  // CU-555 (PER-27) : simulateur PER de la landing page, sans connexion ; connectée, version de l'espace.
+  { path: 'simulateur-per', canMatch: [visiteur], loadComponent: () => import('./simulateur-per/simulateur-per-page').then((m) => m.SimulateurPerPage) },
   { path: 'mentions-legales', component: PageInfo, data: { titre: 'Mentions légales' } },
   { path: 'protection-des-donnees', component: PageInfo, data: { titre: 'Politique de protection des données' } },
   { path: 'accessibilite', component: PageInfo, data: { titre: 'Accessibilité' } },
@@ -191,6 +193,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     path: 'simulateur-assurance-vie',
     loadComponent: () => import('./simulateur-av/simulateur-av-page').then((m) => m.SimulateurAvPage),
     data: { ...ariane({ rubrique: 'Simulateurs', page: 'Simuler mon assurance vie', retour: { libelle: 'Simulateurs', lien: '/espace', fragment: 'simulateurs' } }), dansEspace: true },
+  },
+  // CU-555 à CU-557 : simulateur PER, bouton de la rubrique Simulateurs et lien « Simuler » de Découvrir le PER.
+  {
+    path: 'simulateur-per',
+    loadComponent: () => import('./simulateur-per/simulateur-per-page').then((m) => m.SimulateurPerPage),
+    data: { ...ariane({ rubrique: 'Simulateurs', page: 'Simuler mon PER', retour: { libelle: 'Simulateurs', lien: '/espace', fragment: 'simulateurs' } }), dansEspace: true },
   },
   // CU-363 : déclarer ses revenus et ses charges, lien « Déclarer mes revenus et mes charges » du simulateur de crédit.
   {

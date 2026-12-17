@@ -73,6 +73,9 @@ export const PRESENTATIONS: Record<Produit, Presentation> = {
       @if (produit === 'AV') {
         <!-- CU-548 (BA, 17/12/2026) : ouvre le simulateur d'assurance vie (« Bientôt » tant qu'il n'est pas livré). -->
         <p data-test="simuler"><app-bouton-fonctionnalite cle="simulateur-av" classe="lien">Simuler</app-bouton-fonctionnalite></p>
+      } @else {
+        <!-- CU-555 (BA, 17/12/2026) : ouvre le simulateur PER (« Bientôt » tant qu'il n'est pas livré). -->
+        <p data-test="simuler"><app-bouton-fonctionnalite cle="simulateur-per" classe="lien">Simuler</app-bouton-fonctionnalite></p>
       }
 
       <h2>Documents à lire avant de souscrire</h2>

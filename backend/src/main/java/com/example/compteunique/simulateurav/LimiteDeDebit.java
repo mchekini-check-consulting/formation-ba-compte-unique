@@ -18,7 +18,7 @@ import org.springframework.stereotype.Component;
  * compteur partagé si la limite doit être exacte.
  */
 @Component
-class LimiteDeDebit {
+public class LimiteDeDebit {
 
 	/** Au-delà, les adresses dont la minute est passée sont retirées (mémoire bornée). */
 	static final int ADRESSES_MAX = 10_000;
@@ -34,7 +34,7 @@ class LimiteDeDebit {
 	}
 
 	/** Vrai si l'adresse n'a pas dépassé la limite pendant la minute en cours (instant en millisecondes). */
-	boolean autoriser(String adresseIp, long instantMs) {
+	public boolean autoriser(String adresseIp, long instantMs) {
 		long minute = instantMs / 60_000;
 		if (compteurs.size() > ADRESSES_MAX) {
 			compteurs.values().removeIf(c -> c.minute() < minute);

@@ -28,7 +28,8 @@ export const FONCTIONNALITES = {
   'demande-credit-conso': { phrase: 'Faites votre demande de crédit en ligne : disponible prochainement.' },
   'demande-credit-immo': { phrase: 'Faites votre demande de crédit immobilier en ligne : disponible prochainement.' },
   'demande-rachat-credits': { phrase: 'Faites votre demande de rachat de crédits en ligne : disponible prochainement.' },
-  'simulateur-per': { phrase: 'Simulez votre PER avant de souscrire : disponible prochainement.' },
+  // CU-555 à CU-557 : page /simulateur-per (BA, 17/12/2026).
+  'simulateur-per': { lien: '/simulateur-per', phrase: 'Simulez votre PER avant de souscrire : disponible prochainement.' },
   // CU-548 / CU-549 : page /simulateur-assurance-vie (BA, 17/12/2026).
   'simulateur-av': { lien: '/simulateur-assurance-vie', phrase:'Simulez votre assurance vie avant de souscrire : disponible prochainement.' },
   'document-convention': { phrase: 'Consultez votre convention en ligne : disponible prochainement.' },

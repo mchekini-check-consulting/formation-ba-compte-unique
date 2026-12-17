@@ -1,10 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Subject, catchError, debounceTime, of, switchMap } from 'rxjs';
 import { euros } from '../livret-a/parametres';
 import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
+import { EntetePublique } from '../simulateurs/entete-publique';
+import { GraphiqueCapital } from '../simulateurs/graphique-capital';
+import { STYLE_SIMULATEUR } from '../simulateurs/style-simulateur';
 import { lireMontant } from '../souscription/souscription-page';
 import {
   DemandeAv, Frequence, GestionAv, HypothesesAv, ProfilGestion, ResultatAv, SimulateurAvService, garderSimulation,
@@ -39,42 +42,9 @@ const valeur = (event: Event): string => (event.target as HTMLInputElement).valu
 // DELAI_RECALCUL_MS après la dernière saisie ; une saisie hors limites affiche son message et aucun résultat.
 @Component({
   selector: 'app-simulateur-av-page',
-  imports: [ErreurChamp, RouterLink],
+  imports: [EntetePublique, ErreurChamp, GraphiqueCapital],
   templateUrl: './simulateur-av-page.html',
-  styles: `
-    .simulateur-av { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-    /* Recette 17/12 : les colonnes passent l'une sous l'autre selon la place réelle (menu de l'espace compris), pas selon
-       la largeur de l'écran ; minmax(0, …) et min-width: 0 empêchent un champ ou le tableau d'élargir la page. */
-    .colonnes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 16px; align-items: start; }
-    .colonnes > *, form > *, fieldset > *, .ligne > * { min-width: 0; }
-    input:not([type="radio"]):not([type="checkbox"]), select { width: 100%; }
-    .defilement { overflow-x: auto; }
-    form, fieldset { display: grid; gap: 10px; }
-    fieldset { border: 1px solid #e5eaf3; border-radius: 12px; padding: 12px 14px; margin: 0; }
-    legend { font-weight: 800; padding: 0 4px; }
-    label { display: grid; gap: 4px; font-weight: 700; }
-    .choix { display: flex; gap: 8px; align-items: center; font-weight: 400; }
-    .ligne { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); gap: 10px; }
-    .aide, .mentions { font-size: 13px; color: #5d6887; margin: 0; }
-    .atout { margin: 0; padding: 10px 14px; border-radius: 12px; background: #e7f8f3; color: #067647; font-weight: 700; }
-    .capital { font-size: 34px; font-weight: 800; color: #0b2545; margin: 0; }
-    /* Recette 17/12 : le libellé passe à la ligne plutôt que de pousser le montant hors de l'écran (375 px). */
-    dl { display: grid; grid-template-columns: fit-content(60%) minmax(0, 1fr); gap: 6px 16px; margin: 0; }
-    dt { font-weight: 700; } dd { margin: 0; }
-    .barres { width: 100%; height: 180px; }
-    .legende { display: flex; gap: 16px; font-size: 13px; } .legende span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; background: var(--c); }
-    table { border-collapse: collapse; font-size: 14px; } th, td { padding: 4px 10px; text-align: right; border-bottom: 1px solid #e5eaf3; }
-    .info { padding: 10px 14px; border-radius: 12px; background: #eef6ff; margin: 0; }
-    .lien { background: none; border: 0; padding: 0; color: #0b2545; font-weight: 700; text-decoration: underline; cursor: pointer; justify-self: start; }
-    .publique { display: block; }
-    .entete-publique { min-height: 0; }
-    .entete-publique .logo { text-decoration: none; }
-    dd { overflow-wrap: anywhere; }
-    @media (max-width: 560px) {
-      .simulateur-av.page { padding-left: 16px; padding-right: 16px; }
-      .carte { padding: 16px; }
-    }
-  `,
+  styles: STYLE_SIMULATEUR,
 })
 export class SimulateurAvPage {
   private readonly service = inject(SimulateurAvService);
@@ -170,13 +140,6 @@ export class SimulateurAvPage {
       fraisUcPct: lireMontant(this.fraisUc()),
       couple: this.couple(),
     };
-  });
-
-  /** Graphique : hauteur de chaque barre (part versée, part gagnée), en % de la plus haute. */
-  protected readonly barres = computed(() => {
-    const annees = this.resultat()?.annees ?? [];
-    const max = Math.max(1, ...annees.map((a) => Math.max(a.capital, a.verse)));
-    return annees.map((a) => ({ annee: a.annee, verse: (Math.min(a.verse, a.capital) / max) * 100, gains: (Math.max(0, a.gains) / max) * 100 }));
   });
 
   private readonly demandes = new Subject<DemandeAv | null>();

@@ -1,20 +1,9 @@
-<!-- Recette 17/12 : en-tête public hors du socle .espace, dont les styles (barre .top grise) le déformaient. -->
 @if (!dansEspace) {
-  <!-- Recette 17/12 : même barre que la landing page (fond bleu, logo, pleine largeur), styles de src/landing.scss. -->
-  <div class="landing entete-publique">
-    <header class="barre-site">
-      <div class="barre-haut">
-        <a routerLink="/" class="logo" aria-label="Hi-Tech Bank, accueil">Hi-Tech<span>Bank</span></a>
-        <div class="top">
-          <a class="btn o" routerLink="/connexion" [queryParams]="{ suite: '/simulateur-assurance-vie' }" data-test="me-connecter">Me connecter</a>
-        </div>
-      </div>
-    </header>
-  </div>
+  <app-entete-publique suite="/simulateur-assurance-vie" />
 }
 <!-- Socle .espace (styles, champs) sans sa grille à menu, absente de la page publique. -->
 <div [class.espace]="!dansEspace" [class.publique]="!dansEspace">
-  <div class="page simulateur-av">
+  <div class="page simulateur simulateur-av">
     <div class="eyebrow">Simulateurs</div>
     <h1>Simuler mon assurance vie</h1>
     <p class="lead">Estimez ce que votre épargne pourrait devenir selon vos versements, la durée, les rendements et les frais,
@@ -113,12 +102,12 @@
           </form>
         </section>
 
-        <div class="simulateur-av">
+        <div class="simulateur simulateur-av">
           @if (erreurPage()) {
             <p class="erreur" role="alert" data-test="erreur-page">{{ erreurPage() }}</p>
           }
           @if (resultat(); as r) {
-            <section class="carte simulateur-av" data-test="resultat">
+            <section class="carte simulateur simulateur-av" data-test="resultat">
               <h2>Mon capital estimé dans {{ demande()?.dureeAns }} ans</h2>
               <p class="capital" aria-live="polite" data-test="capital">{{ euros(r.capital) }}</p>
               @if (h.fraisVersementPct !== null) {
@@ -129,15 +118,7 @@
                 <dt>Gains estimés</dt><dd data-test="gains">{{ euros(r.gains) }}</dd>
                 <dt>Frais de gestion estimés sur la durée</dt><dd data-test="frais">{{ euros(r.fraisEstimes) }}</dd>
               </dl>
-              <figure>
-                <svg class="barres" aria-hidden="true" focusable="false" [attr.viewBox]="'0 0 ' + barres().length * 10 + ' 100'" preserveAspectRatio="none">
-                  @for (b of barres(); track b.annee; let i = $index) {
-                    <rect [attr.x]="i * 10 + 1.5" [attr.y]="100 - b.verse" width="7" [attr.height]="b.verse" fill="#0b2545" />
-                    <rect [attr.x]="i * 10 + 1.5" [attr.y]="100 - b.verse - b.gains" width="7" [attr.height]="b.gains" fill="#00b894" />
-                  }
-                </svg>
-                <figcaption class="legende"><span style="--c: #0b2545">Part versée</span><span style="--c: #00b894">Part gagnée</span></figcaption>
-              </figure>
+              <app-graphique-capital [annees]="r.annees" />
               <details>
                 <summary>Voir le détail année par année</summary>
                 <div class="defilement">
@@ -154,7 +135,7 @@
               </details>
             </section>
 
-            <section class="carte simulateur-av" data-test="sortie">
+            <section class="carte simulateur simulateur-av" data-test="sortie">
               <h2>Si je retire tout dans {{ r.sortie.ancienneteAns }} ans</h2>
               <dl>
                 <dt>Gains du fonds en euros</dt><dd>{{ euros(r.sortie.gainsFondsEuros) }} <span class="aide">(prélèvements sociaux déjà retirés chaque année)</span></dd>
