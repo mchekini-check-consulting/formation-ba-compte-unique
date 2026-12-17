@@ -58,7 +58,8 @@ const valeur = (event: Event): string => (event.target as HTMLInputElement).valu
     .aide, .mentions { font-size: 13px; color: #5d6887; margin: 0; }
     .atout { margin: 0; padding: 10px 14px; border-radius: 12px; background: #e7f8f3; color: #067647; font-weight: 700; }
     .capital { font-size: 34px; font-weight: 800; color: #0b2545; margin: 0; }
-    dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 0; }
+    /* Recette 17/12 : le libellé passe à la ligne plutôt que de pousser le montant hors de l'écran (375 px). */
+    dl { display: grid; grid-template-columns: fit-content(60%) minmax(0, 1fr); gap: 6px 16px; margin: 0; }
     dt { font-weight: 700; } dd { margin: 0; }
     .barres { width: 100%; height: 180px; }
     .legende { display: flex; gap: 16px; font-size: 13px; } .legende span::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 6px; background: var(--c); }

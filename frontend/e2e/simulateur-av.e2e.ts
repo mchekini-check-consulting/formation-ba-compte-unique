@@ -1,7 +1,7 @@
 import { type Page, expect, test } from '@playwright/test';
 
 // CU-548 / CU-549, recette du 17/12/2026 : mise en page du simulateur d'assurance vie, page publique et page de l'espace,
-// à 375, 1 100 et 1 440 px. Aucun élément ne dépasse de l'écran (pas de défilement de côté), les champs de « Mon épargne »
+// à 320, 375, 1 100 et 1 440 px (320 : marge pour les polices plus larges de la CI Linux). Aucun élément ne dépasse de l'écran (pas de défilement de côté), les champs de « Mon épargne »
 // ne passent jamais sous la carte de résultat (les colonnes s'empilent quand la place manque) et l'en-tête public reprend
 // la barre de la landing page (fond bleu, pleine largeur). Les backends sont simulés (aucun identifiant ni mot de passe).
 
@@ -70,7 +70,7 @@ async function chevauchements(page: Page) {
 }
 
 for (const connectee of [false, true]) {
-  for (const largeur of [375, 1100, 1440]) {
+  for (const largeur of [320, 375, 1100, 1440]) {
     test(`${connectee ? 'espace' : 'page publique'}, ${largeur} px : rien ne dépasse, les colonnes ne se chevauchent pas`, async ({ page }) => {
       await page.setViewportSize({ width: largeur, height: 900 });
       await simuler(page, connectee);
@@ -81,7 +81,7 @@ for (const connectee of [false, true]) {
       const { horsCarte, separees, empilees } = await chevauchements(page);
       expect(horsCarte).toEqual([]);
       expect(separees).toBe(true);
-      if (largeur === 375) {
+      if (largeur <= 375) {
         expect(empilees).toBe(true);
       }
     });
