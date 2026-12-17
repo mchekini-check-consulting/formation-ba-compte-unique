@@ -24,6 +24,8 @@ import com.example.compteunique.credit.FicheInformationCredit.SimulationIntrouva
 // POST /simulateur-credit/simulations/{id}/demande : {casDeTest?} enregistre la demande et la décide (CU-367) ; une
 //      demande restée « Demandée » est redécidée, une demande décidée est renvoyée telle quelle -> demande
 // POST /simulateur-credit/simulations/{id}/demande/explication : explication écrite d'un refus (« Mes documents »)
+// POST .../demande/offre/code : code SMS pour signer l'offre (CU-369) ; .../demande/offre/signature {code} -> offre
+//      acceptée ; refus 400 code faux, 410 code expiré, 423 signature bloquée 30 minutes, 409 offre expirée ou bloquée
 // Refus : {message, lien} ; 409 compte courant clôturé, fiche non lue, situation financière à déclarer
 // (lien « situation-financiere »), interrupteur « simulateur-credit » désactivé ; 404 simulation inconnue ou d'une
 // autre cliente ; 401 sans session.
@@ -34,9 +36,11 @@ public class DemandeCreditController {
 	private static final String COOKIE = ConnexionController.COOKIE_SESSION;
 
 	private final DemandeCreditCliente demandes;
+	private final SignatureOffrePret signatures;
 
-	public DemandeCreditController(DemandeCreditCliente demandes) {
+	public DemandeCreditController(DemandeCreditCliente demandes, SignatureOffrePret signatures) {
 		this.demandes = demandes;
+		this.signatures = signatures;
 	}
 
 	public record Refus(String message, String lien) {
@@ -63,6 +67,22 @@ public class DemandeCreditController {
 	public Demande expliquer(@CookieValue(name = COOKIE, required = false) String jetonSession,
 			@PathVariable long simulationId) {
 		return demandes.expliquer(jetonSession, simulationId);
+	}
+
+	/** CU-369 : code saisi par la cliente. */
+	public record CodeSignature(String code) {
+	}
+
+	@PostMapping("/offre/code")
+	public OffresPret.Offre envoyerCode(@CookieValue(name = COOKIE, required = false) String jetonSession,
+			@PathVariable long simulationId) {
+		return signatures.envoyerCode(jetonSession, simulationId);
+	}
+
+	@PostMapping("/offre/signature")
+	public OffresPret.Offre signer(@CookieValue(name = COOKIE, required = false) String jetonSession,
+			@PathVariable long simulationId, @RequestBody(required = false) CodeSignature code) {
+		return signatures.signer(jetonSession, simulationId, code == null ? null : code.code());
 	}
 
 	@ExceptionHandler(DemandeImpossible.class)

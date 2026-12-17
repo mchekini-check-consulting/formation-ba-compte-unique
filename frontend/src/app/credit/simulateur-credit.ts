@@ -97,6 +97,16 @@ export class SimulateurCreditService {
   demanderExplication(simulationId: number): Observable<DemandeCredit> {
     return this.http.post<DemandeCredit>(`${this.url}/simulations/${simulationId}/demande/explication`, null, { withCredentials: true });
   }
+
+  /** CU-369 : « Accepter et signer mon offre » ou « Recevoir un nouveau code » : code envoyé par SMS. */
+  envoyerCodeOffre(simulationId: number): Observable<OffrePret> {
+    return this.http.post<OffrePret>(`${this.url}/simulations/${simulationId}/demande/offre/code`, null, { withCredentials: true });
+  }
+
+  /** CU-369 : « Signer » avec le code reçu. */
+  signerOffre(simulationId: number, code: string): Observable<OffrePret> {
+    return this.http.post<OffrePret>(`${this.url}/simulations/${simulationId}/demande/offre/signature`, { code }, { withCredentials: true });
+  }
 }
 
 /** CU-367 : résultat simulé du bouchon de la Banque de France (CU-373). */
@@ -129,9 +139,14 @@ export interface DemandeCredit {
   offre?: OffrePret | null;
 }
 
-/** CU-368 : offre « Envoyée », « Expirée » (message) ou « Bloquée » (message, sans conditions). */
+/**
+ * CU-368 : offre « Envoyée », « Expirée » (message) ou « Bloquée » (message, sans conditions) ; CU-369 : « Acceptée »
+ * (accepteeLe), code de signature en cours (codeEnvoyeLe).
+ */
 export interface OffrePret {
-  statut: 'Envoyée' | 'Expirée' | 'Bloquée';
+  statut: 'Envoyée' | 'Expirée' | 'Bloquée' | 'Acceptée';
+  accepteeLe?: string | null;
+  codeEnvoyeLe?: string | null;
   montant: number | null;
   dureeMois: number | null;
   mensualite: number | null;
