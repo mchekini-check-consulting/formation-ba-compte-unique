@@ -73,7 +73,39 @@ export function dateHeure(iso: string): string {
             }
           }
         </p>
-        @if (d.statut === 'Demandée') {
+        @if (d.statut === 'Acceptée') {
+          @if (d.offre; as o) {
+            <section class="offre" data-test="offre-pret" aria-labelledby="titre-offre">
+              <h4 id="titre-offre">Mon offre de prêt</h4>
+              @if (o.statut === 'Bloquée') {
+                <p class="info" role="status" data-test="offre-message">{{ o.message }}</p>
+              } @else {
+                <dl>
+                  <dt>Montant du crédit</dt><dd>{{ euros(o.montant!) }}</dd>
+                  <dt>Durée</dt><dd>{{ o.dureeMois }} mois, soit {{ o.dureeMois }} mensualités</dd>
+                  <dt>Mensualité</dt><dd>{{ euros(o.mensualite!) }}, assurance comprise</dd>
+                  <dt>Taux débiteur fixe</dt><dd>{{ pourcent(o.tauxNominalPct!) }} par an</dd>
+                  <dt>TAEG</dt><dd>{{ pourcent(o.taegPct!) }}</dd>
+                  <dt>Coût total du crédit</dt><dd>{{ euros(o.coutTotal!) }}</dd>
+                  <dt>Montant total dû</dt><dd>{{ euros(o.montantTotalDu!) }}</dd>
+                  <dt>Envoyée le</dt><dd>{{ quand(o.envoyeeLe!) }}</dd>
+                  <dt>Valable jusqu'au</dt><dd>{{ quand(o.expireLe!) }}</dd>
+                </dl>
+                <p class="aide" data-test="offre-retractation">Droit de rétractation : {{ o.retractation }}</p>
+                @if (o.message) {
+                  <p class="alerte" role="alert" data-test="offre-message">{{ o.message }}</p>
+                } @else {
+                  <p class="aide" data-test="offre-document">
+                    Une copie de votre offre est disponible dans <a routerLink="/espace" fragment="documents">Mes documents</a>.
+                  </p>
+                }
+                <p class="aide">Version {{ o.version }} : document provisoire.</p>
+              }
+            </section>
+          } @else {
+            <button class="btn p" type="button" data-test="recevoir-offre" [disabled]="envoi()" (click)="demander()">Recevoir mon offre de prêt</button>
+          }
+        } @else if (d.statut === 'Demandée') {
           <button class="btn p" type="button" data-test="obtenir-decision" [disabled]="envoi()" (click)="demander()">Obtenir la décision</button>
         } @else if (d.statut === 'Refusée') {
           @if (d.explicationDemandee) {
@@ -121,6 +153,7 @@ export function dateHeure(iso: string): string {
     .alerte { padding: 10px 14px; border-radius: 10px; background: #fef3f2; color: #b42318; font-weight: 700; }
     .info { padding: 10px 14px; border-radius: 10px; background: #eef6ff; }
     .recap { display: grid; gap: 8px; justify-items: start; }
+    .offre { display: grid; gap: 8px; justify-items: start; padding: 14px 16px; border: 1px solid #e5eaf3; border-radius: 12px; background: #fff; }
     h4 { margin: 0; }
     @media (max-width: 560px) { dl { grid-template-columns: 1fr; } }
   `,

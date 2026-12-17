@@ -50,8 +50,9 @@ class DemandeCreditClienteTest {
 	private final Compte compte = mock(Compte.class);
 	private final DecisionCredit decisions = mock(DecisionCredit.class);
 	private final MesDocuments documents = mock(MesDocuments.class);
+	private final OffresPret offres = mock(OffresPret.class);
 	private final DemandeCreditCliente service = new DemandeCreditCliente(comptes, simulations, demandes, fiches,
-			budgets, dateMetier, fonctionnalites, decisions, documents);
+			budgets, dateMetier, fonctionnalites, decisions, documents, offres);
 
 	private static SimulationCredit simulation(UUID cliente, String montant) {
 		SimulationCredit s = new SimulationCredit(cliente, new BigDecimal(montant), 60,
@@ -127,7 +128,7 @@ class DemandeCreditClienteTest {
 			when(simulations.findById(SIMULATION)).thenReturn(Optional.of(simulation(CLIENTE, montant)));
 
 			var demande = new DemandeCreditCliente(comptes, simulations, depot, fiches, budgets, dateMetier,
-					fonctionnalites, decisions, documents).demander(JETON, SIMULATION, null);
+					fonctionnalites, decisions, documents, offres).demander(JETON, SIMULATION, null);
 
 			assertThat(demande.statut()).isEqualTo("Refusée");
 			assertThat(demande.motif()).isEqualTo("Montant hors cadre");
@@ -284,6 +285,33 @@ class DemandeCreditClienteTest {
 		assertThatThrownBy(() -> service.demander(JETON, SIMULATION, null)).isInstanceOf(SimulationIntrouvable.class);
 		when(simulations.findById(SIMULATION)).thenReturn(Optional.empty());
 		assertThatThrownBy(() -> service.preparer(JETON, SIMULATION)).isInstanceOf(SimulationIntrouvable.class);
+	}
+
+	@Test
+	@DisplayName("CU-368 : offre préparée dès l'acceptation, et pour une demande acceptée avant cette version")
+	void offreALAcceptation() {
+		when(decisions.decider(any(), any(), any(), any())).thenAnswer(appel -> {
+			((DemandeCredit) appel.getArgument(0)).accepter(MAINTENANT.toOffsetDateTime());
+			return true;
+		});
+		OffresPret.Offre offre = new OffresPret.Offre("Envoyée", new BigDecimal("10000"), 60, null, null, null, null,
+				null, null, null, null, null, "v", null);
+		when(offres.vue(any())).thenReturn(Optional.of(offre));
+
+		var demande = service.demander(JETON, SIMULATION, null);
+
+		DemandeCredit d = enregistree();
+		SimulationCredit s = simulations.findById(SIMULATION).orElseThrow();
+		verify(offres).preparer(d, s);
+		assertThat(demande.offre()).isSameAs(offre);
+
+		existante("DEMANDEE").accepter(MAINTENANT.toOffsetDateTime());
+		service.demander(JETON, SIMULATION, null);
+		verify(offres, org.mockito.Mockito.times(2)).preparer(any(), any());
+
+		existante("DEMANDEE").refuser(DecisionCredit.CAPACITE_INSUFFISANTE, MAINTENANT.toOffsetDateTime());
+		service.demander(JETON, SIMULATION, null);
+		verify(offres, org.mockito.Mockito.times(2)).preparer(any(), any());
 	}
 
 	@Test

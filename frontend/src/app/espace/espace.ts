@@ -19,7 +19,7 @@ import {
   SOLDE_INDISPONIBLE,
   demandeTerminee,
 } from '../livret-a/livret-a';
-import { DocumentResume, DocumentsService, jourDeSignature } from '../documents/documents';
+import { DocumentResume, DocumentsService, jourDeSignature, libelleDate } from '../documents/documents';
 import { CREDITS, EPARGNE, Produit } from './produits';
 import { SuiviService, Valorisation, jourMois, montant } from '../suivi/suivi';
 
@@ -85,6 +85,7 @@ export class Espace {
   /** CU-34 : documents signés de « Mes documents » (vide sans document ou si la liste est indisponible). */
   protected readonly documentsSignes = signal<DocumentResume[]>([]);
   protected readonly jourSignature = jourDeSignature;
+  protected readonly libelle = libelleDate;
   /** CU-10 : profil validé (true), à compléter ou à revalider (false), pas encore lu (null). */
   protected readonly profilValide = signal<boolean | null>(null);
   /** PO, lot 4 : frais des unités de compte des nouvelles souscriptions, lus dans le paramètre. */

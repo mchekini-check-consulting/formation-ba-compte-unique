@@ -1,7 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { DocumentsService, jourDeSignature } from './documents';
+import { DocumentsService, jourDeSignature, libelleDate } from './documents';
 
 describe('DocumentsService (CU-34)', () => {
   let http: HttpTestingController;
@@ -29,5 +29,13 @@ describe('DocumentsService (CU-34)', () => {
   it('date de signature affichée à Paris', () => {
     expect(jourDeSignature('2026-12-02T10:00:00Z')).toBe('02/12/2026');
     expect(jourDeSignature('2026-12-02T23:30:00Z')).toBe('03/12/2026');
+  });
+});
+
+describe('libelleDate (CU-367, CU-368)', () => {
+  it('« Signée » pour une convention, « Établie » pour un courrier, « Envoyée » pour une offre de prêt', () => {
+    expect(libelleDate('CONVENTION_LIVRET_A')).toBe('Signée');
+    expect(libelleDate('EXPLICATION_REFUS_CREDIT')).toBe('Établie');
+    expect(libelleDate('OFFRE_PRET')).toBe('Envoyée');
   });
 });

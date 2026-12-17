@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { SuiviSession } from '../session/suivi-session';
-import { DocumentSigne, DocumentsService, jourDeSignature } from './documents';
+import { DocumentSigne, DocumentsService, jourDeSignature, libelleDate } from './documents';
 
 export const INTROUVABLE = 'Ce document n’est pas accessible.';
 export const INDISPONIBLE = 'Vos documents sont momentanément indisponibles. Veuillez réessayer plus tard.';
@@ -23,7 +23,7 @@ export const INDISPONIBLE = 'Vos documents sont momentanément indisponibles. Ve
           } @else if (document(); as d) {
             <div class="eyebrow">Mes documents</div>
             <h1 class="titre">{{ d.titre }}</h1>
-            <p class="lead">{{ d.type === 'EXPLICATION_REFUS_CREDIT' ? 'Établie' : 'Signée' }} le {{ jour(d.signeLe) }} · version {{ d.version }}</p>
+            <p class="lead">{{ libelle(d.type) }} le {{ jour(d.signeLe) }} · version {{ d.version }}</p>
             <pre class="contenu">{{ d.contenu }}</pre>
             <p class="empreinte">Empreinte du document (SHA-256) : {{ d.empreinte }}</p>
             <button type="button" class="btn p sm" (click)="imprimer()">Imprimer ou enregistrer en PDF</button>
@@ -44,6 +44,7 @@ export class DocumentPage {
   protected readonly document = signal<DocumentSigne | null>(null);
   protected readonly erreur = signal<string | null>(null);
   protected readonly jour = jourDeSignature;
+  protected readonly libelle = libelleDate;
 
   constructor() {
     // CU-17 : ouvrir la page est une action de la cliente ; le suivi s'arrête quand elle la quitte.
