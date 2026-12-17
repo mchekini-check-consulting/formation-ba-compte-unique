@@ -123,23 +123,60 @@ public final class CalculPer {
 	}
 
 	public static Projection projeter(Entree e) {
-		double croissanceEuros = CalculAssuranceVie.mensuel(e.rendementFondsEuros(), e.fraisFondsEuros());
-		double croissanceUc = CalculAssuranceVie.mensuel(e.rendementUc(), e.fraisUc());
-		Compteur deduit = new Compteur();
-		Compteur nonDeduit = new Compteur();
-		List<Plafond> reports = new ArrayList<>(e.reports().stream()
-				.filter(r -> r.jusquEn() >= e.anneeDebut() && r.montant() > 0)
-				.sorted(Comparator.comparingInt(Report::annee)).map(r -> new Plafond(r.annee(), r.montant(), r.jusquEn()))
-				.toList());
-		List<Annee> annees = new ArrayList<>();
-		List<double[]> flux = new ArrayList<>();
-		List<Report> restants = List.of();
-		List<Report> perdus = List.of();
-		double resteAnneeEnCours = 0;
-		double economies = 0;
-		int duree = e.ageDepart() - e.ageActuel();
-		int moisEcoule = 0;
-		for (int k = 0; k < duree; k++) {
+		Simulation s = new Simulation(e);
+		for (int k = 0; k < e.ageDepart() - e.ageActuel(); k++) {
+			s.annee(k);
+		}
+		return new Projection(s.deduit.verse, s.nonDeduit.verse, s.deduit.capital(), s.nonDeduit.capital(), s.economies,
+				s.annees, s.restants, s.perdus, s.resteAnneeEnCours, s.flux);
+	}
+
+	/** Versement du mois : mensuel, plus l'annuel au premier mois simulé de l'année, plus l'initial au tout premier mois. */
+	private static double versementDuMois(Entree e, boolean premiere, int mois) {
+		int premierMois = premiere ? e.moisDebut() : 0;
+		double versement = e.versementMensuel();
+		if (mois == premierMois) {
+			versement += e.versementAnnuel() + (premiere ? e.versementInitial() : 0);
+		}
+		return versement;
+	}
+
+	/** Imputation (PER-28) : plafond de l'année, puis reports du plus ancien au plus récent, puis plafond du conjoint. */
+	private static double imputer(double versement, Plafond plafondAnnee, List<Plafond> reports, Plafond conjoint) {
+		double partDeduite = plafondAnnee.imputer(versement);
+		for (Plafond r : reports) {
+			partDeduite += r.imputer(versement - partDeduite);
+		}
+		return partDeduite + conjoint.imputer(versement - partDeduite);
+	}
+
+	/** État de la projection, année civile par année civile (mêmes règles que décrites sur {@link #projeter}). */
+	private static final class Simulation {
+		private final Entree e;
+		private final double croissanceEuros;
+		private final double croissanceUc;
+		private final Compteur deduit = new Compteur();
+		private final Compteur nonDeduit = new Compteur();
+		private final List<Plafond> reports;
+		private final List<Annee> annees = new ArrayList<>();
+		private final List<double[]> flux = new ArrayList<>();
+		private List<Report> restants = List.of();
+		private List<Report> perdus = List.of();
+		private double resteAnneeEnCours;
+		private double economies;
+		private int moisEcoule;
+
+		Simulation(Entree e) {
+			this.e = e;
+			croissanceEuros = CalculAssuranceVie.mensuel(e.rendementFondsEuros(), e.fraisFondsEuros());
+			croissanceUc = CalculAssuranceVie.mensuel(e.rendementUc(), e.fraisUc());
+			reports = new ArrayList<>(e.reports().stream()
+					.filter(r -> r.jusquEn() >= e.anneeDebut() && r.montant() > 0)
+					.sorted(Comparator.comparingInt(Report::annee)).map(r -> new Plafond(r.annee(), r.montant(), r.jusquEn()))
+					.toList());
+		}
+
+		void annee(int k) {
 			int annee = e.anneeDebut() + k;
 			int age = e.ageActuel() + k;
 			double part = e.partFondsEuros().applyAsDouble(e.ageDepart() - age);
@@ -155,33 +192,35 @@ public final class CalculPer {
 			double verseAnnee = 0;
 			double deduitAnnee = 0;
 			for (int mois = premiere ? e.moisDebut() : 0; mois < MOIS; mois++) {
-				double versement = e.versementMensuel() + (mois == (premiere ? e.moisDebut() : 0) ? e.versementAnnuel() : 0)
-						+ (premiere && mois == e.moisDebut() ? e.versementInitial() : 0);
-				double partDeduite = 0;
-				if (deductible && versement > 0) {
-					partDeduite = plafondAnnee.imputer(versement);
-					for (Plafond r : reports) {
-						partDeduite += r.imputer(versement - partDeduite);
-					}
-					partDeduite += conjoint.imputer(versement - partDeduite);
-				}
-				deduit.verser(partDeduite, part);
-				nonDeduit.verser(versement - partDeduite, part);
-				deduit.croitre(croissanceEuros, croissanceUc);
-				nonDeduit.croitre(croissanceEuros, croissanceUc);
+				double versement = versementDuMois(e, premiere, mois);
+				double partDeduite = deductible && versement > 0 ? imputer(versement, plafondAnnee, reports, conjoint) : 0;
+				mois(versement, partDeduite, part);
 				verseAnnee += versement;
 				deduitAnnee += partDeduite;
-				if (versement > 0) {
-					flux.add(new double[] { moisEcoule, -versement });
-				}
-				moisEcoule++;
 			}
 			double economie = deduitAnnee > 0 ? e.economie().applyAsDouble(deduitAnnee) : 0;
 			economies += economie;
 			if (economie > 0) {
 				flux.add(new double[] { moisEcoule, economie });
 			}
-			// Reliquat du plafond de l'année, reporté ; sauf un plafond de l'année en cours saisi en un seul montant.
+			cloturer(annee, premiere, plafondAnnee, conjoint);
+			annees.add(new Annee(annee, age, verseAnnee, deduitAnnee, verseAnnee - deduitAnnee, economie, part,
+					deduit.capital() + nonDeduit.capital()));
+		}
+
+		private void mois(double versement, double partDeduite, double part) {
+			deduit.verser(partDeduite, part);
+			nonDeduit.verser(versement - partDeduite, part);
+			deduit.croitre(croissanceEuros, croissanceUc);
+			nonDeduit.croitre(croissanceEuros, croissanceUc);
+			if (versement > 0) {
+				flux.add(new double[] { moisEcoule, -versement });
+			}
+			moisEcoule++;
+		}
+
+		/** Fin d'année : reliquat du plafond reporté (sauf plafond de l'année en cours saisi en un seul montant). */
+		private void cloturer(int annee, boolean premiere, Plafond plafondAnnee, Plafond conjoint) {
 			if (!premiere || e.plafondsDetailles()) {
 				reports.add(plafondAnnee);
 			}
@@ -194,11 +233,7 @@ public final class CalculPer {
 			if (premiere) {
 				restants = reports.stream().map(r -> new Report(r.annee, r.reste, r.jusquEn)).toList();
 			}
-			annees.add(new Annee(annee, age, verseAnnee, deduitAnnee, verseAnnee - deduitAnnee, economie, part,
-					deduit.capital() + nonDeduit.capital()));
 		}
-		return new Projection(deduit.verse, nonDeduit.verse, deduit.capital(), nonDeduit.capital(), economies, annees,
-				restants, perdus, resteAnneeEnCours, flux);
 	}
 
 	/** Capital sans frais de gestion (frais estimés = capital sans frais − capital avec frais). */

@@ -59,6 +59,7 @@ public class SimulateurPer {
 	private static final double POURCENT = 100;
 	private static final int MOIS = 12;
 	private static final int AGE_MAX = 120;
+	private static final String ANS = " ans.";
 	private static final int REPORTS_MAX_ANS = 10;
 	private static final BigDecimal PARTS_MAX = new BigDecimal("20");
 
@@ -377,16 +378,30 @@ public class SimulateurPer {
 			throw new SimulationRefusee(Map.of(VERSEMENT_INITIAL, "Saisissez un versement."));
 		}
 		Map<String, String> champs = new LinkedHashMap<>();
+		validerAges(d, p, champs);
+		validerVersements(d, p, champs);
+		validerPlafonds(d, anneeDebut, champs);
+		validerImpot(d, p, tmis, champs);
+		validerGestionEtSortie(d, p, tmis, champs);
+		if (!champs.isEmpty()) {
+			throw new SimulationRefusee(champs);
+		}
+	}
+
+	private static void validerAges(Demande d, ParametresSimulateurPer.Valeurs p, Map<String, String> champs) {
 		if (d.ageActuel() == null || d.ageActuel() < p.ageActuelMin() || d.ageActuel() > p.ageActuelMax()) {
 			champs.put("ageActuel", "Votre âge doit être compris entre " + p.ageActuelMin() + " et " + p.ageActuelMax()
-					+ " ans.");
+					+ ANS);
 		}
 		if (d.ageDepart() == null || d.ageDepart() < p.ageDepartMin() || d.ageDepart() > p.ageDepartMax()) {
 			champs.put("ageDepart", "L'âge de départ doit être compris entre " + p.ageDepartMin() + " et "
-					+ p.ageDepartMax() + " ans.");
+					+ p.ageDepartMax() + ANS);
 		} else if (d.ageActuel() != null && d.ageDepart() <= d.ageActuel()) {
 			champs.put("ageDepart", "L'âge de départ doit être supérieur à votre âge actuel.");
 		}
+	}
+
+	private static void validerVersements(Demande d, ParametresSimulateurPer.Valeurs p, Map<String, String> champs) {
 		versement(champs, VERSEMENT_INITIAL, "Le versement initial", d.versementInitial(), p.versementMax());
 		versement(champs, "versementMensuel", "Le versement mensuel", d.versementMensuel(), p.versementMax());
 		versement(champs, "versementAnnuel", "Le versement annuel", d.versementAnnuel(), p.versementMax());
@@ -394,38 +409,58 @@ public class SimulateurPer {
 				d.versementAnnuel()).noneMatch(v -> v != null && v.signum() > 0)) {
 			champs.put(VERSEMENT_INITIAL, "Saisissez au moins un versement.");
 		}
+	}
+
+	private static void validerPlafonds(Demande d, int anneeDebut, Map<String, String> champs) {
 		if (!montantValide(d.plafondAnnee())) {
 			champs.put("plafondAnnee", "Saisissez votre plafond disponible (0 € ou plus).");
 		}
-		if (Boolean.TRUE.equals(d.plafondsDetailles()) && d.reports() != null && d.reports().stream()
-				.anyMatch(r -> r.annee() == null || r.annee() >= anneeDebut || r.annee() < anneeDebut - REPORTS_MAX_ANS
-						|| (r.montant() != null && !montantValide(r.montant())))) {
+		if (Boolean.TRUE.equals(d.plafondsDetailles()) && d.reports() != null
+				&& d.reports().stream().anyMatch(r -> !reportValide(r, anneeDebut))) {
 			champs.put("reports", "Chaque plafond reporté doit porter sur une année passée et un montant de 0 € ou plus.");
 		}
 		if (d.revenuProfessionnel() != null && !montantValide(d.revenuProfessionnel())) {
 			champs.put("revenuProfessionnel", "Le revenu professionnel doit être de 0 € ou plus.");
 		}
+	}
+
+	private static boolean reportValide(PlafondSaisi r, int anneeDebut) {
+		return r.annee() != null && r.annee() < anneeDebut && r.annee() >= anneeDebut - REPORTS_MAX_ANS
+				&& (r.montant() == null || montantValide(r.montant()));
+	}
+
+	private static void validerImpot(Demande d, ParametresSimulateurPer.Valeurs p, List<Integer> tmis,
+			Map<String, String> champs) {
 		if (Boolean.TRUE.equals(d.utiliserPlafondConjoint())) {
-			if (!montantValide(d.plafondConjoint())) {
-				champs.put("plafondConjoint", "Saisissez le plafond disponible de votre conjoint (0 € ou plus).");
-			}
-			if (d.ageConjoint() == null || d.ageConjoint() < p.ageActuelMin() || d.ageConjoint() > AGE_MAX) {
-				champs.put("ageConjoint", "L'âge de votre conjoint doit être compris entre " + p.ageActuelMin()
-						+ " et " + AGE_MAX + " ans.");
-			}
+			validerConjoint(d, p, champs);
 		}
-		if (!Boolean.TRUE.equals(d.modePrecis()) && (d.tmi() == null || !tmis.contains(d.tmi()))) {
-			champs.put("tmi", "Choisissez votre tranche marginale d'imposition.");
-		}
-		if (Boolean.TRUE.equals(d.modePrecis())) {
-			if (!montantValide(d.revenuImposable()) || d.revenuImposable().signum() == 0) {
-				champs.put("revenuImposable", "Saisissez le revenu net imposable de votre foyer.");
+		if (!Boolean.TRUE.equals(d.modePrecis())) {
+			if (d.tmi() == null || !tmis.contains(d.tmi())) {
+				champs.put("tmi", "Choisissez votre tranche marginale d'imposition.");
 			}
-			if (d.parts() == null || d.parts().compareTo(BigDecimal.ONE) < 0 || d.parts().compareTo(PARTS_MAX) > 0
-					|| d.parts().stripTrailingZeros().scale() > 2) {
-				champs.put("parts", "Le nombre de parts doit être compris entre 1 et 20.");
-			}
+			return;
 		}
+		if (!montantValide(d.revenuImposable()) || d.revenuImposable().signum() == 0) {
+			champs.put("revenuImposable", "Saisissez le revenu net imposable de votre foyer.");
+		}
+		if (d.parts() == null || d.parts().compareTo(BigDecimal.ONE) < 0 || d.parts().compareTo(PARTS_MAX) > 0
+				|| d.parts().stripTrailingZeros().scale() > 2) {
+			champs.put("parts", "Le nombre de parts doit être compris entre 1 et 20.");
+		}
+	}
+
+	private static void validerConjoint(Demande d, ParametresSimulateurPer.Valeurs p, Map<String, String> champs) {
+		if (!montantValide(d.plafondConjoint())) {
+			champs.put("plafondConjoint", "Saisissez le plafond disponible de votre conjoint (0 € ou plus).");
+		}
+		if (d.ageConjoint() == null || d.ageConjoint() < p.ageActuelMin() || d.ageConjoint() > AGE_MAX) {
+			champs.put("ageConjoint", "L'âge de votre conjoint doit être compris entre " + p.ageActuelMin() + " et "
+					+ AGE_MAX + ANS);
+		}
+	}
+
+	private static void validerGestionEtSortie(Demande d, ParametresSimulateurPer.Valeurs p, List<Integer> tmis,
+			Map<String, String> champs) {
 		if (d.profil() == null && !taux(d.partFondsEurosPct(), CENT)) {
 			champs.put("partFondsEurosPct", "La part en fonds en euros doit être comprise entre 0 et 100 %.");
 		}
@@ -438,9 +473,6 @@ public class SimulateurPer {
 		}
 		if (d.tmiRetraite() == null || !tmis.contains(d.tmiRetraite())) {
 			champs.put("tmiRetraite", "Choisissez votre tranche marginale d'imposition estimée à la retraite.");
-		}
-		if (!champs.isEmpty()) {
-			throw new SimulationRefusee(champs);
 		}
 	}
 
@@ -545,7 +577,7 @@ public class SimulateurPer {
 	}
 
 	private static String euros(BigDecimal montant) {
-		return String.format(java.util.Locale.FRANCE, "%,.0f €", montant).replace(' ', ' ').replace(' ', ' ');
+		return String.format(java.util.Locale.FRANCE, "%,.0f €", montant).replace('\u202F', ' ').replace('\u00A0', ' ');
 	}
 
 	private static String pourcent(BigDecimal taux) {

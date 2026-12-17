@@ -44,6 +44,17 @@ export function palier(liste: string, cle: number): number {
 const texte = (n: number): string => String(n).replace('.', ',');
 const valeur = (event: Event): string => (event.target as HTMLInputElement).value;
 const entier = (saisie: string): number => (/^\d{1,3}$/.test(saisie.trim()) ? Number(saisie.trim()) : Number.NaN);
+/** Vrai si la valeur est un nombre compris entre min et max (bornes incluses). */
+const entre = (v: number, min: number, max: number): boolean => v >= min && v <= max;
+
+/** Message d'un versement hors limites (vide : 0 €), ou chaîne vide s'il est valable. */
+function erreurVersement(libelle: string, saisie: string, max: number): string {
+  const v = saisie.trim() === '' ? 0 : lireMontant(saisie);
+  if (Number.isNaN(v) || v < 0) {
+    return `${libelle} doit être de 0 € ou plus.`;
+  }
+  return v > max ? `${libelle} ne doit pas dépasser ${euros(max)}.` : '';
+}
 
 // CU-555 (PER-27), CU-556 (PER-28), CU-557 (PER-29) : simulateur PER, un seul composant pour deux entrées (BA,
 // 17/12/2026) : /simulateur-per pour un visiteur sans session (carte de la landing page) et la même adresse dans l'espace
@@ -142,55 +153,13 @@ export class SimulateurPerPage {
     if (!h) {
       return {};
     }
-    const l = h.limites;
     const e: Record<string, string> = {};
-    const actuel = entier(this.ageActuel());
-    const depart = entier(this.ageDepart());
-    if (!(actuel >= l.ageActuelMin && actuel <= l.ageActuelMax)) {
-      e['ageActuel'] = `Votre âge doit être compris entre ${l.ageActuelMin} et ${l.ageActuelMax} ans.`;
-    }
-    if (!(depart >= l.ageDepartMin && depart <= l.ageDepartMax)) {
-      e['ageDepart'] = `L’âge de départ doit être compris entre ${l.ageDepartMin} et ${l.ageDepartMax} ans.`;
-    } else if (depart <= actuel) {
-      e['ageDepart'] = 'L’âge de départ doit être supérieur à votre âge actuel.';
-    }
-    const montants: [string, string, string][] = [['versementInitial', 'Le versement initial', this.versementInitial()],
-      ['versementMensuel', 'Le versement mensuel', this.versementMensuel()], ['versementAnnuel', 'Le versement annuel', this.versementAnnuel()]];
-    for (const [champ, libelle, saisie] of montants) {
-      const v = saisie.trim() === '' ? 0 : lireMontant(saisie);
-      if (Number.isNaN(v) || v < 0) {
-        e[champ] = `${libelle} doit être de 0 € ou plus.`;
-      } else if (v > l.versementMax) {
-        e[champ] = `${libelle} ne doit pas dépasser ${euros(l.versementMax)}.`;
-      }
-    }
-    if (!e['versementInitial'] && montants.every(([, , s]) => !(lireMontant(s) > 0))) {
-      e['versementInitial'] = 'Saisissez au moins un versement.';
-    }
-    if (!(lireMontant(this.plafondAnnee()) >= 0)) {
-      e['plafondAnnee'] = 'Saisissez votre plafond disponible (0 € ou plus).';
-    }
-    if (this.modePrecis() && !(lireMontant(this.revenuImposable()) > 0)) {
-      e['revenuImposable'] = 'Saisissez le revenu net imposable de votre foyer.';
-    }
-    if (this.modePrecis() && !(lireMontant(this.parts()) >= 1 && lireMontant(this.parts()) <= 20)) {
-      e['parts'] = 'Le nombre de parts doit être compris entre 1 et 20.';
-    }
-    if (this.conjoint() && !(lireMontant(this.plafondConjoint()) >= 0)) {
-      e['plafondConjoint'] = 'Saisissez le plafond disponible de votre conjoint (0 € ou plus).';
-    }
-    if (this.conjoint() && !(entier(this.ageConjoint()) >= l.ageActuelMin)) {
-      e['ageConjoint'] = `L’âge de votre conjoint doit être compris entre ${l.ageActuelMin} et 120 ans.`;
-    }
-    if (this.sortie() === 'MIXTE' && !(lireMontant(this.partCapital()) >= 0 && lireMontant(this.partCapital()) <= 100)) {
-      e['partCapitalPct'] = 'La part en capital doit être comprise entre 0 et 100 %.';
-    }
-    this.limite(e, 'rendementFondsEurosPct', this.rendementFondsEuros(), l.rendementMaxPct, false);
-    this.limite(e, 'rendementUcPct', this.rendementUc(), l.rendementMaxPct, false);
-    this.limite(e, 'fraisFondsEurosPct', this.fraisFondsEuros(), l.fraisMaxPct, true);
-    this.limite(e, 'fraisUcPct', this.fraisUc(), l.fraisMaxPct, true);
+    this.erreursAges(e, h.limites);
+    this.erreursMontants(e, h.limites);
+    this.erreursOptions(e, h.limites);
     return e;
   });
+
 
   protected readonly demande = computed<DemandePer | null>(() => {
     if (!this.hypotheses() || Object.keys(this.erreurs()).length) {
@@ -372,6 +341,70 @@ export class SimulateurPerPage {
     }
     garderSimulationPer({ versementInitial: d.versementInitial, versementMensuel: d.versementMensuel, ageDepart: d.ageDepart, capital: r.capital });
     void this.router.navigateByUrl(this.dansEspace ? SOUSCRIPTION : `/connexion?suite=${encodeURIComponent(SOUSCRIPTION)}`);
+  }
+
+  private erreursAges(e: Record<string, string>, l: HypothesesPer['limites']): void {
+    const actuel = entier(this.ageActuel());
+    const depart = entier(this.ageDepart());
+    if (!(actuel >= l.ageActuelMin && actuel <= l.ageActuelMax)) {
+      e['ageActuel'] = `Votre âge doit être compris entre ${l.ageActuelMin} et ${l.ageActuelMax} ans.`;
+    }
+    if (!(depart >= l.ageDepartMin && depart <= l.ageDepartMax)) {
+      e['ageDepart'] = `L’âge de départ doit être compris entre ${l.ageDepartMin} et ${l.ageDepartMax} ans.`;
+    } else if (depart <= actuel) {
+      e['ageDepart'] = 'L’âge de départ doit être supérieur à votre âge actuel.';
+    }
+  }
+
+  private erreursMontants(e: Record<string, string>, l: HypothesesPer['limites']): void {
+    const montants: [string, string, string][] = [['versementInitial', 'Le versement initial', this.versementInitial()],
+      ['versementMensuel', 'Le versement mensuel', this.versementMensuel()], ['versementAnnuel', 'Le versement annuel', this.versementAnnuel()]];
+    for (const [champ, libelle, saisie] of montants) {
+      const message = erreurVersement(libelle, saisie, l.versementMax);
+      if (message) {
+        e[champ] = message;
+      }
+    }
+    if (!e['versementInitial'] && montants.every(([, , s]) => !(lireMontant(s) > 0))) {
+      e['versementInitial'] = 'Saisissez au moins un versement.';
+    }
+    if (!(lireMontant(this.plafondAnnee()) >= 0)) {
+      e['plafondAnnee'] = 'Saisissez votre plafond disponible (0 € ou plus).';
+    }
+  }
+
+  private erreursOptions(e: Record<string, string>, l: HypothesesPer['limites']): void {
+    if (this.modePrecis()) {
+      this.erreursModePrecis(e);
+    }
+    if (this.conjoint()) {
+      this.erreursConjoint(e, l);
+    }
+    if (this.sortie() === 'MIXTE' && !entre(lireMontant(this.partCapital()), 0, 100)) {
+      e['partCapitalPct'] = 'La part en capital doit être comprise entre 0 et 100 %.';
+    }
+    this.limite(e, 'rendementFondsEurosPct', this.rendementFondsEuros(), l.rendementMaxPct, false);
+    this.limite(e, 'rendementUcPct', this.rendementUc(), l.rendementMaxPct, false);
+    this.limite(e, 'fraisFondsEurosPct', this.fraisFondsEuros(), l.fraisMaxPct, true);
+    this.limite(e, 'fraisUcPct', this.fraisUc(), l.fraisMaxPct, true);
+  }
+
+  private erreursModePrecis(e: Record<string, string>): void {
+    if (!(lireMontant(this.revenuImposable()) > 0)) {
+      e['revenuImposable'] = 'Saisissez le revenu net imposable de votre foyer.';
+    }
+    if (!entre(lireMontant(this.parts()), 1, 20)) {
+      e['parts'] = 'Le nombre de parts doit être compris entre 1 et 20.';
+    }
+  }
+
+  private erreursConjoint(e: Record<string, string>, l: HypothesesPer['limites']): void {
+    if (!(lireMontant(this.plafondConjoint()) >= 0)) {
+      e['plafondConjoint'] = 'Saisissez le plafond disponible de votre conjoint (0 € ou plus).';
+    }
+    if (!(entier(this.ageConjoint()) >= l.ageActuelMin)) {
+      e['ageConjoint'] = `L’âge de votre conjoint doit être compris entre ${l.ageActuelMin} et 120 ans.`;
+    }
   }
 
   private limite(e: Record<string, string>, champ: string, saisie: string, max: number, frais: boolean): void {
