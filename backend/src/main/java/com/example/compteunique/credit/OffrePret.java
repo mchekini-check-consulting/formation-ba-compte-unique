@@ -11,7 +11,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-// CU-368 : offre de prêt d'une demande acceptée (V63), conditions figées à la préparation. ENVOYEE (valable jusqu'à
+// CU-368 : offre de prêt d'une demande acceptée (V64), conditions figées à la préparation. ENVOYEE (valable jusqu'à
 // expire_le) ou BLOQUEE (TAEG au-dessus du taux d'usure : rien n'est envoyé).
 @Entity
 @Table(schema = "credit", name = "offre_pret")
