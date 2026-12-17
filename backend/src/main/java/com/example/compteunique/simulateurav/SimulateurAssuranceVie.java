@@ -44,6 +44,7 @@ import com.example.compteunique.tarifs.TypeFrais;
 public class SimulateurAssuranceVie {
 
 	static final String INTERRUPTEUR = "simulateur-av";
+	private static final String VERSEMENT_INITIAL = "versementInitial";
 	static final String INDISPONIBLE = "Le simulateur d'assurance vie sera bientôt disponible.";
 	static final List<String> MENTIONS = List.of("estimation-non-contractuelle", "taux-non-garanti", "perte-capital-uc");
 
@@ -189,13 +190,13 @@ public class SimulateurAssuranceVie {
 
 	private static void valider(Demande d, ParametresSimulateurAv.Valeurs p) {
 		if (d == null) {
-			throw new SimulationRefusee(Map.of("versementInitial", "Saisissez un versement initial."));
+			throw new SimulationRefusee(Map.of(VERSEMENT_INITIAL, "Saisissez un versement initial."));
 		}
 		Map<String, String> champs = new LinkedHashMap<>();
 		if (!montant(d.versementInitial()) || d.versementInitial().compareTo(p.versementInitialMin()) < 0) {
-			champs.put("versementInitial", "Le versement initial doit être d'au moins " + euros(p.versementInitialMin()) + ".");
+			champs.put(VERSEMENT_INITIAL, "Le versement initial doit être d'au moins " + euros(p.versementInitialMin()) + ".");
 		} else if (d.versementInitial().compareTo(p.versementMax()) > 0) {
-			champs.put("versementInitial", "Le versement initial ne doit pas dépasser " + euros(p.versementMax()) + ".");
+			champs.put(VERSEMENT_INITIAL, "Le versement initial ne doit pas dépasser " + euros(p.versementMax()) + ".");
 		}
 		boolean programme = d.frequence() != null && d.frequence() != Frequence.AUCUNE;
 		if (programme && (!montant(d.versementProgramme()) || d.versementProgramme().signum() <= 0)) {
@@ -274,7 +275,7 @@ public class SimulateurAssuranceVie {
 	}
 
 	private static String euros(BigDecimal montant) {
-		return String.format(java.util.Locale.FRANCE, "%,.0f €", montant).replace(' ', ' ').replace(' ', ' ');
+		return String.format(java.util.Locale.FRANCE, "%,.0f €", montant).replace('\u202F', ' ').replace('\u00A0', ' ');
 	}
 
 	private static String pourcent(BigDecimal taux) {

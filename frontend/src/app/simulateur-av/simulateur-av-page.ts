@@ -27,7 +27,7 @@ export const FREQUENCES: { code: Frequence; libelle: string }[] = [
 
 /** « 2,90 % », « 0 % ». */
 export function taux(valeur: number): string {
-  return `${Number.isInteger(valeur) ? valeur : valeur.toFixed(2).replace('.', ',')} %`;
+  return `${Number.isInteger(valeur) ? valeur : valeur.toFixed(2).replace('.', ',')}\u00a0%`;
 }
 
 const texte = (n: number): string => String(n).replace('.', ',');

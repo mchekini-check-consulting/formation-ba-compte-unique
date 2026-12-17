@@ -267,7 +267,7 @@ describe('Simulateur d’assurance vie', () => {
   });
 
   it('Taux affichés : entier sans décimale, sinon deux décimales', () => {
-    expect(taux(0)).toBe('0 %');
-    expect(taux(2.9)).toBe('2,90 %');
+    expect(taux(0)).toBe('0\u00a0%');
+    expect(taux(2.9)).toBe('2,90\u00a0%');
   });
 });
