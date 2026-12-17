@@ -100,7 +100,14 @@ class DemandeCreditIT {
 				.content("{\"casDeTest\": \"SANS_INCIDENT\"}")).andExpect(status().isOk())
 				.andExpect(jsonPath("$.simulationId", is((int) simulation)))
 				.andExpect(jsonPath("$.statut", is("Acceptée"))).andExpect(jsonPath("$.tauxEndettementPct", is(27.92)))
-				.andExpect(jsonPath("$.seuilEndettementPct", is(35)));
+				.andExpect(jsonPath("$.seuilEndettementPct", is(35)))
+				// CU-368 : offre envoyée avec les conditions de la simulation, copiée dans « Mes documents ».
+				.andExpect(jsonPath("$.offre.statut", is("Envoyée"))).andExpect(jsonPath("$.offre.mensualite", is(193.51)))
+				.andExpect(jsonPath("$.offre.taegPct", is(6.21))).andExpect(jsonPath("$.offre.dureeMois", is(60)));
+		org.assertj.core.api.Assertions.assertThat(base.queryForObject(
+				"select count(*) from document_signe where type = 'OFFRE_PRET'", Integer.class)).isEqualTo(1);
+		mvc.perform(get(demande).cookie(session)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.offre.statut", is("Envoyée")));
 		mvc.perform(post(demande + "/explication").cookie(session)).andExpect(status().isConflict())
 				.andExpect(jsonPath("$.message", is(DemandeCreditCliente.EXPLICATION_IMPOSSIBLE)));
 

@@ -125,4 +125,24 @@ export interface DemandeCredit {
   decideeLe?: string | null;
   explicationDemandee?: boolean;
   message?: string | null;
+  /** CU-368 : offre de prêt d'une demande acceptée. */
+  offre?: OffrePret | null;
+}
+
+/** CU-368 : offre « Envoyée », « Expirée » (message) ou « Bloquée » (message, sans conditions). */
+export interface OffrePret {
+  statut: 'Envoyée' | 'Expirée' | 'Bloquée';
+  montant: number | null;
+  dureeMois: number | null;
+  mensualite: number | null;
+  tauxNominalPct: number | null;
+  tauxAssurancePct: number | null;
+  taegPct: number | null;
+  coutTotal: number | null;
+  montantTotalDu: number | null;
+  envoyeeLe: string | null;
+  expireLe: string | null;
+  retractation: string | null;
+  version: string;
+  message: string | null;
 }

@@ -217,6 +217,78 @@ describe('Fiche d’information du crédit', () => {
     }
   });
 
+  // CU-368 : offre de prêt.
+  const OFFRE = {
+    statut: 'Envoyée', montant: 10000, dureeMois: 60, mensualite: 193.51, tauxNominalPct: 5.5, tauxAssurancePct: 0.3, taegPct: 6.21,
+    coutTotal: 1610.6, montantTotalDu: 11610.6, envoyeeLe: '2026-12-15T10:40:00+01:00', expireLe: '2026-12-30T10:40:00+01:00',
+    retractation: 'Vous disposez d\'un délai de 14 jours calendaires à compter de l\'acceptation de cette offre pour renoncer à votre crédit, sans avoir à vous justifier.',
+    version: '2026-12-provisoire', message: null,
+  };
+  const ACCEPTEE = { ...DEMANDEE, statut: 'Acceptée', tauxEndettementPct: 27.92, seuilEndettementPct: 35 };
+
+  it('CU-368 critère 1 : offre affichée sous la décision (montant, mensualités, TAEG, coût total, rétractation)', async () => {
+    const { http, el, texte, cliquer, rafraichir } = await lue();
+    await cliquer('faire-demande');
+    http.expectOne(DEMANDE).flush({ ...ACCEPTEE, offre: OFFRE });
+    await rafraichir();
+    const offre = [...el('offre-pret')!.querySelectorAll('dt')].map((dt) => `${dt.textContent} ${dt.nextElementSibling!.textContent}`).join(' | ').replace(/\s+/g, ' ')
+      + texte('offre-pret')!;
+    expect(offre).toContain('Mon offre de prêt');
+    expect(offre).toContain('Montant du crédit 10 000,00 €');
+    expect(offre).toContain('60 mois, soit 60 mensualités');
+    expect(offre).toContain('Mensualité 193,51 €, assurance comprise');
+    expect(offre).toContain('Taux débiteur fixe 5,50 % par an');
+    expect(offre).toContain('TAEG 6,21 %');
+    expect(offre).toContain('Coût total du crédit 1 610,60 €');
+    expect(offre).toContain('Montant total dû 11 610,60 €');
+    expect(offre).toContain('Envoyée le 15/12/2026 à 10:40');
+    expect(offre).toContain('Valable jusqu\'au 30/12/2026 à 10:40');
+    expect(offre).toContain('Version 2026-12-provisoire : document provisoire.');
+    expect(texte('offre-retractation')).toContain('14 jours calendaires');
+    expect(el('offre-document')!.querySelector('a')!.getAttribute('href')).toBe('/espace#documents');
+    expect(el('offre-message')).toBeNull();
+    expect(el('recevoir-offre')).toBeNull();
+  });
+
+  it('CU-368 critère 2 : offre bloquée, « en cours de vérification », sans conditions', async () => {
+    const { http, texte, cliquer, rafraichir } = await lue();
+    await cliquer('faire-demande');
+    http.expectOne(DEMANDE).flush({
+      ...ACCEPTEE,
+      offre: { ...OFFRE, statut: 'Bloquée', montant: null, message: 'Votre offre est en cours de vérification par nos services.' },
+    });
+    await rafraichir();
+    expect(texte('offre-message')).toBe('Votre offre est en cours de vérification par nos services.');
+    expect(texte('offre-pret')).not.toContain('TAEG');
+  });
+
+  it('CU-368 critère 3 : offre expirée, nouvelle demande nécessaire', async () => {
+    const { http, el, texte, cliquer, rafraichir } = await lue();
+    await cliquer('faire-demande');
+    http.expectOne(DEMANDE).flush({
+      ...ACCEPTEE,
+      offre: { ...OFFRE, statut: 'Expirée', message: 'Cette offre a expiré le 30/12/2026 : faites une nouvelle demande.' },
+    });
+    await rafraichir();
+    expect(texte('offre-message')).toBe('Cette offre a expiré le 30/12/2026 : faites une nouvelle demande.');
+    expect(el('offre-document')).toBeNull();
+  });
+
+  it('CU-368 : demande acceptée sans offre (avant cette version) → « Recevoir mon offre de prêt »', async () => {
+    const { http, el, texte, cliquer, rafraichir } = await lue();
+    await cliquer('faire-demande');
+    http.expectOne(DEMANDE).flush(ACCEPTEE);
+    await rafraichir();
+    await cliquer('recevoir-offre');
+    const envoi = http.expectOne(DEMANDE);
+    expect(envoi.request.method).toBe('POST');
+    envoi.flush({ ...ACCEPTEE, offre: OFFRE });
+    await rafraichir();
+    expect(texte('offre-pret')).toContain('Mon offre de prêt');
+    expect(el('recevoir-offre')).toBeNull();
+    http.verify();
+  });
+
   it('CU-367 : taux non calculé', async () => {
     const { http, texte, cliquer, rafraichir } = await lue();
     await cliquer('faire-demande');
