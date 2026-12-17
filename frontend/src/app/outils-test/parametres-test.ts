@@ -6,7 +6,7 @@ import { BaremeTest } from './fiscalite-test';
 import { TauxCreditTest } from './taux-credit-test';
 import { JoursNonOuvresTest } from './jours-non-ouvres-test';
 import { TauxUsureTest } from './taux-usure-test';
-import { SimulateurAvTest } from './simulateur-av-test';
+import { SECTIONS_PER, SimulateurAvTest } from './simulateur-av-test';
 import {
   ConditionsTarifaires, LigneGrille, PRODUITS_TEST, PROFILS_TEST, ParametresTest, ProduitTest, QuotaTest, RecetteService, STYLE_TEST, TYPES_FRAIS, TauxProduit,
   enJour, enPourcent, enTaux, messageRefus, nombreSaisi,
@@ -120,12 +120,15 @@ const defautFonds = (valeur: number | null) => (valeur === null ? '' : `, fonds 
       <app-taux-credit-test />
       <app-bareme-test />
       <app-simulateur-av-test />
+      <app-simulateur-av-test chemin="simulateur-per" [sections]="sectionsPer" />
       <app-jours-non-ouvres-test />
     </main>
   `,
   styles: STYLE_TEST,
 })
 export class ParametresTestPage {
+  /** CU-555 : paramètres datés du simulateur PER, même section que l'assurance vie. */
+  protected readonly sectionsPer = SECTIONS_PER;
   private readonly service = inject(RecetteService);
   protected readonly profils = PROFILS_TEST;
   protected readonly pourcent = enPourcent;

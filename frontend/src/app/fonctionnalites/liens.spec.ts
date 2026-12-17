@@ -41,7 +41,7 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
     // CU-355 : « Simuler un crédit » s'ouvre depuis les boutons de la rubrique Simulateurs et de la carte Crédits.
     // Menu Livret A (16/12/2026) : le parcours d'ouverture s'ouvre depuis « Livret A » (présentation) et les cartes de l'accueil.
     // CU-548 : « Simuler mon assurance vie » s'ouvre depuis la rubrique Simulateurs et le lien « Simuler » de Découvrir.
-    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre', 'documents/:reference', 'situation-fiscale', 'mon-livret-a', 'livret-a', 'simulateur-credit', 'situation-financiere', 'simulateur-assurance-vie'];
+    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre', 'documents/:reference', 'situation-fiscale', 'mon-livret-a', 'livret-a', 'simulateur-credit', 'situation-financiere', 'simulateur-assurance-vie', 'simulateur-per'];
     for (const page of PAGES_CLIENTE.filter((p) => !horsMenu.includes(p))) {
       expect(relies.has(page), `/${page}`).toBe(true);
     }
@@ -53,7 +53,7 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
         expect(pageDefinie(f.lien), cle).toBe(true);
       }
     }
-    expect(SANS_PAGE).toHaveLength(20);
+    expect(SANS_PAGE).toHaveLength(19);
   });
 
   describe('accueil de l’espace', () => {

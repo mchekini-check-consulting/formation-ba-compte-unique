@@ -44,7 +44,7 @@ async function ouvrir<C>(composant: Type<C>) {
   const calendrier = http.match((q) => q.url === T + '/calendrier');
   calendrier.forEach((r) => r.flush([]));
   // CU-548 / CU-549 : et les paramètres datés du simulateur d'assurance vie (testés dans simulateur-av-test.spec.ts).
-  const simulateurAv = http.match((q) => q.url === T + '/simulateur-av');
+  const simulateurAv = http.match((q) => q.url === T + '/simulateur-av' || q.url === T + '/simulateur-per');
   simulateurAv.forEach((r) => r.flush({ fiscalite: [], simulateur: [] }));
   if (baremes.length || usure.length || credit.length || calendrier.length || simulateurAv.length) {
     await rafraichir();

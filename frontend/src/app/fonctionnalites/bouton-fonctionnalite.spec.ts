@@ -13,7 +13,7 @@ import { outilsDeTest } from './outils-test';
 @Component({
   imports: [BoutonFonctionnalite],
   template: `
-    <app-bouton-fonctionnalite cle="simulateur-per" classe="go">Simuler mon PER →</app-bouton-fonctionnalite>
+    <app-bouton-fonctionnalite cle="versements-programmes" classe="go">Programmer →</app-bouton-fonctionnalite>
     <app-bouton-fonctionnalite cle="outils-test" classe="btn o sm" [phraseVisible]="false">Outils</app-bouton-fonctionnalite>
   `,
 })
@@ -33,29 +33,29 @@ async function afficher(etats: EtatsFonctionnalites) {
 // Lot 3 : bouton unique de fonctionnalité, deux états.
 describe('BoutonFonctionnalite', () => {
   it('« Bientôt » : libellé gardé, désactivé, badge et phrase, annoncé « Bientôt disponible » ; un clic ne fait rien', async () => {
-    const page = await afficher({ 'simulateur-per': false });
-    const bouton = page.querySelector<HTMLButtonElement>('[data-fonctionnalite="simulateur-per"]')!;
+    const page = await afficher({ 'versements-programmes': false });
+    const bouton = page.querySelector<HTMLButtonElement>('[data-fonctionnalite="versements-programmes"]')!;
     const navigation = vi.spyOn(TestBed.inject(Router), 'navigateByUrl');
     expect(bouton.tagName).toBe('BUTTON');
     expect(bouton.classList).toContain('go');
     expect(bouton.classList).toContain('bientot');
     expect(bouton.getAttribute('aria-disabled')).toBe('true');
-    expect(bouton.textContent?.replace(/\s+/g, ' ').trim()).toBe('Simuler mon PER →, Bientôt disponible');
+    expect(bouton.textContent?.replace(/\s+/g, ' ').trim()).toBe('Programmer →, Bientôt disponible');
     const phrase = page.querySelector(`#${bouton.getAttribute('aria-describedby')}`)!;
-    expect(phrase.textContent).toBe('Simulez votre PER avant de souscrire : disponible prochainement.');
+    expect(phrase.textContent).toBe('Programmez vos versements sur votre contrat : disponible prochainement.');
     expect(phrase.className).toBe('phrase-bientot');
     bouton.click();
     expect(navigation).not.toHaveBeenCalled();
   });
 
   it('« Disponible » : interrupteur activé et page développée, lien vers la page ; phrase masquée à l’écran si demandé', async () => {
-    const page = await afficher({ 'simulateur-per': true, 'outils-test': true });
+    const page = await afficher({ 'versements-programmes': true, 'outils-test': true });
     const lien = page.querySelector<HTMLAnchorElement>('[data-fonctionnalite="outils-test"]')!;
     expect(lien.tagName).toBe('A');
     expect(lien.getAttribute('href')).toBe('/test');
     expect(lien.getAttribute('data-etat')).toBe('disponible');
     // Interrupteur activé mais page pas encore développée : reste « Bientôt » (le test des liens le signale).
-    expect(page.querySelector('[data-fonctionnalite="simulateur-per"]')?.getAttribute('data-etat')).toBe('bientot');
+    expect(page.querySelector('[data-fonctionnalite="versements-programmes"]')?.getAttribute('data-etat')).toBe('bientot');
   });
 
   it('phrase masquée à l’écran (en-tête) : lue seulement par les lecteurs d’écran', async () => {

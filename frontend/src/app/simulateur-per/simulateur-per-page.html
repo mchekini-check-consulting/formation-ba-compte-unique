@@ -1,0 +1,355 @@
+@if (!dansEspace) {
+  <app-entete-publique suite="/simulateur-per" />
+}
+<!-- Socle .espace (styles, champs) sans sa grille à menu, absente de la page publique. -->
+<div [class.espace]="!dansEspace" [class.publique]="!dansEspace">
+  <div class="page simulateur simulateur-per">
+    <div class="eyebrow">Simulateurs</div>
+    <h1>Simuler mon PER</h1>
+    <p class="lead">Estimez votre capital à la retraite, l’impôt que vous économisez en versant, puis ce qu’il vous restera
+      après impôt en capital, en rente ou les deux. Toutes les hypothèses restent visibles.</p>
+
+    @if (chargement()) {
+      <p data-test="chargement">Chargement…</p>
+    } @else if (hypotheses(); as h) {
+      <div class="colonnes">
+        <section class="carte">
+          <h2>Ma situation</h2>
+          <form (submit)="simulerMaintenant($event)" novalidate data-test="formulaire">
+            <div class="ligne">
+              <label for="ageActuel">Mon âge
+                <input id="ageActuel" inputmode="numeric" autocomplete="off" data-test="age-actuel" [value]="ageActuel()" (input)="ageActuel.set(valeur($event))"
+                  [attr.aria-invalid]="!!erreur('ageActuel')" [attr.aria-describedby]="erreur('ageActuel') ? id('ageActuel') : null" />
+              </label>
+              <label for="ageDepart">Âge de départ à la retraite
+                <input id="ageDepart" inputmode="numeric" autocomplete="off" data-test="age-depart" [value]="ageDepart()" (input)="ageDepart.set(valeur($event))"
+                  [attr.aria-invalid]="!!erreur('ageDepart')" [attr.aria-describedby]="erreur('ageDepart') ? id('ageDepart') : 'aide-depart'" />
+              </label>
+            </div>
+            <p class="aide" id="aide-depart">Âge de départ de {{ h.limites.ageDepartMin }} à {{ h.limites.ageDepartMax }} ans.</p>
+            <app-erreur-champ pour="ageActuel" [message]="erreur('ageActuel')" />
+            <app-erreur-champ pour="ageDepart" [message]="erreur('ageDepart')" />
+
+            <fieldset data-test="versements">
+              <legend>Mes versements</legend>
+              <label for="versementInitial">Versement initial (€)
+                <input id="versementInitial" inputmode="decimal" autocomplete="off" data-test="versement-initial" [value]="versementInitial()" (input)="versementInitial.set(valeur($event))"
+                  [attr.aria-invalid]="!!erreur('versementInitial')" [attr.aria-describedby]="erreur('versementInitial') ? id('versementInitial') : null" />
+              </label>
+              <app-erreur-champ pour="versementInitial" [message]="erreur('versementInitial')" />
+              <div class="ligne">
+                <label for="versementMensuel">Chaque mois (€)
+                  <input id="versementMensuel" inputmode="decimal" autocomplete="off" data-test="versement-mensuel" [value]="versementMensuel()" (input)="versementMensuel.set(valeur($event))"
+                    [attr.aria-invalid]="!!erreur('versementMensuel')" [attr.aria-describedby]="erreur('versementMensuel') ? id('versementMensuel') : null" />
+                </label>
+                <label for="versementAnnuel">En plus chaque année (€)
+                  <input id="versementAnnuel" inputmode="decimal" autocomplete="off" data-test="versement-annuel" [value]="versementAnnuel()" (input)="versementAnnuel.set(valeur($event))"
+                    [attr.aria-invalid]="!!erreur('versementAnnuel')" [attr.aria-describedby]="erreur('versementAnnuel') ? id('versementAnnuel') : 'aide-annuel'" />
+                </label>
+              </div>
+              <p class="aide" id="aide-annuel">Le versement annuel est fait en janvier (cette année : dès maintenant).</p>
+              <app-erreur-champ pour="versementMensuel" [message]="erreur('versementMensuel')" />
+              <app-erreur-champ pour="versementAnnuel" [message]="erreur('versementAnnuel')" />
+            </fieldset>
+
+            <fieldset data-test="impot">
+              <legend>Mon impôt</legend>
+              <label for="plafondAnnee">{{ plafondsDetailles() ? 'Plafond de déduction ' + h.anneeEnCours + ' (€)' : 'Plafond de déduction disponible cette année (€)' }}
+                <input id="plafondAnnee" inputmode="decimal" autocomplete="off" data-test="plafond" [value]="plafondAnnee()" (input)="plafondAnnee.set(valeur($event))"
+                  [attr.aria-invalid]="!!erreur('plafondAnnee')" [attr.aria-describedby]="erreur('plafondAnnee') ? id('plafondAnnee') : 'aide-plafond'" />
+              </label>
+              <p class="aide" id="aide-plafond">
+                @if (situationReprise()) {
+                  <span data-test="situation-reprise">Repris de « Ma situation fiscale », modifiable. </span>
+                }
+                @if (situationNonReprise()) {
+                  <span class="erreur" role="status" data-test="situation-non-reprise">Votre situation fiscale n’a pas pu être reprise : saisissez votre plafond. </span>
+                }
+                Minimum de l’année : {{ euros(h.plafondMinimum) }}. Le montant figure sur votre avis d’imposition.
+              </p>
+              <app-erreur-champ pour="plafondAnnee" [message]="erreur('plafondAnnee')" />
+              @if (plafondsDetailles()) {
+                <div class="ligne" data-test="reports">
+                  @for (a of anneesReport(); track a) {
+                    <label [for]="'report-' + a">Plafond {{ a }} non utilisé (€)
+                      <input [id]="'report-' + a" inputmode="decimal" autocomplete="off" [attr.data-test]="'report-' + a" [value]="reports()[a] ?? ''" (input)="changerReport(a, $event)" />
+                    </label>
+                  }
+                </div>
+                <app-erreur-champ pour="reports" [message]="erreur('reports')" />
+                <button type="button" class="lien" data-test="ne-pas-detailler" (click)="plafondsDetailles.set(false)">Saisir un seul montant</button>
+              } @else {
+                <button type="button" class="lien" data-test="detailler" (click)="detailler()">Détailler mes plafonds par année (voir mon avis d’imposition)</button>
+              }
+              <label for="revenuProfessionnel">Revenu professionnel annuel (€, facultatif)
+                <input id="revenuProfessionnel" inputmode="decimal" autocomplete="off" data-test="revenu-pro" [value]="revenuProfessionnel()" (input)="revenuProfessionnel.set(valeur($event))"
+                  [attr.aria-describedby]="erreur('revenuProfessionnel') ? id('revenuProfessionnel') : 'aide-revenu-pro'" />
+              </label>
+              <p class="aide" id="aide-revenu-pro">Sert à calculer vos plafonds des années suivantes ; sans revenu, le plafond minimum est retenu.</p>
+              <app-erreur-champ pour="revenuProfessionnel" [message]="erreur('revenuProfessionnel')" />
+
+              <label class="choix">
+                <input type="checkbox" data-test="conjoint" [checked]="conjoint()" (change)="conjoint.set($any($event.target).checked)" />
+                Utiliser aussi le plafond de mon conjoint (marié ou pacsé)
+              </label>
+              @if (conjoint()) {
+                <div class="ligne">
+                  <label for="plafondConjoint">Plafond disponible du conjoint (€)
+                    <input id="plafondConjoint" inputmode="decimal" autocomplete="off" data-test="plafond-conjoint" [value]="plafondConjoint()" (input)="plafondConjoint.set(valeur($event))"
+                      [attr.aria-invalid]="!!erreur('plafondConjoint')" [attr.aria-describedby]="erreur('plafondConjoint') ? id('plafondConjoint') : null" />
+                  </label>
+                  <label for="ageConjoint">Âge du conjoint
+                    <input id="ageConjoint" inputmode="numeric" autocomplete="off" data-test="age-conjoint" [value]="ageConjoint()" (input)="ageConjoint.set(valeur($event))"
+                      [attr.aria-invalid]="!!erreur('ageConjoint')" [attr.aria-describedby]="erreur('ageConjoint') ? id('ageConjoint') : null" />
+                  </label>
+                </div>
+                <app-erreur-champ pour="plafondConjoint" [message]="erreur('plafondConjoint')" />
+                <app-erreur-champ pour="ageConjoint" [message]="erreur('ageConjoint')" />
+              }
+
+              <label class="choix">
+                <input type="checkbox" data-test="mode-precis" [checked]="modePrecis()" (change)="modePrecis.set($any($event.target).checked)" />
+                Calcul exact de mon économie d’impôt (mode précis)
+              </label>
+              @if (modePrecis()) {
+                <div class="ligne">
+                  <label for="revenuImposable">Revenu net imposable du foyer (€)
+                    <input id="revenuImposable" inputmode="decimal" autocomplete="off" data-test="revenu-imposable" [value]="revenuImposable()" (input)="revenuImposable.set(valeur($event))"
+                      [attr.aria-invalid]="!!erreur('revenuImposable')" [attr.aria-describedby]="erreur('revenuImposable') ? id('revenuImposable') : null" />
+                  </label>
+                  <label for="parts">Nombre de parts
+                    <input id="parts" inputmode="decimal" autocomplete="off" data-test="parts" [value]="parts()" (input)="parts.set(valeur($event))"
+                      [attr.aria-invalid]="!!erreur('parts')" [attr.aria-describedby]="erreur('parts') ? id('parts') : null" />
+                  </label>
+                </div>
+                <app-erreur-champ pour="revenuImposable" [message]="erreur('revenuImposable')" />
+                <app-erreur-champ pour="parts" [message]="erreur('parts')" />
+              } @else {
+                <label for="tmi">Ma tranche marginale d’imposition (TMI) actuelle
+                  <select id="tmi" data-test="tmi" (change)="tmi.set(+$any($event.target).value)">
+                    @for (t of h.tmis; track t) {
+                      <option [value]="t" [selected]="tmi() === t">{{ t }} %</option>
+                    }
+                  </select>
+                </label>
+              }
+            </fieldset>
+
+            <fieldset data-test="modes">
+              <legend>Gestion de mon épargne</legend>
+              @for (p of h.profils; track p.profil) {
+                <label class="choix">
+                  <input type="radio" name="mode" [value]="p.profil" [checked]="mode() === p.profil" (change)="choisirMode(p.profil!)" [attr.data-test]="'mode-' + p.profil" />
+                  Gestion pilotée, profil {{ profils[p.profil!] }} : {{ taux(p.partFondsEurosPct!) }} en fonds en euros, sécurisée à l’approche de la retraite
+                </label>
+              }
+              <label class="choix">
+                <input type="radio" name="mode" value="LIBRE" [checked]="mode() === 'LIBRE'" (change)="choisirMode('LIBRE')" data-test="mode-LIBRE" />
+                Gestion libre : je choisis ma répartition
+              </label>
+              @if (mode() === 'LIBRE') {
+                <label for="partFondsEuros">Part en fonds en euros : {{ partLibre() }} %
+                  <input id="partFondsEuros" type="range" min="0" max="100" step="5" data-test="part" [value]="partLibre()"
+                    [attr.aria-valuetext]="partLibre() + ' % en fonds en euros, ' + (100 - partLibre()) + ' % en unités de compte'"
+                    (input)="partLibre.set(+valeur($event))" />
+                </label>
+              }
+            </fieldset>
+
+            <fieldset data-test="taux">
+              <legend>Rendements et frais (par an)</legend>
+              <label for="rendementFondsEurosPct">Rendement du fonds en euros, brut de frais de gestion (%)
+                <input id="rendementFondsEurosPct" inputmode="decimal" data-test="rendement-euros" [value]="rendementFondsEuros()" (input)="rendementFondsEuros.set(valeur($event))"
+                  [attr.aria-invalid]="!!erreur('rendementFondsEurosPct')" [attr.aria-describedby]="erreur('rendementFondsEurosPct') ? id('rendementFondsEurosPct') : null" />
+              </label>
+              <app-erreur-champ pour="rendementFondsEurosPct" [message]="erreur('rendementFondsEurosPct')" />
+              <label for="rendementUcPct">Rendement des unités de compte, {{ libelleGestion() }} (%)
+                <input id="rendementUcPct" inputmode="decimal" data-test="rendement-uc" [value]="rendementUc()" (input)="rendementUc.set(valeur($event))"
+                  [attr.aria-invalid]="!!erreur('rendementUcPct')" [attr.aria-describedby]="erreur('rendementUcPct') ? id('rendementUcPct') : null" />
+              </label>
+              <app-erreur-champ pour="rendementUcPct" [message]="erreur('rendementUcPct')" />
+              <label for="fraisFondsEurosPct">Frais de gestion annuels du fonds en euros (%)
+                <input id="fraisFondsEurosPct" inputmode="decimal" data-test="frais-euros" [value]="fraisFondsEuros()" (input)="fraisFondsEuros.set(valeur($event))"
+                  [attr.aria-invalid]="!!erreur('fraisFondsEurosPct')" [attr.aria-describedby]="erreur('fraisFondsEurosPct') ? id('fraisFondsEurosPct') : null" />
+              </label>
+              <app-erreur-champ pour="fraisFondsEurosPct" [message]="erreur('fraisFondsEurosPct')" />
+              <label for="fraisUcPct">Frais de gestion annuels des unités de compte, {{ mode() === 'LIBRE' ? 'gestion libre' : 'gestion pilotée' }} (%)
+                <input id="fraisUcPct" inputmode="decimal" data-test="frais-uc" [value]="fraisUc()" (input)="fraisUc.set(valeur($event))"
+                  [attr.aria-invalid]="!!erreur('fraisUcPct')" [attr.aria-describedby]="erreur('fraisUcPct') ? id('fraisUcPct') : null" />
+              </label>
+              <app-erreur-champ pour="fraisUcPct" [message]="erreur('fraisUcPct')" />
+              <p class="aide">Rendements de 0 à {{ taux(h.limites.rendementMaxPct) }}, frais de 0 à {{ taux(h.limites.fraisMaxPct) }}.</p>
+              <button type="button" class="lien" data-test="valeurs-par-defaut" (click)="valeursParDefaut()">Revenir aux valeurs par défaut</button>
+            </fieldset>
+
+            <fieldset data-test="sortie-choix">
+              <legend>À la retraite</legend>
+              @for (s of sorties; track s.code) {
+                <label class="choix">
+                  <input type="radio" name="sortie" [value]="s.code" [checked]="sortie() === s.code" (change)="sortie.set(s.code)" [attr.data-test]="'sortie-' + s.code" />
+                  {{ s.libelle }}
+                </label>
+              }
+              @if (sortie() === 'MIXTE') {
+                <label for="partCapitalPct">Part en capital (%)
+                  <input id="partCapitalPct" inputmode="decimal" data-test="part-capital" [value]="partCapital()" (input)="partCapital.set(valeur($event))"
+                    [attr.aria-invalid]="!!erreur('partCapitalPct')" [attr.aria-describedby]="erreur('partCapitalPct') ? id('partCapitalPct') : null" />
+                </label>
+                <app-erreur-champ pour="partCapitalPct" [message]="erreur('partCapitalPct')" />
+              }
+              <label for="tmiRetraite">TMI estimée à la retraite
+                <select id="tmiRetraite" data-test="tmi-retraite" (change)="tmiRetraite.set(+$any($event.target).value)">
+                  @for (t of h.tmis; track t) {
+                    <option [value]="t" [selected]="tmiRetraite() === t">{{ t }} %</option>
+                  }
+                </select>
+              </label>
+            </fieldset>
+            <button class="btn p" type="submit" data-test="simuler" [disabled]="!demande()">Simuler</button>
+          </form>
+        </section>
+
+        <div class="simulateur">
+          @if (erreurPage()) {
+            <p class="erreur" role="alert" data-test="erreur-page">{{ erreurPage() }}</p>
+          }
+          @if (resultat(); as r) {
+            <section class="carte simulateur" data-test="resultat">
+              <h2>Mon capital estimé à {{ demande()?.ageDepart }} ans</h2>
+              <p class="capital" aria-live="polite" data-test="capital">{{ euros(r.capital) }}</p>
+              @if (h.fraisVersementPct !== null) {
+                <p class="atout" data-test="frais-versement"><strong>{{ taux(h.fraisVersementPct) }}</strong> de frais sur versement : chaque euro versé est investi.</p>
+              }
+              <dl>
+                <dt>Versements cumulés</dt><dd data-test="verse">{{ euros(r.versementsCumules) }}</dd>
+                <dt>dont versements déduits</dt><dd data-test="deduits">{{ euros(r.versementsDeduits) }}</dd>
+                <dt>dont versements non déduits</dt><dd data-test="non-deduits">{{ euros(r.versementsNonDeduits) }}</dd>
+                <dt>Gains estimés</dt><dd data-test="gains">{{ euros(r.gains) }}</dd>
+                <dt>Frais de gestion estimés</dt><dd data-test="frais">{{ euros(r.fraisEstimes) }}</dd>
+                @if (r.impotPremiereAnnee; as i) {
+                  <dt>Impôt avant versement ({{ i.annee }})</dt><dd data-test="impot-avant">{{ euros(i.impotAvant) }}</dd>
+                  <dt>Impôt après versement ({{ i.annee }})</dt><dd data-test="impot-apres">{{ euros(i.impotApres) }}</dd>
+                }
+                <dt>Économies d’impôt cumulées</dt><dd data-test="economies">{{ euros(r.economiesImpot) }}</dd>
+                <dt>Effort d’épargne réel</dt><dd data-test="effort"><strong>{{ euros(r.effortReel) }}</strong><span class="aide"> (versements − économies d’impôt)</span></dd>
+              </dl>
+              @for (m of messages(); track m.texte) {
+                <p [class]="m.code === 'PLAFOND_PERDU' || m.code === 'CONJOINT_AGE_LIMITE' ? 'alerte' : 'info'" role="status" [attr.data-test]="'message-' + m.code">{{ m.texte }}</p>
+              }
+              @if (r.plafondsRestants.length) {
+                <ul data-test="plafonds-restants">
+                  @for (p of r.plafondsRestants; track p.annee) {
+                    <li>{{ euros(p.montant) }} de plafond {{ p.annee }}, reportables jusqu’en {{ p.jusquEn }}</li>
+                  }
+                </ul>
+              }
+              <app-graphique-capital [annees]="barres()" />
+              <details>
+                <summary>Voir le détail année par année</summary>
+                <div class="defilement" tabindex="0" role="region" aria-label="Détail année par année" data-test="defilement">
+                  <table data-test="tableau">
+                    <caption class="visuellement-cache">Par année : versements déduits et non déduits, économie d’impôt, part sécurisée et capital</caption>
+                    <thead><tr><th scope="col">Année</th><th scope="col">Âge</th><th scope="col">Versé</th><th scope="col">Déduit</th><th scope="col">Non déduit</th>
+                      <th scope="col">Économie d’impôt</th><th scope="col">Part en fonds en euros</th><th scope="col">Capital</th></tr></thead>
+                    <tbody>
+                      @for (a of r.annees; track a.annee) {
+                        <tr><th scope="row">{{ a.annee }}</th><td>{{ a.age }} ans</td><td>{{ euros(a.verse) }}</td><td>{{ euros(a.deduit) }}</td><td>{{ euros(a.nonDeduit) }}</td>
+                          <td>{{ euros(a.economie) }}</td>
+                          <td>{{ taux(a.partFondsEurosPct) }}@if (a.palier !== null) {<span class="aide"> (palier {{ a.palier }} an{{ a.palier > 1 ? 's' : '' }})</span>}</td>
+                          <td>{{ euros(a.capital) }}</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+            </section>
+
+            <section class="carte simulateur" data-test="sortie">
+              <h2>À la retraite</h2>
+              @if (r.sortie.capital; as c) {
+                <h3>{{ r.sortie.type === 'MIXTE' ? 'Partie en capital (' + r.sortie.partCapitalPct + ' %)' : 'Sortie en capital' }}</h3>
+                <dl data-test="sortie-capital">
+                  <dt>Capital</dt><dd>{{ euros(c.montant) }}</dd>
+                  <dt>Impôt sur les versements déduits</dt><dd data-test="impot-versements">{{ euros(c.impotVersements) }}</dd>
+                  <dt>Impôt sur les gains ({{ taux(h.fiscalite.tauxForfaitairePct) }})</dt><dd data-test="impot-gains">{{ euros(c.impotGains) }}</dd>
+                  <dt>Prélèvements sociaux sur les gains ({{ taux(h.fiscalite.tauxPrelevementsSociauxPct) }})</dt><dd data-test="prelevements-gains">{{ euros(c.prelevementsGains) }}</dd>
+                  <dt>Capital net</dt><dd data-test="capital-net"><strong>{{ euros(c.capitalNet) }}</strong></dd>
+                </dl>
+                <p class="aide" data-test="option-bareme">À titre de comparaison, sur option pour le barème, l’impôt et les prélèvements sur les gains seraient de {{ euros(c.optionBareme) }}.</p>
+              }
+              @if (r.sortie.rente; as re) {
+                <h3>{{ r.sortie.type === 'MIXTE' ? 'Partie en rente' : 'Sortie en rente' }}</h3>
+                <dl data-test="sortie-rente">
+                  <dt>Capital converti</dt><dd>{{ euros(re.capitalConverti) }} (taux de conversion {{ taux(re.tauxConversionPct) }})</dd>
+                  <dt>Rente brute par an</dt><dd data-test="rente-brute">{{ euros(re.renteBrute) }}</dd>
+                  <dt>Impôt par an</dt><dd data-test="rente-impot">{{ euros(re.impot) }}</dd>
+                  <dt>Prélèvements sociaux par an</dt><dd data-test="rente-prelevements">{{ euros(re.prelevementsSociaux) }}</dd>
+                  <dt>Rente nette</dt><dd data-test="rente-nette"><strong>{{ euros(re.renteNette) }} par an</strong>, soit {{ euros(re.renteNetteMensuelle) }} par mois</dd>
+                </dl>
+              }
+              <h3>Bilan</h3>
+              <dl data-test="bilan">
+                <dt>Économies d’impôt pendant l’épargne</dt><dd>{{ euros(r.sortie.bilan.economies) }}</dd>
+                @if (r.sortie.capital) {
+                  @if (r.sortie.type === 'MIXTE') {
+                    <dt>dont économies rattachées à la partie en capital ({{ r.sortie.partCapitalPct }} %)</dt><dd data-test="economies-capital">{{ euros(r.sortie.bilan.economiesPartCapital) }}</dd>
+                  }
+                  <dt>Impôt sur les versements déduits à la sortie{{ r.sortie.type === 'MIXTE' ? ' (partie en capital)' : '' }}</dt><dd>{{ euros(r.sortie.bilan.impotVersements) }}</dd>
+                  <dt>Gain fiscal réel (partie en capital)</dt><dd data-test="gain-fiscal"><strong>{{ euros(r.sortie.bilan.gainFiscalReel) }}</strong></dd>
+                }
+                @if (r.sortie.rente; as re) {
+                  <dt>Impôt et prélèvements sur la rente</dt><dd>{{ euros(re.impot + re.prelevementsSociaux) }} par an</dd>
+                }
+                @if (r.sortie.bilan.rendementNetAnnuelPct !== null) {
+                  <dt>Rendement net annuel{{ r.sortie.type === 'MIXTE' ? ' (partie en capital)' : '' }}</dt><dd data-test="rendement-net">{{ taux(r.sortie.bilan.rendementNetAnnuelPct) }}</dd>
+                }
+              </dl>
+              <button class="btn p" type="button" data-test="ouvrir" (click)="ouvrir()">Ouvrir mon PER</button>
+            </section>
+          } @else if (calcul()) {
+            <p role="status">Calcul en cours…</p>
+          }
+
+          <section class="carte" data-test="hypotheses">
+            <h2>Hypothèses utilisées</h2>
+            <ul>
+              <li>Projection par année civile, de ce mois-ci au départ à la retraite ; votre âge augmente d’un an au 1er janvier de chaque année simulée. Versements en début de mois.</li>
+              <li>Rendements par an, avant frais : fonds en euros {{ rendementFondsEuros() }} %{{ h.dateTauxFondsEuros ? ' (taux de l’année)' : '' }}, unités de compte {{ rendementUc() }} % ({{ libelleGestion() }}).
+                Frais de gestion par an, prélevés sur toute l’épargne : fonds en euros {{ fraisFondsEuros() }} %, unités de compte {{ fraisUc() }} %.</li>
+              @if (mode() === 'LIBRE') {
+                <li>Répartition : {{ taux(partLibre()) }} en fonds en euros, {{ taux(100 - partLibre()) }} en unités de compte, sans changement jusqu’à la retraite.</li>
+              } @else {
+                <li data-test="grille">Sécurisation progressive (grille de la gestion pilotée du PER) : la part sécurisée passe à
+                  @for (g of grilleProfil(); track g.anneesMin; let dernier = $last) {
+                    {{ taux(g.partSecuriseePct) }} {{ g.libelle }}{{ dernier ? '.' : ', ' }}
+                  }
+                  La part à faible risque est simulée au rendement du fonds en euros.</li>
+              }
+              <li>Économie d’impôt : versements déduits, dans la limite du plafond disponible, jamais à partir de {{ h.fiscalite.ageLimiteDeduction }} ans.
+                @if (modePrecis()) {
+                  <span data-test="mention-precis">Calcul exact : impôt avant moins impôt après, avec le dernier barème connu et un revenu constant. Estimation hors décote et plafonnement du quotient familial.</span>
+                } @else {
+                  <span data-test="mention-simple">Estimation avec votre TMI ; le calcul exact est disponible en mode précis.</span>
+                }
+              </li>
+              <li data-test="hypothese-plafonds">Plafonds : {{ plafondsDetailles() ? 'le plafond ' + h.anneeEnCours + ' non utilisé est reporté' : 'le plafond saisi en un seul montant (il contient les plafonds reportés) ne vaut que pour ' + h.anneeEnCours }} ;
+                les années suivantes, {{ taux(h.fiscalite.tauxPlafondPct) }} de votre revenu professionnel (limité à {{ h.fiscalite.passMax }} PASS) s’il est saisi, au moins {{ taux(h.fiscalite.tauxPlafondPct) }} du PASS (dernier PASS connu) ;
+                le plafond du conjoint ne compte que pour {{ h.anneeEnCours }}.</li>
+              <li>Sortie en capital : versements déduits imposés à votre TMI de retraite, versements non déduits exonérés, gains imposés à {{ taux(h.fiscalite.tauxForfaitairePct) }} plus {{ taux(h.fiscalite.tauxPrelevementsSociauxPct) }} de prélèvements sociaux.</li>
+              <li>Sortie en rente : rente issue des versements déduits imposée après un abattement de {{ taux(h.fiscalite.abattementRentePct) }} ; rente issue des versements non déduits imposée sur une fraction selon l’âge ;
+                {{ taux(h.fiscalite.tauxPrelevementsSociauxPct) }} de prélèvements sociaux sur cette fraction. Taux de conversion selon l’âge de départ{{ h.provisoires ? ' (provisoires)' : '' }}.</li>
+            </ul>
+            @for (m of h.mentions; track m) {
+              <p class="mentions" data-test="mention">{{ m }}</p>
+            }
+          </section>
+        </div>
+      </div>
+    } @else {
+      <section class="carte">
+        <p class="erreur" role="alert" data-test="erreur-page">{{ erreurPage() }}</p>
+        <button class="btn p" type="button" data-test="reessayer" (click)="charger()">Réessayer</button>
+      </section>
+    }
+  </div>
+</div>
