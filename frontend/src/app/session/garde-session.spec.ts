@@ -5,7 +5,7 @@ import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Observable, of, throwError } from 'rxjs';
 import { ConnexionService, SessionEnCours } from '../connexion';
-import { connexionPublique, destinationApresConnexion, espaceProtege } from './garde-session';
+import { connexionPublique, destinationApresConnexion, espaceProtege, visiteur } from './garde-session';
 
 @Component({ template: '<h1>Mon espace</h1><p class="solde">1 240,50 €</p>' })
 class EspaceFactice {}
@@ -18,6 +18,12 @@ class PagePubliqueFactice {}
 
 @Component({ template: '<h1>Ouvrir mon Livret A</h1>' })
 class LivretAFactice {}
+
+@Component({ template: '<h1>Livret A public</h1>' })
+class PresentationPublique {}
+
+@Component({ template: '<h1>Livret A dans l’espace</h1>' })
+class PresentationEspace {}
 
 const SESSION: SessionEnCours = { identifiant: '12345678', expireDansSecondes: 600 };
 const refus = (error: unknown = null) =>
@@ -37,6 +43,8 @@ describe('Garde de session', () => {
           { path: 'connexion', component: ConnexionFactice, canActivate: [connexionPublique] },
           { path: 'mot-de-passe-oublie', component: PagePubliqueFactice },
           { path: 'livret-a', component: LivretAFactice, canActivate: [espaceProtege] },
+          { path: 'epargne/livret-a', component: PresentationPublique, canMatch: [visiteur] },
+          { path: 'epargne/livret-a', component: PresentationEspace, canActivate: [espaceProtege] },
         ]),
         {
           provide: ConnexionService,
@@ -128,5 +136,19 @@ describe('Garde de session', () => {
     expect(url).toBe('/mot-de-passe-oublie');
     expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe('Mot de passe oublié');
     expect(lectures).toBe(0);
+  });
+
+  it('Menu Livret A : sans session, la présentation du Livret A est la version publique', async () => {
+    reponse = refus();
+    const { harness, url } = await ouvrir('/epargne/livret-a');
+    expect(url).toBe('/epargne/livret-a');
+    expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe('Livret A public');
+  });
+
+  it('Menu Livret A : connectée, la présentation du Livret A est la version de l’espace', async () => {
+    reponse = of(SESSION);
+    const { harness, url } = await ouvrir('/epargne/livret-a');
+    expect(url).toBe('/epargne/livret-a');
+    expect(harness.routeNativeElement?.querySelector('h1')?.textContent).toBe('Livret A dans l’espace');
   });
 });

@@ -152,6 +152,13 @@ app:
   catalogue:
     # CU-381 : heure du batch nocturne, selon la date métier (TECH-12), du lundi au vendredi. « 2 h, à confirmer ».
     heure: ${CATALOGUE_HEURE:2}
+    # TECH-18 : après un échec (fichier absent ou illisible), nouvel essai toutes les 15 minutes jusqu'à 11 h (avant
+    # l'heure limite des ordres de 12 h), puis alerte finale. Alerte si aucune tentative à 3 h. Au premier chargement
+    # réussi, rattrapage des 5 jours ouvrés précédents au plus. Heures selon la date métier, à Paris.
+    relance-minutes: ${CATALOGUE_RELANCE_MINUTES:15}
+    heure-limite: ${CATALOGUE_HEURE_LIMITE:11}
+    heure-controle: ${CATALOGUE_HEURE_CONTROLE:3}
+    rattrapage-jours: ${CATALOGUE_RATTRAPAGE_JOURS:5}
     # CU-412 : niveau de risque maximum par profil investisseur (décision PO du 23/11/2026, à confirmer par la
     # conformité), commun au PER et à l'assurance vie. Le niveau 7 n'est jamais proposé en ligne.
     risque-max:
@@ -226,6 +233,10 @@ app:
 logging:
   level:
     root: ${LOG_LEVEL:INFO}
+    # TECH-18 (PO 16/12/2026) : seule exception à LOG_LEVEL, la ligne « catalogue chargé » du batch catalogue reste
+    # au niveau info partout, production comprise (une ligne par jour, sans donnée personnelle) : la règle Grafana de 3 h
+    # l'attend (docs/alerte-batch-catalogue.md).
+    com.example.compteunique.logging.LignesToujoursVisibles: INFO
 
 # Swagger : description des API (/v3/api-docs) et page pour les essayer (/swagger-ui.html).
 # Actif en local, dev et qualif ; SWAGGER_ACTIF=false en preprod et prod (helm.yaml) : les

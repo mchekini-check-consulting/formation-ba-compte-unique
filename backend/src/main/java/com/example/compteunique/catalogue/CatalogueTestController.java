@@ -33,6 +33,7 @@ import com.example.compteunique.recette.JournalRecette;
 // GET  /test/catalogue/supports/{isin}/valeurs-liquidatives : historique des VL d'un support (CU-383).
 // DELETE /test/catalogue/supports  : vider le catalogue (supports et VL), avant de recharger un fichier (CU-383).
 // GET|PUT /test/catalogue/simulation-supports : simuler la liste des supports indisponible {indisponible} (CU-417).
+// GET|PUT /test/catalogue/simulation-batch : simuler un batch automatique bloqué {bloque} (TECH-18, contrôle de 3 h).
 // Absent en preprod et prod (CATALOGUE_SIMULE=false, helm.yaml : 404) ; le batch automatique y tourne toujours.
 @RestController
 @RequestMapping("/test/catalogue")
@@ -44,13 +45,15 @@ public class CatalogueTestController {
 	private final ChargementCatalogue chargement;
 	private final CatalogueService catalogue;
 	private final SimulationSupports simulation;
+	private final SimulationBatch simulationBatch;
 	private final JournalRecette journal;
 
 	public CatalogueTestController(ChargementCatalogue chargement, CatalogueService catalogue,
-			SimulationSupports simulation, JournalRecette journal) {
+			SimulationSupports simulation, SimulationBatch simulationBatch, JournalRecette journal) {
 		this.chargement = chargement;
 		this.catalogue = catalogue;
 		this.simulation = simulation;
+		this.simulationBatch = simulationBatch;
 		this.journal = journal;
 	}
 
@@ -70,12 +73,12 @@ public class CatalogueTestController {
 
 	public record JournalVue(LocalDate dateMetier, String declenchement, String nomFichier, OffsetDateTime debut,
 			OffsetDateTime fin, int ajoutes, int modifies, int retires, int rejetees, String statut, String message,
-			List<LigneRejeteeVue> lignesRejetees) {
+			String motif, List<LigneRejeteeVue> lignesRejetees) {
 
 		static JournalVue de(JournalBatch j) {
 			return new JournalVue(j.getDateMetier(), j.getDeclenchement().name(), j.getNomFichier(), j.getDebut(),
 					j.getFin(), j.getAjoutes(), j.getModifies(), j.getRetires(), j.getRejetees(), j.getStatut().name(),
-					j.getMessage(), j.getLignesRejetees().stream()
+					j.getMessage(), j.getMotif(), j.getLignesRejetees().stream()
 							.map(l -> new LigneRejeteeVue(l.getNumeroLigne(), l.getCodeIsin(), l.getMotif()))
 							.toList());
 		}
@@ -84,6 +87,10 @@ public class CatalogueTestController {
 
 	/** CU-417 : liste des supports simulée indisponible ou non. */
 	public record Simulation(boolean indisponible) {
+	}
+
+	/** TECH-18 : batch automatique simulé bloqué ou non. */
+	public record SimulationBatchVue(boolean bloque) {
 	}
 
 	public record Refus(String message) {
@@ -145,6 +152,23 @@ public class CatalogueTestController {
 				demande.indisponible());
 		simulation.indisponible(demande.indisponible());
 		return simulationSupports();
+	}
+
+	/** TECH-18 : état de la simulation « batch catalogue bloqué ». */
+	@GetMapping("/simulation-batch")
+	public SimulationBatchVue simulationBatch() {
+		return new SimulationBatchVue(simulationBatch.estBloque());
+	}
+
+	/**
+	 * TECH-18 : bloque ou débloque le batch automatique (plus aucune tentative, les contrôles continuent), pour
+	 * vérifier l'alerte « batch catalogue non lancé » de 3 h.
+	 */
+	@PutMapping("/simulation-batch")
+	public SimulationBatchVue simulerBatch(@RequestBody SimulationBatchVue demande) {
+		journal.enregistrer(PAGE, "Batch catalogue bloqué", simulationBatch.estBloque(), demande.bloque());
+		simulationBatch.bloquer(demande.bloque());
+		return simulationBatch();
 	}
 
 	@ExceptionHandler(DepotInvalide.class)

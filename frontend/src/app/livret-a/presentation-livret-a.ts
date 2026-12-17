@@ -1,5 +1,5 @@
-import { Component, Injector, afterNextRender, inject, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Component, Injector, afterNextRender, computed, inject, signal } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ConnexionService } from '../connexion';
 import {
   DETAIL_TAUX_LIVRET_A,
@@ -11,6 +11,7 @@ import {
   eurosAuCentime,
   simuler,
 } from './parametres';
+import { LivretAService } from './livret-a';
 import { memoriserPosition, reprendrePosition } from './position-page';
 
 /** Montant proposé à l'arrivée sur le simulateur. */
@@ -29,6 +30,9 @@ interface Comparaison {
 // (en-tête, bandeau, fiche, simulateur, comparatif, questions, appel à l'action, bas de page),
 // centrée sur le Livret A. « Ouvrir mon Livret A » mène au parcours de CU-31 (/livret-a), réservé aux
 // clientes connectées : sans session, la garde passe par la connexion puis y revient (critère 7).
+// Menu Livret A (PO, 16/12/2026) : cliente connectée, la page s'affiche dans l'espace (menu, fil d'Ariane), sans
+// l'en-tête ni le bas de page publics ; Livret A déjà ouvert (convention signée), les boutons deviennent
+// « Voir mon Livret A » vers /mon-livret-a (un seul Livret A par personne).
 // Styles dans src/livret-a.scss (budget de taille d'un composant).
 @Component({
   selector: 'app-presentation-livret-a',
@@ -37,6 +41,15 @@ interface Comparaison {
 })
 export class PresentationLivretA {
   private readonly router = inject(Router);
+  private readonly livrets = inject(LivretAService);
+
+  /** Affichée dans l'espace client (route de l'espace) : l'en-tête et le bas de page publics sont masqués. */
+  protected readonly dansEspace = inject(ActivatedRoute).snapshot.data['dansEspace'] === true;
+  /** Livret A ouvert (convention signée) : lu seulement pour une cliente connectée. */
+  protected readonly livretOuvert = signal(false);
+  protected readonly bouton = computed(() =>
+    this.livretOuvert() ? { libelle: 'Voir mon Livret A', lien: '/mon-livret-a' } : { libelle: 'Ouvrir mon Livret A', lien: '/livret-a' },
+  );
 
   protected readonly taux = TAUX_LIVRET_A;
   protected readonly detailTaux = DETAIL_TAUX_LIVRET_A;
@@ -66,7 +79,11 @@ export class PresentationLivretA {
     inject(ConnexionService)
       .session()
       .subscribe({
-        next: () => this.connectee.set(true),
+        next: () => {
+          this.connectee.set(true);
+          // Sans réponse sur le Livret A, la page garde « Ouvrir mon Livret A » (le parcours affiche la demande en cours).
+          this.livrets.etat().subscribe({ next: (e) => this.livretOuvert.set(e.demande?.statut === 'SIGNEE'), error: () => undefined });
+        },
         error: () => this.connectee.set(false),
       });
     // Critère 8 : retour du parcours à l'endroit où la cliente l'avait quitté (haut de page sinon).
@@ -74,11 +91,11 @@ export class PresentationLivretA {
     afterNextRender(() => window.scrollTo(0, position), { injector: inject(Injector) });
   }
 
-  /** Critère 6 et 7 : ouverture du parcours ; la position est gardée pour « Retour au site ». */
+  /** Critère 6 et 7 : ouverture du parcours (ou Livret A ouvert) ; la position est gardée pour « Retour au site ». */
   protected ouvrir(evenement: Event): void {
     evenement.preventDefault();
     this.garderPosition();
-    void this.router.navigateByUrl('/livret-a');
+    void this.router.navigateByUrl(this.bouton().lien);
   }
 
   /** Critère 7 et 8 : « Me connecter » mène aussi au parcours, avec retour possible au même endroit. */

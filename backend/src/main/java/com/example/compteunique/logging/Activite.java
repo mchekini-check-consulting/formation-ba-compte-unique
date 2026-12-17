@@ -11,6 +11,7 @@ import java.util.UUID;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -60,6 +61,7 @@ public final class Activite {
         private String messageResultat;
         private boolean estUnRefus;
         private boolean enDebug;
+        private boolean toujoursVisible;
 
         boolean sansLigne() {
             return enDebug;
@@ -75,6 +77,10 @@ public final class Activite {
 
         boolean refus() {
             return estUnRefus;
+        }
+
+        boolean toujoursVisible() {
+            return toujoursVisible;
         }
     }
 
@@ -204,6 +210,19 @@ public final class Activite {
         }
     }
 
+    /**
+     * TECH-18 (décision PO du 16/12/2026) : la ligne de succès de l'action en cours reste au niveau info dans tous les
+     * environnements, même quand LOG_LEVEL vaut warn (production), par le journal {@link LogsMetierAspect#TOUJOURS_VISIBLE}.
+     * Seule exception de l'application : « catalogue chargé » du batch catalogue (une ligne par jour, sans donnée
+     * personnelle), que la règle Grafana de 3 h attend.
+     */
+    public static void toujoursVisible() {
+        Ligne ligne = EN_COURS.get().peek();
+        if (ligne != null) {
+            ligne.toujoursVisible = true;
+        }
+    }
+
     /** Refus métier sans erreur (ex. virement renvoyé) : la ligne est écrite au niveau warn, avec son motif. */
     public static void refus(String message, String motifCode) {
         resultat(message);
@@ -238,6 +257,22 @@ public final class Activite {
     public static void traitement(String methode, String message, LocalDate date, long nombre) {
         ecrireApresEnregistrement(methode, message, Map.of(Champ.DATE, date.toString(),
                 Champ.NOMBRE, String.valueOf(nombre)));
+    }
+
+    /**
+     * TECH-18 : ligne d'une étape de la chaîne de nuit (relance, rattrapage, contrôle), au niveau donné (info, warn ou
+     * error), avec la date concernée et son motif (code), écrite tout de suite dans la couche service : une alerte reste
+     * visible même si la transaction est ensuite annulée.
+     */
+    public static void etapeNuit(String methode, Level niveau, String message, LocalDate date, String motifCode) {
+        ContexteMdc contexte = ContexteMdc.ouvrir()
+                .avec("layer", "service")
+                .avec("method", methode)
+                .avec(Champ.DATE.nom(), date.toString())
+                .avec(Champ.MOTIF.nom(), code(motifCode));
+        try (contexte) {
+            log.atLevel(niveau).log("{}", message);
+        }
     }
 
     private static void ecrireApresEnregistrement(String methode, String message, Map<Champ, String> champs) {

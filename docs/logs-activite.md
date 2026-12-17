@@ -17,7 +17,9 @@ son identifiant interne (champ `cliente`) ; pour une demande précise, son ident
 | warn | refus métier (ex. « connexion refusée », « versement refusé »), avec son `motif` ; échec technique d'une action (exception imprévue, service indisponible, erreur de base) : « <action> en échec » (ex. « versement en échec ») et « … : echec », avec son type d'erreur (`err`) ; appel lent à la base | partout, prod comprise |
 | error | panne ou bug inattendu : « erreur inattendue », code 500 réel, route (modèle, sans valeurs), `err`, `requestId` | partout |
 
-Niveau par environnement inchangé (`LOG_LEVEL` dans `helm.yaml`) : dev debug, qualif et preprod info, prod warn.
+Niveau par environnement inchangé (`LOG_LEVEL` dans `helm.yaml`) : dev debug, qualif et preprod info, prod warn. Seule
+exception (TECH-18, PO 16/12/2026) : « catalogue chargé » reste en info partout, production comprise (voir
+`alerte-batch-catalogue.md`).
 
 ## Une ligne par action (couche `service`, niveau info)
 
@@ -39,6 +41,7 @@ son téléphone, son adresse, son IBAN, un mot de passe, un code SMS, un jeton n
 | Chaîne de nuit | catalogue chargé | chargement du catalogue en échec | `date`, `nombre` (supports chargés), `rejetes` |
 | | ordres exécutés | exécution des ordres en échec | `date`, `nombre`, `rejetes`, `montantTotal` |
 | | positions calculées | | `date`, `nombre` (contrats) |
+| | catalogue chargé après un échec / catalogue rattrapé | catalogue non rattrapé (warn) ; catalogue non chargé à l'heure limite, batch catalogue non lancé (error) | `date`, `motif` (TECH-18, voir `alerte-batch-catalogue.md`) |
 
 Montants en euros, deux décimales (`100.00`). Un refus porte aussi `err` (type d'erreur) et `motif`, un code lisible, jamais une donnée de la cliente : `CODE_SMS_FAUX`, `CODE_EXPIRE`, `SIGNATURE_BLOQUEE`, `MONTANT_SOUS_MINIMUM`, `SOLDE_INSUFFISANT`, `PROFIL_NON_VALIDE`, `PLAFOND_DEPASSE`, `DEJA_SOUSCRIT`, `ESTIMATION_CHANGEE`… (`AUTRE` pour un refus sans code dédié). Le refus d'une saisie (montant, solde, profil) a aussi sa ligne « versement refusé », « souscription refusée » ou « virement refusé ». « … refusé » est réservé aux refus métier : un échec technique de la même action s'écrit « … en échec » (« versement en échec », « souscription en échec », « virement en échec »…), sans motif.
 

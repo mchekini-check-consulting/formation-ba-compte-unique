@@ -8,4 +8,6 @@ interface AlerteRepository extends JpaRepository<Alerte, Long> {
 
 	List<Alerte> findTop50ByOrderByIdDesc();
 
+	boolean existsByOrigineAndMessage(String origine, String message);
+
 }

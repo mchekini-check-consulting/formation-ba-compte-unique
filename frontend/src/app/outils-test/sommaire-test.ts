@@ -58,7 +58,7 @@ export const PAGES_DE_TEST: { parcours: string; note?: string; pages: PageDeTest
   {
     parcours: 'Gestion et supports',
     pages: [
-      { lien: '/test/catalogue', libelle: 'Catalogue des unités de compte' },
+      { lien: '/test/catalogue', libelle: 'Catalogue des unités de compte (batch de nuit, relances, rattrapage)' },
       { lien: '/test/adequation', libelle: 'Rapports d’adéquation' },
       { lien: '/test/back-office', libelle: 'Back-office : supports non cotés signalés' },
       { lien: '/test/frais-mandat', libelle: 'Frais du mandat' },
@@ -80,7 +80,7 @@ export const PAGES_DE_TEST: { parcours: string; note?: string; pages: PageDeTest
   {
     parcours: 'Paramètres et date métier',
     pages: [
-      { lien: '/test/parametres', libelle: 'Grille PER, quotas de non coté, taux de frais des produits, taux d’usure, taux du crédit et barème de l’impôt' },
+      { lien: '/test/parametres', libelle: 'Grille PER, quotas de non coté, taux de frais des produits, taux d’usure, taux du crédit, barème de l’impôt et jours non ouvrés' },
       { lien: '/test/date-metier', libelle: 'Date métier' },
       { lien: '/test/fonctionnalites', libelle: 'Interrupteurs des fonctionnalités' },
     ],

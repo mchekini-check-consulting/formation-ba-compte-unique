@@ -25,6 +25,7 @@ const TERMINE: JournalBatch = {
   rejetees: 1,
   statut: 'TERMINE',
   message: null,
+  motif: null,
   lignesRejetees: [{ numeroLigne: 104, codeIsin: null, motif: 'Code ISIN vide' }],
 };
 const ECHEC: JournalBatch = {
@@ -51,6 +52,7 @@ function repondreChargement(http: HttpTestingController, fichiers: FichierDepose
   http.expectOne(`${URL}/fichiers`).flush(fichiers);
   http.expectOne(`${URL}/journal`).flush(journal);
   http.expectOne(`${URL}/simulation-supports`).flush({ indisponible: false });
+  http.expectOne(`${URL}/simulation-batch`).flush({ bloque: false });
 }
 
 function choisirFichier(page: HTMLElement, nom: string, contenu: string): HTMLInputElement {
@@ -203,6 +205,7 @@ describe('CatalogueTest (CU-381)', () => {
     http.expectOne(`${URL}/fichiers`).flush(null, { status: 404, statusText: 'Not Found' });
     http.expectOne(`${URL}/journal`);
     http.expectOne(`${URL}/simulation-supports`);
+    http.expectOne(`${URL}/simulation-batch`);
     await fixture.whenStable();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Page de test indisponible');
   });
@@ -323,6 +326,65 @@ describe('CatalogueTest (CU-417 : simuler la liste des supports indisponible)', 
 
     page.querySelector<HTMLButtonElement>('[data-test="basculer-simulation"]')!.click();
     http.expectOne(`${URL}/simulation-supports`).error(new ProgressEvent('error'));
+    await fixture.whenStable();
+    expect(page.querySelector('[role="alert"]')!.textContent).toContain('La simulation n’a pas pu être changée');
+  });
+});
+
+describe('CatalogueTest (TECH-18 : chaîne de nuit)', () => {
+  afterEach(() => {
+    const http = TestBed.inject(HttpTestingController);
+    http.match('/api/backend/test/alertes');
+    http.verify();
+  });
+
+  const RELANCE: JournalBatch = { ...ECHEC, motif: 'FICHIER_ABSENT' };
+  const NON_CHARGE: JournalBatch = {
+    ...ECHEC,
+    declenchement: 'CONTROLE',
+    statut: 'NON_CHARGE',
+    motif: 'HEURE_LIMITE',
+    message: 'Catalogue du 24/11 non chargé : ordres reportés au prochain jour ouvré, relance manuelle possible.',
+  };
+  const RATTRAPAGE: JournalBatch = { ...TERMINE, declenchement: 'RATTRAPAGE', motif: 'RATTRAPAGE', lignesRejetees: [] };
+
+  it('affiche chaque tentative avec son statut, son déclenchement et son motif', async () => {
+    const fixture = creer();
+    const http = TestBed.inject(HttpTestingController);
+    repondreChargement(http, [], [NON_CHARGE, RELANCE, RATTRAPAGE]);
+    await fixture.whenStable();
+    const page = fixture.nativeElement as HTMLElement;
+    const executions = [...page.querySelectorAll('[data-test="execution"]')].map((e) => e.textContent!.replace(/\s+/g, ' '));
+
+    expect(executions[0]).toContain('Non chargé à l’heure limite');
+    expect(executions[0]).toContain('Contrôle');
+    expect(executions[0]).toContain('HEURE_LIMITE');
+    expect(executions[0]).toContain('ordres reportés au prochain jour ouvré');
+    expect(executions[1]).toContain('Échec');
+    expect(executions[1]).toContain('FICHIER_ABSENT');
+    expect(executions[2]).toContain('Terminé');
+    expect(executions[2]).toContain('Rattrapage');
+  });
+
+  it('bloque puis débloque le batch automatique, et signale un échec', async () => {
+    const fixture = creer();
+    const http = TestBed.inject(HttpTestingController);
+    repondreChargement(http, [], []);
+    await fixture.whenStable();
+    const page = fixture.nativeElement as HTMLElement;
+    const etat = () => page.querySelector('[data-test="simulation-batch"]')!.textContent!;
+    expect(etat()).toContain('actif');
+
+    page.querySelector<HTMLButtonElement>('[data-test="basculer-batch"]')!.click();
+    const blocage = http.expectOne(`${URL}/simulation-batch`);
+    expect([blocage.request.method, blocage.request.body]).toEqual(['PUT', { bloque: true }]);
+    blocage.flush({ bloque: true });
+    await fixture.whenStable();
+    expect(etat()).toContain('bloqué (simulé)');
+    expect(page.querySelector('[data-test="basculer-batch"]')!.textContent).toContain('Débloquer');
+
+    page.querySelector<HTMLButtonElement>('[data-test="basculer-batch"]')!.click();
+    http.expectOne(`${URL}/simulation-batch`).error(new ProgressEvent('error'));
     await fixture.whenStable();
     expect(page.querySelector('[role="alert"]')!.textContent).toContain('La simulation n’a pas pu être changée');
   });
