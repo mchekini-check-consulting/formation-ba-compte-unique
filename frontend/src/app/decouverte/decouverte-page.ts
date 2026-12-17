@@ -1,5 +1,6 @@
 import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
+import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { Tunnel, pageSuivante } from '../tunnel/tunnel';
 import { TauxFondsEuros } from '../supports/taux-fonds-euros';
 import { Observable } from 'rxjs';
@@ -52,7 +53,7 @@ export const PRESENTATIONS: Record<Produit, Presentation> = {
 // reste désactivée tant qu'il n'est pas ouvert, et « Continuer » tant que les deux cases ne sont pas cochées.
 @Component({
   selector: 'app-decouverte-page',
-  imports: [Tunnel, TauxFondsEuros],
+  imports: [Tunnel, TauxFondsEuros, BoutonFonctionnalite],
   template: `
     <div class="page decouverte">
       <app-tunnel [produit]="produit" etape="documents">
@@ -69,6 +70,10 @@ export const PRESENTATIONS: Record<Produit, Presentation> = {
       </div>
       <!-- PO 28/11 : taux du fonds en euros et garantie du capital (paramètres). -->
       <app-taux-fonds-euros [produit]="produit" />
+      @if (produit === 'AV') {
+        <!-- CU-548 (BA, 17/12/2026) : ouvre le simulateur d'assurance vie (« Bientôt » tant qu'il n'est pas livré). -->
+        <p data-test="simuler"><app-bouton-fonctionnalite cle="simulateur-av" classe="lien">Simuler</app-bouton-fonctionnalite></p>
+      }
 
       <h2>Documents à lire avant de souscrire</h2>
       @switch (etat()) {

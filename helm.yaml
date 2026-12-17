@@ -76,6 +76,9 @@ applications:
         value: "Les intérêts du fonds en euros sont calculés au 31 décembre et crédités entre mi-janvier et mi-février. Une fois crédités, ils sont définitivement acquis."
       - key: MENTION_GAINS_PER
         value: "Vos gains restent dans votre PER jusqu'à la retraite, sauf cas de déblocage anticipé prévus par la loi."
+      # CU-548 (BA, 17/12/2026) : sous le résultat du simulateur d'assurance vie.
+      - key: MENTION_ESTIMATION_NON_CONTRACTUELLE
+        value: "Estimation non contractuelle."
       # Lot 7 (PO, 29/11/2026) : info-bulles d'une phrase, à relire par le PO puis valider par la conformité.
       # {cle} reprend la mention de même clé (une seule source) ; une valeur vide retire l'info-bulle.
       - key: INFOBULLE_UNITE_DE_COMPTE
@@ -197,9 +200,9 @@ applications:
       # Simulateur PER (autre projet).
       - key: FONCTIONNALITE_SIMULATEUR_PER
         value: "false"
-      # Simulateur assurance vie (autre projet).
+      # Simulateur assurance vie (CU-548 / CU-549) : landing page et rubrique Simulateurs, en dev et qualif.
       - key: FONCTIONNALITE_SIMULATEUR_AV
-        value: "false"
+        value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
       # Consulter la convention de compte (story à créer).
       - key: FONCTIONNALITE_DOCUMENT_CONVENTION
         value: "false"

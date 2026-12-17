@@ -482,4 +482,12 @@ describe('Landing', () => {
     await fixture.whenStable();
     expect(page.querySelector('[data-test="outils-recette"]')?.getAttribute('href')).toBe('/test');
   });
+
+  it('CU-548 : carte « Simulateur assurance-vie » vers le simulateur sans connexion, seulement s’il est livré', async () => {
+    expect(page.querySelector('[data-test="simulateur-av"]')).toBeNull();
+    TestBed.inject(HttpTestingController).match('/api/backend/fonctionnalites').forEach((r) => r.flush({ 'simulateur-av': true }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(page.querySelector('[data-test="simulateur-av"]')?.getAttribute('href')).toBe('/simulateur-assurance-vie');
+  });
 });

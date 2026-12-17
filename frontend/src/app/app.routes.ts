@@ -72,6 +72,8 @@ export const PAGES_PUBLIQUES: Routes = ([
   // CU-27 : présentation du Livret A, ouverte à toutes ; son bouton d'ouverture mène à /livret-a (protégée).
   // Menu Livret A : version publique pour les visiteurs sans session ; connectée, version de l'espace (plus bas).
   { path: 'epargne/livret-a', canMatch: [visiteur], loadComponent: () => import('./livret-a/presentation-livret-a').then((m) => m.PresentationLivretA) },
+  // CU-548 (AV-18) : simulateur d'assurance vie de la landing page, sans connexion ; connectée, version de l'espace.
+  { path: 'simulateur-assurance-vie', canMatch: [visiteur], loadComponent: () => import('./simulateur-av/simulateur-av-page').then((m) => m.SimulateurAvPage) },
   { path: 'mentions-legales', component: PageInfo, data: { titre: 'Mentions légales' } },
   { path: 'protection-des-donnees', component: PageInfo, data: { titre: 'Politique de protection des données' } },
   { path: 'accessibilite', component: PageInfo, data: { titre: 'Accessibilité' } },
@@ -183,6 +185,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     path: 'simulateur-credit',
     loadComponent: () => import('./credit/simulateur-credit-page').then((m) => m.SimulateurCreditPage),
     data: ariane({ rubrique: 'Simulateurs', page: 'Simuler un crédit', retour: { libelle: 'Simulateurs', lien: '/espace', fragment: 'simulateurs' } }),
+  },
+  // CU-548 / CU-549 : simulateur d'assurance vie, bouton de la rubrique Simulateurs et lien « Simuler » de Découvrir.
+  {
+    path: 'simulateur-assurance-vie',
+    loadComponent: () => import('./simulateur-av/simulateur-av-page').then((m) => m.SimulateurAvPage),
+    data: { ...ariane({ rubrique: 'Simulateurs', page: 'Simuler mon assurance vie', retour: { libelle: 'Simulateurs', lien: '/espace', fragment: 'simulateurs' } }), dansEspace: true },
   },
   // CU-363 : déclarer ses revenus et ses charges, lien « Déclarer mes revenus et mes charges » du simulateur de crédit.
   {

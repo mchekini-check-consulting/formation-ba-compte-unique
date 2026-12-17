@@ -140,3 +140,26 @@ describe('DecouvertePage (CU-311, CU-331)', () => {
     expect(page.querySelector('[data-test="continuer"]')).toBeNull();
   });
 });
+
+// CU-548 (BA, 17/12/2026) : lien « Simuler » de Découvrir l'assurance vie vers le simulateur (« Bientôt » s'il n'est pas livré).
+describe('DecouvertePage : lien « Simuler » (CU-548)', () => {
+  it('assurance vie : « Simuler » ouvre le simulateur quand il est livré, « Bientôt » sinon ; rien pour le PER', async () => {
+    const { fixture, http, page } = await ouvrirPage(etat(doc('DIC'), doc('FICHE_PRODUIT'), 'AV'), 'AV');
+    http.match('/api/backend/fonctionnalites').forEach((r) => r.flush({ 'simulateur-av': true }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(page.querySelector('[data-test="simuler"] a')?.getAttribute('href')).toBe('/simulateur-assurance-vie');
+    TestBed.resetTestingModule();
+
+    const per = await ouvrirPage(etat(doc('DIC'), doc('FICHE_PRODUIT')));
+    expect(per.page.querySelector('[data-test="simuler"]')).toBeNull();
+  });
+
+  it('simulateur pas encore livré : « Simuler » reste « Bientôt »', async () => {
+    const { fixture, http, page } = await ouvrirPage(etat(doc('DIC'), doc('FICHE_PRODUIT'), 'AV'), 'AV');
+    http.match('/api/backend/fonctionnalites').forEach((r) => r.flush({}));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(page.querySelector('[data-test="simuler"] [data-etat="bientot"]')).not.toBeNull();
+  });
+});

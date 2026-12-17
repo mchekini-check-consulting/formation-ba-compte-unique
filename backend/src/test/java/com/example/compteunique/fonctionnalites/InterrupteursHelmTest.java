@@ -31,7 +31,9 @@ class InterrupteursHelmTest {
 			// PER-08 (CU-315) : part déductible des versements PER et page « Ma situation fiscale » (PO, 04/12/2026).
 			"FONCTIONNALITE_SITUATION_FISCALE",
 			// CU-355 : page /simulateur-credit, rubrique Simulateurs (BA, 14/12/2026), activée en dev et qualif.
-			"FONCTIONNALITE_SIMULATEUR_CREDIT");
+			"FONCTIONNALITE_SIMULATEUR_CREDIT",
+			// CU-548 / CU-549 : simulateur d'assurance vie (BA, 17/12/2026), activé en dev et qualif.
+			"FONCTIONNALITE_SIMULATEUR_AV");
 
 	private static final Pattern INTERRUPTEUR = Pattern
 			.compile("- key: (FONCTIONNALITE_[A-Z_]+)\\s*\\n\\s*value: ([^\\n]+)");
@@ -78,6 +80,13 @@ class InterrupteursHelmTest {
 	@DisplayName("CU-355 : simulateur de crédit activé en dev et qualif, désactivé en preprod et prod")
 	void simulateurCreditHorsPreprodEtProd() throws IOException {
 		assertThat(interrupteurs().get("FONCTIONNALITE_SIMULATEUR_CREDIT"))
+				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
+	}
+
+	@Test
+	@DisplayName("CU-548 : simulateur d'assurance vie activé en dev et qualif, désactivé en preprod et prod")
+	void simulateurAvHorsPreprodEtProd() throws IOException {
+		assertThat(interrupteurs().get("FONCTIONNALITE_SIMULATEUR_AV"))
 				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
 	}
 

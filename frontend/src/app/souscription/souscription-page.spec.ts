@@ -6,6 +6,7 @@ import { vi } from 'vitest';
 import { EstimationFiscale } from '../fiscalite/fiscalite';
 import { DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EtatSouscription, Produit } from './souscription';
 import { SouscriptionPage, lireMontant } from './souscription-page';
+import { effacerSimulation, garderSimulation, lireSimulation } from '../simulateur-av/simulateur-av';
 
 const URL = '/api/backend/souscriptions';
 
@@ -385,5 +386,38 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
     bouton(page, 'nouvelle-demande').click();
     await rafraichir();
     expect(page.querySelector('[data-test="versement"]')).not.toBeNull();
+  });
+});
+
+// CU-548 scénario 6 (BA, 17/12/2026) : simulation d'assurance vie retrouvée à la souscription, puis effacée.
+describe('SouscriptionPage : simulation d’assurance vie gardée dans le navigateur (CU-548)', () => {
+  afterEach(() => effacerSimulation());
+
+  it('AV : encadré « Votre simulation », versement initial pré-rempli et modifiable, versement programmé rappelé', async () => {
+    garderSimulation({ versementInitial: 10000, versementProgramme: 100, frequence: 'MENSUELLE', dureeAns: 8, capital: 22000 });
+    const { page } = await ouvrirPage(etat({ produit: 'AV' }), 'AV');
+
+    const encadre = page.querySelector('[data-test="votre-simulation"]')!.textContent!.replace(/\s+/g, ' ');
+    expect(encadre).toContain('Capital estimé dans 8 ans : 22 000 €, avec un versement initial de 10 000 € et 100 € par mois.');
+    expect(page.querySelector('[data-test="programme-indisponible"]')?.textContent).toContain(
+      'Le versement programmé n’est pas encore disponible : le capital estimé suppose qu’il sera mis en place.');
+    expect(champ(page, 'montant').value).toBe('10000');
+  });
+
+  it('sans simulation (perdue, expirée) ou pour le PER : la souscription s’affiche normalement', async () => {
+    const { page } = await ouvrirPage(etat({ produit: 'AV' }), 'AV');
+    expect(page.querySelector('[data-test="votre-simulation"]')).toBeNull();
+    expect(champ(page, 'montant').value).toBe('');
+    TestBed.resetTestingModule();
+
+    garderSimulation({ versementInitial: 10000, versementProgramme: 0, frequence: 'AUCUNE', dureeAns: 8, capital: 13868 });
+    const per = await ouvrirPage(etat());
+    expect(per.page.querySelector('[data-test="votre-simulation"]')).toBeNull();
+  });
+
+  it('contrat d’assurance vie souscrit : la simulation est effacée du navigateur', async () => {
+    garderSimulation({ versementInitial: 10000, versementProgramme: 0, frequence: 'AUCUNE', dureeAns: 8, capital: 13868 });
+    await ouvrirPage(etat({ produit: 'AV', etape: 'SIGNEE', numeroContrat: 'AV-1A2B3C4D', montant: 10000 }), 'AV');
+    expect(lireSimulation()).toBeNull();
   });
 });

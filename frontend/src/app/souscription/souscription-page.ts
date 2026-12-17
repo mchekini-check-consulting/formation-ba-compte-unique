@@ -9,8 +9,9 @@ import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { EstimationFiscaleBloc } from '../fiscalite/estimation-fiscale';
 import { SignatureSms } from '../signature/signature-sms';
 import { Observable } from 'rxjs';
-import { eurosAuCentime } from '../livret-a/parametres';
+import { euros, eurosAuCentime } from '../livret-a/parametres';
 import { LIBELLES_FRAIS } from '../suivi/suivi';
+import { effacerSimulation, lireSimulation } from '../simulateur-av/simulateur-av';
 import { Beneficiaire, DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EtatSouscription, FRAIS_MIS_A_JOUR, ORIGINES, OrigineFonds, Produit, SouscriptionService } from './souscription';
 
 type ZoneErreur = 'page' | 'versement' | 'code';
@@ -110,6 +111,17 @@ const ligneComplete = (l: Ligne) =>
               }
             </section>
           } @else if (donnees()!.etape === 'VERSEMENT' || modification()) {
+            @if (simulation; as s) {
+              <!-- CU-548 scénario 6 : simulation gardée dans ce navigateur, versement initial pré-rempli. -->
+              <section class="info" data-test="votre-simulation">
+                <h2>Votre simulation</h2>
+                <p>Capital estimé dans {{ s.dureeAns }} ans : <strong>{{ euros(s.capital) }}</strong>, avec un versement initial de
+                  {{ euros(s.versementInitial) }}@if (s.frequence !== 'AUCUNE') {<span> et {{ euros(s.versementProgramme) }} par {{ s.frequence === 'MENSUELLE' ? 'mois' : 'trimestre' }}</span>}.</p>
+                @if (s.frequence !== 'AUCUNE') {
+                  <p data-test="programme-indisponible">Le versement programmé n’est pas encore disponible : le capital estimé suppose qu’il sera mis en place.</p>
+                }
+              </section>
+            }
             <form class="carte" data-test="versement" (submit)="continuer($event)">
               <h2>{{ textes.versement }}</h2>
               <p>Prélevé sur votre compte courant Hi-Tech Bank à la signature{{ textes.compartiment }}.</p>
@@ -226,7 +238,11 @@ export class SouscriptionPage {
   protected readonly origines = ORIGINES;
   protected readonly quotesParts = QUOTES_PARTS;
   protected readonly eurosAuCentime = eurosAuCentime;
+  /** Encadré « Votre simulation » : montants comme dans le simulateur (« 22 800 € »). */
+  protected readonly euros = euros;
   protected readonly libellesFrais = LIBELLES_FRAIS;
+  /** CU-548 : simulation d'assurance vie gardée dans ce navigateur (24 h) ; absente ou expirée : rien d'affiché. */
+  protected readonly simulation = this.produit === 'AV' ? lireSimulation() : null;
 
   /** « 0,70 % ». */
   protected taux(valeur: number): string {
@@ -421,6 +437,14 @@ export class SouscriptionPage {
       this.lignes.set((donnees.beneficiaires ?? []).map((b) => ({
         nom: b.nom, prenom: b.prenom, dateNaissance: b.dateNaissance, quotePart: String(b.quotePartPct).replace('.', ','),
       })));
+    }
+    if (donnees.etape === 'VERSEMENT' && donnees.montant === null && !this.montant().trim() && this.simulation) {
+      // CU-548 : versement initial simulé, modifiable ; une saisie déjà faite (brouillon) reste prioritaire.
+      this.montant.set(String(this.simulation.versementInitial).replace('.', ','));
+    }
+    if (donnees.etape === 'SIGNEE' && this.produit === 'AV') {
+      // CU-548 : contrat souscrit, la simulation gardée dans le navigateur est effacée.
+      effacerSimulation();
     }
   }
 }
