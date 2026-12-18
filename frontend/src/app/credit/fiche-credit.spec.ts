@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { choisirScenario, revenirAuCasNominal } from '../outils-test/scenarios';
-import { DEMANDE_IMPOSSIBLE, FicheCreditComponent, dateHeure } from './fiche-credit';
+import { DEMANDE_IMPOSSIBLE, FicheCreditComponent, SIGNATURE_IMPOSSIBLE, dateHeure } from './fiche-credit';
 
 const URL = '/api/backend/simulateur-credit/simulations/41/fiche';
 const FICHE = {
@@ -287,6 +287,81 @@ describe('Fiche d’information du crédit', () => {
     expect(texte('offre-pret')).toContain('Mon offre de prêt');
     expect(el('recevoir-offre')).toBeNull();
     http.verify();
+  });
+
+  // CU-369 : accepter et signer l'offre par code SMS.
+  const OFFRE_URL = `${DEMANDE}/offre`;
+
+  async function offreEnvoyee() {
+    const outils = await lue();
+    await outils.cliquer('faire-demande');
+    outils.http.expectOne(DEMANDE).flush({ ...ACCEPTEE, offre: OFFRE });
+    await outils.rafraichir();
+    return outils;
+  }
+
+  it('CU-369 critère 1 : code demandé, saisi, offre acceptée avec sa date et le délai de rétractation', async () => {
+    const { http, el, texte, cliquer, rafraichir } = await offreEnvoyee();
+    expect(el('code-signature')).toBeNull();
+    await cliquer('accepter-offre');
+    const code = http.expectOne(`${OFFRE_URL}/code`);
+    expect(code.request.method).toBe('POST');
+    expect(code.request.withCredentials).toBe(true);
+    code.flush({ ...OFFRE, codeEnvoyeLe: '2026-12-17T15:42:00+01:00' });
+    await rafraichir();
+    expect(el('accepter-offre')).toBeNull();
+
+    const champ = el<HTMLInputElement>('code-signature')!;
+    champ.value = '123456';
+    champ.dispatchEvent(new Event('input'));
+    await cliquer('signer-offre');
+    const signature = http.expectOne(`${OFFRE_URL}/signature`);
+    expect(signature.request.body).toEqual({ code: '123456' });
+    signature.flush({ ...OFFRE, statut: 'Acceptée', accepteeLe: '2026-12-17T15:46:00+01:00' });
+    await rafraichir();
+    expect(texte('offre-acceptee')).toBe(
+      'Votre offre est acceptée le 17/12/2026 à 15:46. Vous disposez de 14 jours calendaires pour vous rétracter.',
+    );
+    expect(el('signature-offre')).toBeNull();
+    expect(el('accepter-offre')).toBeNull();
+    http.verify();
+  });
+
+  it('CU-369 critères 2 à 4 : messages du serveur (code expiré, faux, blocage), nouveau code, erreur technique', async () => {
+    const { http, texte, cliquer, rafraichir } = await offreEnvoyee();
+    await cliquer('accepter-offre');
+    http.expectOne(`${OFFRE_URL}/code`).flush({ ...OFFRE, codeEnvoyeLe: '2026-12-17T15:42:00+01:00' });
+    await rafraichir();
+
+    for (const [statut, message] of [
+      [410, 'Code expiré, demandez-en un nouveau.'],
+      [400, 'Code incorrect : vérifiez-le ou demandez un nouveau code.'],
+      [423, 'Trois codes erronés : la signature est bloquée jusqu\'à 16 h 12.'],
+    ] as const) {
+      await cliquer('signer-offre');
+      http.expectOne(`${OFFRE_URL}/signature`).flush({ message }, { status: statut, statusText: 'Refus' });
+      await rafraichir();
+      expect(texte('erreur-signature')).toBe(message);
+    }
+
+    await cliquer('nouveau-code-offre');
+    http.expectOne(`${OFFRE_URL}/code`).flush({}, { status: 500, statusText: 'Erreur' });
+    await rafraichir();
+    expect(texte('erreur-signature')).toBe(SIGNATURE_IMPOSSIBLE);
+    await cliquer('nouveau-code-offre');
+    http.expectOne(`${OFFRE_URL}/code`).flush({ ...OFFRE, codeEnvoyeLe: '2026-12-17T15:50:00+01:00' });
+    await rafraichir();
+    expect(texte('erreur-signature')).toBeUndefined();
+    http.verify();
+  });
+
+  it('CU-369 : pas de signature pour une offre expirée ou bloquée', async () => {
+    const { http, el, cliquer, rafraichir } = await lue();
+    await cliquer('faire-demande');
+    http.expectOne(DEMANDE).flush({ ...ACCEPTEE, offre: { ...OFFRE, statut: 'Expirée', message: 'Cette offre a expiré le 30/12/2026 : faites une nouvelle demande.' } });
+    await rafraichir();
+    expect(el('accepter-offre')).toBeNull();
+    expect(el('signature-offre')).toBeNull();
   });
 
   it('CU-367 : taux non calculé', async () => {

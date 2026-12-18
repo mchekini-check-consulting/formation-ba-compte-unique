@@ -1,11 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { Observable } from 'rxjs';
 import { montant } from '../suivi/suivi';
 import { scenarioChoisi } from '../outils-test/scenarios';
-import { CAS_BANQUE_DE_FRANCE, DemandeCredit, FicheCredit, SimulateurCreditService } from './simulateur-credit';
+import { CAS_BANQUE_DE_FRANCE, DemandeCredit, FicheCredit, OffrePret, SimulateurCreditService } from './simulateur-credit';
 
 export const DEMANDE_IMPOSSIBLE = 'La demande n’a pas pu être envoyée. Réessayez.';
+export const SIGNATURE_IMPOSSIBLE = 'La signature n’a pas pu être traitée. Réessayez.';
 const OUVERTURE_IMPOSSIBLE = 'La fiche d’information n’a pas pu être ouverte. Réessayez.';
 const LECTURE_IMPOSSIBLE = 'La case n’a pas pu être enregistrée. Réessayez.';
 
@@ -99,6 +101,28 @@ export function dateHeure(iso: string): string {
                     Une copie de votre offre est disponible dans <a routerLink="/espace" fragment="documents">Mes documents</a>.
                   </p>
                 }
+                @if (o.statut === 'Acceptée') {
+                  <p class="info" role="status" data-test="offre-acceptee">
+                    Votre offre est acceptée le {{ quand(o.accepteeLe!) }}. Vous disposez de 14 jours calendaires pour vous rétracter.
+                  </p>
+                } @else if (o.statut === 'Envoyée') {
+                  @if (o.codeEnvoyeLe) {
+                    <div class="signature" data-test="signature-offre">
+                      <label for="code-offre">Code reçu par SMS (valable 5 minutes)</label>
+                      <input id="code-offre" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
+                        data-test="code-signature" [value]="code()" (input)="code.set($any($event.target).value)" />
+                      <div class="actions">
+                        <button class="btn p" type="button" data-test="signer-offre" [disabled]="envoi()" (click)="signer()">Signer</button>
+                        <button class="btn" type="button" data-test="nouveau-code-offre" [disabled]="envoi()" (click)="envoyerCode()">Recevoir un nouveau code</button>
+                      </div>
+                    </div>
+                  } @else {
+                    <button class="btn p" type="button" data-test="accepter-offre" [disabled]="envoi()" (click)="envoyerCode()">Accepter et signer mon offre</button>
+                  }
+                }
+                @if (erreurSignature()) {
+                  <p class="alerte" role="alert" data-test="erreur-signature">{{ erreurSignature() }}</p>
+                }
                 <p class="aide">Version {{ o.version }} : document provisoire.</p>
               }
             </section>
@@ -154,6 +178,9 @@ export function dateHeure(iso: string): string {
     .info { padding: 10px 14px; border-radius: 10px; background: #eef6ff; }
     .recap { display: grid; gap: 8px; justify-items: start; }
     .offre { display: grid; gap: 8px; justify-items: start; padding: 14px 16px; border: 1px solid #e5eaf3; border-radius: 12px; background: #fff; }
+    .signature { display: grid; gap: 6px; }
+    .signature input { font: inherit; padding: 9px 11px; border: 1px solid #b9c4d6; border-radius: 8px; max-width: 160px; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; }
     h4 { margin: 0; }
     @media (max-width: 560px) { dl { grid-template-columns: 1fr; } }
   `,
@@ -170,6 +197,8 @@ export class FicheCreditComponent {
   protected readonly recapitulatif = signal(false);
   protected readonly demandeFaite = signal<DemandeCredit | null>(null);
   protected readonly refusDemande = signal<{ message: string; lien: string | null } | null>(null);
+  protected readonly code = signal('');
+  protected readonly erreurSignature = signal('');
   protected readonly quand = dateHeure;
   protected readonly euros = montant;
   protected readonly pourcent = pct;
@@ -218,6 +247,32 @@ export class FicheCreditComponent {
   /** CU-367 critère 5 : explication écrite d'un refus, déposée dans « Mes documents ». */
   protected expliquer(): void {
     this.envoyerDemande(this.service.demanderExplication(this.simulationId()), (d) => this.demandeFaite.set(d));
+  }
+
+  /** CU-369 : « Accepter et signer mon offre » ou « Recevoir un nouveau code ». */
+  protected envoyerCode(): void {
+    this.code.set('');
+    this.signature(this.service.envoyerCodeOffre(this.simulationId()));
+  }
+
+  /** CU-369 : « Signer » avec le code reçu par SMS. */
+  protected signer(): void {
+    this.signature(this.service.signerOffre(this.simulationId(), this.code()));
+  }
+
+  private signature(appel: Observable<OffrePret>): void {
+    this.envoi.set(true);
+    this.erreurSignature.set('');
+    appel.subscribe({
+      next: (offre) => {
+        this.envoi.set(false);
+        this.demandeFaite.update((d) => (d ? { ...d, offre } : d));
+      },
+      error: (refus: HttpErrorResponse) => {
+        this.envoi.set(false);
+        this.erreurSignature.set(refus.error?.message ?? SIGNATURE_IMPOSSIBLE);
+      },
+    });
   }
 
   /** « 27,9 % », « 35 % ». */

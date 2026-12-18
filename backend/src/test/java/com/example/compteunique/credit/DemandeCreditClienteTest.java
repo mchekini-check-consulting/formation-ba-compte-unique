@@ -295,8 +295,8 @@ class DemandeCreditClienteTest {
 			return true;
 		});
 		OffresPret.Offre offre = new OffresPret.Offre("Envoyée", new BigDecimal("10000"), 60, null, null, null, null,
-				null, null, null, null, null, "v", null);
-		when(offres.vue(any())).thenReturn(Optional.of(offre));
+				null, null, null, null, null, "v", null, null, null);
+		when(offres.vue(any(DemandeCredit.class))).thenReturn(Optional.of(offre));
 
 		var demande = service.demander(JETON, SIMULATION, null);
 

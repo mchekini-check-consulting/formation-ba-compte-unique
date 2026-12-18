@@ -19,6 +19,7 @@ public class OffrePret {
 
 	static final String ENVOYEE = "ENVOYEE";
 	static final String BLOQUEE = "BLOQUEE";
+	static final String ACCEPTEE = "ACCEPTEE";
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -69,7 +70,81 @@ public class OffrePret {
 	@Column(name = "expire_le")
 	private OffsetDateTime expireLe;
 
+	// CU-369 (V66) : signature par code SMS (empreinte seulement, jamais le code).
+	@Column(name = "code_hache", length = 100)
+	private String codeHache;
+
+	@Column(name = "code_envoye_le")
+	private OffsetDateTime codeEnvoyeLe;
+
+	@Column(name = "codes_faux", nullable = false)
+	private int codesFaux;
+
+	@Column(name = "bloquee_jusqu_au")
+	private OffsetDateTime bloqueeJusquAu;
+
+	@Column(name = "acceptee_le")
+	private OffsetDateTime accepteeLe;
+
 	protected OffrePret() {
+	}
+
+	/** CU-369 : vrai pendant le blocage de 30 minutes qui suit le 3e code erroné. */
+	boolean estBloqueeSignature(OffsetDateTime maintenant) {
+		return bloqueeJusquAu != null && maintenant.isBefore(bloqueeJusquAu);
+	}
+
+	/** CU-369 : nouveau code envoyé ; un blocage terminé remet le compteur de codes erronés à zéro. */
+	void codeEnvoye(String empreinte, OffsetDateTime le) {
+		if (bloqueeJusquAu != null) {
+			bloqueeJusquAu = null;
+			codesFaux = 0;
+		}
+		codeHache = empreinte;
+		codeEnvoyeLe = le;
+	}
+
+	void codeExpire() {
+		codeHache = null;
+		codeEnvoyeLe = null;
+	}
+
+	void codeFaux() {
+		codesFaux++;
+	}
+
+	/** CU-369 : 3e code erroné, le code est annulé et la signature bloquée pour la durée donnée. */
+	void bloquer(OffsetDateTime maintenant, java.time.Duration duree) {
+		codesFaux++;
+		codeExpire();
+		bloqueeJusquAu = maintenant.plus(duree);
+	}
+
+	/** CU-369 : bon code, offre acceptée. */
+	void accepter(OffsetDateTime le) {
+		codeExpire();
+		statut = ACCEPTEE;
+		accepteeLe = le;
+	}
+
+	public String getCodeHache() {
+		return codeHache;
+	}
+
+	public OffsetDateTime getCodeEnvoyeLe() {
+		return codeEnvoyeLe;
+	}
+
+	public int getCodesFaux() {
+		return codesFaux;
+	}
+
+	public OffsetDateTime getBloqueeJusquAu() {
+		return bloqueeJusquAu;
+	}
+
+	public OffsetDateTime getAccepteeLe() {
+		return accepteeLe;
 	}
 
 	/** Offre préparée depuis la demande et sa simulation ; envoyee() ou bloquee() ensuite. */

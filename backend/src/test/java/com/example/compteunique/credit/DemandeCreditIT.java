@@ -55,6 +55,9 @@ class DemandeCreditIT {
 	@MockitoBean
 	private BanqueDeFrance banqueDeFrance;
 
+	@Autowired
+	private com.example.compteunique.messagerie.Messagerie messagerie;
+
 	private Cookie session(String identifiant) {
 		return new Cookie(ConnexionController.COOKIE_SESSION,
 				connexion.connecter(identifiant, "Demo-Connexion1!", null).jetonSession());
@@ -108,6 +111,23 @@ class DemandeCreditIT {
 				"select count(*) from document_signe where type = 'OFFRE_PRET'", Integer.class)).isEqualTo(1);
 		mvc.perform(get(demande).cookie(session)).andExpect(status().isOk())
 				.andExpect(jsonPath("$.offre.statut", is("Envoyée")));
+		// CU-369 : code SMS, code faux refusé, bon code : offre acceptée et copie signée dans « Mes documents ».
+		mvc.perform(post(demande + "/offre/code").cookie(session)).andExpect(status().isOk())
+				.andExpect(jsonPath("$.codeEnvoyeLe").isNotEmpty());
+		java.util.regex.Matcher sms = java.util.regex.Pattern.compile("(\\d{6})")
+				.matcher(messagerie.dernier(com.example.compteunique.messagerie.Canal.SMS).orElseThrow().getTexte());
+		org.assertj.core.api.Assertions.assertThat(sms.find()).isTrue();
+		String code = sms.group(1);
+		String faux = code.equals("000000") ? "111111" : "000000";
+		mvc.perform(post(demande + "/offre/signature").cookie(session).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"code\": \"" + faux + "\"}")).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.message", is(SignatureOffrePret.CODE_INCORRECT)));
+		mvc.perform(post(demande + "/offre/signature").cookie(session).contentType(MediaType.APPLICATION_JSON)
+				.content("{\"code\": \"" + code + "\"}")).andExpect(status().isOk())
+				.andExpect(jsonPath("$.statut", is("Acceptée"))).andExpect(jsonPath("$.accepteeLe").isNotEmpty());
+		org.assertj.core.api.Assertions.assertThat(base.queryForObject(
+				"select count(*) from document_signe where type = 'OFFRE_PRET_ACCEPTEE'", Integer.class)).isEqualTo(1);
+		mvc.perform(get(demande).cookie(session)).andExpect(jsonPath("$.offre.statut", is("Acceptée")));
 		mvc.perform(post(demande + "/explication").cookie(session)).andExpect(status().isConflict())
 				.andExpect(jsonPath("$.message", is(DemandeCreditCliente.EXPLICATION_IMPOSSIBLE)));
 

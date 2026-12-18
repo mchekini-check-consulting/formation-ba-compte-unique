@@ -6,7 +6,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.Optional;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+
+import com.example.compteunique.beneficiaire.DemandeRefusee;
 
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.documents.MesDocuments;
@@ -22,7 +25,7 @@ import com.example.compteunique.logging.Loggable;
  * total, montant total dû, délai de rétractation de 14 jours. TAEG au-dessus du taux d'usure en vigueur (CU-374) :
  * offre « Bloquée », rien n'est envoyé, anomalie dans les logs métier. Sinon « Envoyée », valable 15 jours (date
  * métier), copie dans « Mes documents ». Une offre envoyée depuis plus de 15 jours est « Expirée » ; le refus de signer
- * une offre expirée viendra avec la signature (CU-369, {@link #exigerValide}).
+ * une offre expirée est fait à la signature (CU-369, {@link #exigerValide}).
  */
 @Service
 @Loggable
@@ -30,25 +33,18 @@ public class OffresPret {
 
 	static final String EN_VERIFICATION = "Votre offre est en cours de vérification par nos services.";
 	static final String EXPIREE = "Cette offre a expiré le %s : faites une nouvelle demande.";
+	static final String DEJA_ACCEPTEE = "Votre offre est déjà acceptée.";
 
 	private static final DateTimeFormatter JOUR = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.FRENCH);
 
-	/** Offre affichée ; statut « Envoyée », « Expirée » ou « Bloquée » (alors sans conditions ni dates). */
+	/**
+	 * Offre affichée ; statut « Envoyée », « Expirée », « Acceptée » (CU-369, accepteeLe) ou « Bloquée » (alors sans
+	 * conditions ni dates). codeEnvoyeLe : code de signature en cours (CU-369).
+	 */
 	public record Offre(String statut, BigDecimal montant, Integer dureeMois, BigDecimal mensualite,
 			BigDecimal tauxNominalPct, BigDecimal tauxAssurancePct, BigDecimal taegPct, BigDecimal coutTotal,
 			BigDecimal montantTotalDu, OffsetDateTime envoyeeLe, OffsetDateTime expireLe, String retractation,
-			String version, String message) {
-	}
-
-	/** Offre expirée : une nouvelle demande est nécessaire (CU-369). */
-	public static class OffreExpiree extends RuntimeException {
-
-		private static final long serialVersionUID = 1L;
-
-		OffreExpiree(String message) {
-			super(message);
-		}
-
+			String version, String message, OffsetDateTime accepteeLe, OffsetDateTime codeEnvoyeLe) {
 	}
 
 	private final OffrePretRepository offres;
@@ -91,25 +87,32 @@ public class OffresPret {
 		return offres.findByDemandeId(demande.getId()).map(this::vue);
 	}
 
-	/** CU-369 : refuse d'accepter une offre bloquée ou expirée. */
+	/** CU-368 critère 3 et CU-369 : seule une offre envoyée, non expirée et pas encore acceptée peut être signée. */
 	void exigerValide(OffrePret offre) {
+		if (OffrePret.ACCEPTEE.equals(offre.getStatut())) {
+			throw new DemandeRefusee(HttpStatus.CONFLICT, DEJA_ACCEPTEE);
+		}
 		Offre vue = vue(offre);
 		if (vue.message() != null) {
-			throw new OffreExpiree(vue.message());
+			throw new DemandeRefusee(HttpStatus.CONFLICT, vue.message());
 		}
 	}
 
-	private Offre vue(OffrePret o) {
+	Offre vue(OffrePret o) {
 		if (OffrePret.BLOQUEE.equals(o.getStatut())) {
 			return new Offre("Bloquée", null, null, null, null, null, null, null, null, null, null, null,
-					o.getVersion(), EN_VERIFICATION);
+					o.getVersion(), EN_VERIFICATION, null, null);
 		}
+		boolean acceptee = OffrePret.ACCEPTEE.equals(o.getStatut());
 		boolean expiree = o.estExpiree(maintenant());
-		return new Offre(expiree ? "Expirée" : "Envoyée", o.getMontant(), o.getDureeMois(), o.getMensualite(),
-				o.getTauxNominal(), o.getTauxAssurance(), o.getTaeg(), o.getCoutTotal(), o.getMontantTotalDu(),
+		String statut = acceptee ? "Acceptée" : expiree ? "Expirée" : "Envoyée";
+		return new Offre(statut, o.getMontant(), o.getDureeMois(), o.getMensualite(), o.getTauxNominal(),
+				o.getTauxAssurance(), o.getTaeg(), o.getCoutTotal(), o.getMontantTotalDu(),
 				DateMetier.heureDeParis(o.getEnvoyeeLe()), DateMetier.heureDeParis(o.getExpireLe()),
 				OffrePretTexte.RETRACTATION, o.getVersion(),
-				expiree ? EXPIREE.formatted(DateMetier.heureDeParis(o.getExpireLe()).format(JOUR)) : null);
+				expiree ? EXPIREE.formatted(DateMetier.heureDeParis(o.getExpireLe()).format(JOUR)) : null,
+				acceptee ? DateMetier.heureDeParis(o.getAccepteeLe()) : null,
+				o.getCodeEnvoyeLe() == null ? null : DateMetier.heureDeParis(o.getCodeEnvoyeLe()));
 	}
 
 	private OffsetDateTime maintenant() {

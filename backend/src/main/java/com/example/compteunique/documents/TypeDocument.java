@@ -9,6 +9,9 @@ public enum TypeDocument {
 	EXPLICATION_REFUS_CREDIT,
 
 	/** CU-368 : offre de prêt personnel envoyée (signeLe = date d'envoi). */
-	OFFRE_PRET
+	OFFRE_PRET,
+
+	/** CU-369 : offre de prêt acceptée et signée par code SMS (signeLe = date d'acceptation). */
+	OFFRE_PRET_ACCEPTEE
 
 }
