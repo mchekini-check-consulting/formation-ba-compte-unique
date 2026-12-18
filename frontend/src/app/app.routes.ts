@@ -95,6 +95,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     data: ariane({ rubrique: 'Mes comptes et contrats', parent: { libelle: 'Mes comptes', lien: '/comptes' }, page: 'Détail du compte', retour: { libelle: 'Mes comptes', lien: '/comptes' } }),
   },
   // CU-11 : ouverte par les boutons « Faire un virement » de l'espace.
+  // CU-356, CU-358, CU-359, CU-364 : Mon patrimoine (vue 360), entrée « Mon patrimoine » du menu (FONCTIONNALITE_PATRIMOINE).
+  {
+    path: 'patrimoine',
+    loadComponent: () => import('./patrimoine/patrimoine-page').then((m) => m.PatrimoinePage),
+    data: ariane({ rubrique: 'Mes comptes et contrats', page: 'Mon patrimoine', retour: ACCUEIL }),
+  },
   { path: 'versement', component: VersementPage, data: ariane({ rubrique: 'Virements et bénéficiaires', page: 'Faire un virement', retour: ACCUEIL }) },
   // CU-146 : rubrique « Mes bénéficiaires ».
   {

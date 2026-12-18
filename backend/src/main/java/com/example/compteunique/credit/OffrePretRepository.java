@@ -1,6 +1,8 @@
 package com.example.compteunique.credit;
 
+import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 
@@ -8,5 +10,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
 public interface OffrePretRepository extends JpaRepository<OffrePret, Long> {
 
 	Optional<OffrePret> findByDemandeId(Long demandeId);
+
+	/** CU-354 : offres de la cliente, pour la vue 360. */
+	List<OffrePret> findByCustomerIdOrderByIdAsc(UUID customerId);
 
 }

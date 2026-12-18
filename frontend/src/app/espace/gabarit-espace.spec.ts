@@ -7,7 +7,7 @@ import { vi } from 'vitest';
 import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
 import { ProfilService } from '../profil/profil';
 import { SuiviSession } from '../session/suivi-session';
-import { Ariane, GabaritEspace, MENU } from './gabarit-espace';
+import { Ariane, GabaritEspace, MENU, depuisPatrimoine } from './gabarit-espace';
 
 @Component({ template: '<p class="contenu">Contenu</p>' })
 class PageTest {}
@@ -165,5 +165,29 @@ describe('GabaritEspace', () => {
     etats.next({ 'outils-test': true });
     const { page } = await ouvrir('/espace');
     expect(page.querySelector('[data-test="outils-test"]')?.getAttribute('href')).toBe('/test');
+  });
+
+  it('CU-354 : « Mon patrimoine » mène à /patrimoine si son interrupteur est activé, à la rubrique de l’accueil sinon', async () => {
+    const lien = (page: HTMLElement) =>
+      [...page.querySelectorAll<HTMLAnchorElement>('aside nav a')].find((a) => a.textContent?.includes('Mon patrimoine'))?.getAttribute('href');
+    const { harness, page } = await ouvrir('/espace');
+    expect(lien(page)).toBe('/espace#patrimoine');
+
+    etats.next({ patrimoine: true });
+    harness.detectChanges();
+    expect(lien(page)).toBe('/patrimoine');
+  });
+
+  it('CU-359 règle 2 : page ouverte depuis Mon patrimoine → « ← Retour » et fil d’Ariane ramènent au produit dans /patrimoine', async () => {
+    const { page: versement } = await ouvrir('/versement?patrimoine=produit-COMPTE_COURANT-42');
+    expect(versement.querySelector('a.retour')?.getAttribute('href')).toBe('/patrimoine#produit-COMPTE_COURANT-42');
+    expect([...versement.querySelectorAll('.ariane li')].map((li) => li.textContent?.trim())).toEqual([
+      'Accueil', 'Virements et bénéficiaires', 'Mon patrimoine', 'Faire un virement',
+    ]);
+  });
+
+  it('CU-359 : sans paramètre « patrimoine », le retour de la page est inchangé', () => {
+    expect(depuisPatrimoine(VIREMENT, null)).toBe(VIREMENT);
+    expect(depuisPatrimoine(null, 'produit-PER-1')).toBeNull();
   });
 });

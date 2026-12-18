@@ -55,6 +55,8 @@ export const FONCTIONNALITES = {
   'situation-fiscale': { lien: '/situation-fiscale', phrase: 'Renseignez votre plafond d’épargne retraite et votre TMI : disponible prochainement.' },
   // PER-12 (CU-319) et AV-08 (CU-339) : arbitrer entre fonds en euros et unités de compte.
   arbitrage: { phrase: 'Arbitrez entre fonds en euros et unités de compte : disponible prochainement.' },
+  // CU-354 : page /patrimoine (vue 360, lot V1, BA 18/12/2026), entrée « Mon patrimoine » du menu.
+  patrimoine: { lien: '/patrimoine', phrase: 'Voyez tout votre patrimoine sur une seule page : disponible prochainement.' },
   // D4 : outils de test (dev et qualif), portés par l'entrée « Outils de test » du menu.
   'outils-test': { lien: '/test', phrase: 'Outils de test : réservés aux environnements de test.' },
 } satisfies Record<string, Fonctionnalite>;

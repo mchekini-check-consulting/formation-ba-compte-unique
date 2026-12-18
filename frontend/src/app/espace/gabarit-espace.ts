@@ -1,7 +1,7 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, ActivatedRouteSnapshot, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { filter, map, skip } from 'rxjs';
+import { filter, skip } from 'rxjs';
 import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
 import { ProfilService } from '../profil/profil';
@@ -67,6 +67,22 @@ export const MENU: RubriqueMenu[] = [
   },
 ];
 
+/**
+ * CU-359 règle 2 : page d'un produit ouverte depuis Mon patrimoine (?patrimoine=<ancre du produit>) : « ← Retour » et
+ * le fil d'Ariane ramènent à /patrimoine, sur ce produit.
+ */
+export function depuisPatrimoine(ariane: Ariane | null, ancre: string | null): Ariane | null {
+  const patrimoine = { libelle: 'Mon patrimoine', lien: '/patrimoine' };
+  return ariane && ancre ? { ...ariane, parent: patrimoine, retour: { ...patrimoine, fragment: ancre } } : ariane;
+}
+
+/** CU-354 : avec FONCTIONNALITE_PATRIMOINE, « Mon patrimoine » mène à la page /patrimoine (sinon : rubrique de l'accueil). */
+export function menuDeLEspace(patrimoine: boolean): RubriqueMenu[] {
+  return patrimoine
+    ? MENU.map((r) => ({ ...r, entrees: r.entrees?.map((e) => (e.libelle === 'Mon patrimoine' ? { libelle: e.libelle, lien: '/patrimoine' } : e)) }))
+    : MENU;
+}
+
 /** Données de route d'une page de l'espace : fil d'Ariane et cible du bouton retour. */
 export interface Ariane {
   /** Rubrique du menu, puis éventuelle page parente (lien), puis la page. */
@@ -91,7 +107,7 @@ export interface Ariane {
       <aside>
         <a class="logo" routerLink="/espace">Hi-Tech<span>Bank</span></a>
         <nav aria-label="Menu de mon espace">
-          @for (r of menu; track r.titre) {
+          @for (r of menu(); track r.titre) {
             @if (r.lien; as e) {
               <a [routerLink]="e.lien" [fragment]="e.fragment" [queryParams]="e.queryParams"
                  routerLinkActive="actif" ariaCurrentWhenActive="page" [routerLinkActiveOptions]="exact"><i></i>{{ e.libelle }}</a>
@@ -176,8 +192,9 @@ export class GabaritEspace {
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
-  protected readonly menu = MENU;
-  protected readonly outilsTest = toSignal(inject(FonctionnalitesService).etats().pipe(map((e) => !!e['outils-test'])), { initialValue: false });
+  private readonly etats = toSignal(inject(FonctionnalitesService).etats(), { initialValue: {} as Record<string, boolean> });
+  protected readonly menu = computed(() => menuDeLEspace(!!this.etats()['patrimoine']));
+  protected readonly outilsTest = computed(() => !!this.etats()['outils-test']);
   protected readonly exact = { paths: 'exact', fragment: 'exact', queryParams: 'subset', matrixParams: 'ignored' } as const;
   protected readonly identifiant = signal('');
   protected readonly prenom = signal('');
@@ -231,7 +248,7 @@ export class GabaritEspace {
     while (page?.firstChild) {
       page = page.firstChild;
     }
-    this.ariane.set((page?.data['ariane'] as Ariane | undefined) ?? null);
+    this.ariane.set(depuisPatrimoine((page?.data['ariane'] as Ariane | undefined) ?? null, page?.queryParamMap.get('patrimoine') ?? null));
     this.chemin.set('/' + (page?.pathFromRoot ?? []).flatMap((r) => r.url.map((s) => s.path)).join('/'));
     this.produit.set(page?.queryParamMap.get('produit') ?? null);
   }

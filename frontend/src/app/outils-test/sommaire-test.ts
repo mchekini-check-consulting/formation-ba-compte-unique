@@ -56,6 +56,12 @@ export const PAGES_DE_TEST: { parcours: string; note?: string; pages: PageDeTest
     ],
   },
   {
+    parcours: 'Mon patrimoine',
+    pages: [
+      { lien: '/test/scenarios', ancre: 'panne-patrimoine', libelle: 'Source indisponible (compte, Livret A, placements, crédits) pour une cliente' },
+    ],
+  },
+  {
     parcours: 'Gestion et supports',
     pages: [
       { lien: '/test/catalogue', libelle: 'Catalogue des unités de compte (batch de nuit, relances, rattrapage)' },
