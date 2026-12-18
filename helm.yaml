@@ -245,6 +245,9 @@ applications:
       # PER-12 (CU-319) et AV-08 (CU-339) : boutons « Arbitrer » d'un contrat.
       - key: FONCTIONNALITE_ARBITRAGE
         value: "false"
+      # CU-354 (vue 360, lot V1) : page /patrimoine et résumé « Mon patrimoine » de l'espace, en dev et qualif.
+      - key: FONCTIONNALITE_PATRIMOINE
+        value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
       # D4 : entrée « Outils de test » et pages /test/... en dev et qualif seulement.
       - key: FONCTIONNALITE_OUTILS_TEST
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}

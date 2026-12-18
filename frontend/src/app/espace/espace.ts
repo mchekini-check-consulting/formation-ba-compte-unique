@@ -22,6 +22,8 @@ import {
 import { DocumentResume, DocumentsService, jourDeSignature, libelleDate } from '../documents/documents';
 import { CREDITS, EPARGNE, Produit } from './produits';
 import { SuiviService, Valorisation, jourMois, montant } from '../suivi/suivi';
+import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
+import { PatrimoineService, TOTAL_INDISPONIBLE, VuePatrimoine } from '../patrimoine/patrimoine';
 
 type EtatComptes = { lu: false } | { lu: true; erreur: boolean; comptes: Compte[] };
 
@@ -48,6 +50,14 @@ export class Espace {
   /** AV-09 / PER-10 : valeur de chaque contrat (null tant qu'elle n'est pas lue, [] si indisponible). */
   private readonly valorisations = signal<Valorisation[] | null>(null);
   private readonly etat = signal<EtatComptes>({ lu: false });
+  private readonly fonctionnalites = inject(FonctionnalitesService);
+  private readonly patrimoines = inject(PatrimoineService);
+  /** CU-354 : résumé de Mon patrimoine (FONCTIONNALITE_PATRIMOINE) ; null tant qu'il n'est pas lu. */
+  protected readonly patrimoineActif = signal(false);
+  protected readonly patrimoine = signal<VuePatrimoine | null>(null);
+  protected readonly erreurPatrimoine = signal(false);
+  protected readonly totalIndisponible = TOTAL_INDISPONIBLE;
+  protected readonly montantEuros = montant;
 
   /** CU-24 et PO 28/11 : taux du fonds en euros du PER et de l'assurance vie (paramètres publics), absents tant qu'ils ne sont pas lus. */
   private readonly fondsEuros = signal<{ PER: TauxAffiche | null; AV: TauxAffiche | null }>({ PER: null, AV: null });
@@ -151,6 +161,12 @@ export class Espace {
           error: () => undefined,
         });
         this.documents.mesDocuments().subscribe({ next: (d) => this.documentsSignes.set(d), error: () => undefined });
+        this.fonctionnalites.etats().subscribe((etats) => {
+          this.patrimoineActif.set(!!etats['patrimoine']);
+          if (etats['patrimoine']) {
+            this.patrimoines.lire().subscribe({ next: (v) => this.patrimoine.set(v), error: () => this.erreurPatrimoine.set(true) });
+          }
+        });
       },
       error: () => undefined,
     });

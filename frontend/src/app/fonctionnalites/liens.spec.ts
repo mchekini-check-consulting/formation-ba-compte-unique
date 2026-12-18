@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { Route, provideRouter } from '@angular/router';
 import { Espace } from '../espace/espace';
-import { MENU } from '../espace/gabarit-espace';
+import { MENU, menuDeLEspace } from '../espace/gabarit-espace';
 import { PAGES_PUBLIQUES, routes } from '../app.routes';
 import { FONCTIONNALITES, Fonctionnalite } from './fonctionnalites';
 
@@ -32,7 +32,8 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
   });
 
   it('chaque page de la cliente est reliée au menu (sauf le détail d’un compte, ouvert depuis Mes comptes, le parcours de souscription et la copie d’un document signé)', () => {
-    const relies = new Set(MENU.flatMap((r) => (r.lien ? [r.lien] : (r.entrees ?? []))).map((e) => e.lien.replace(/^\//, '')));
+    // CU-354 : « Mon patrimoine » mène à /patrimoine quand son interrupteur est activé.
+    const relies = new Set(menuDeLEspace(true).flatMap((r) => (r.lien ? [r.lien] : (r.entrees ?? []))).map((e) => e.lien.replace(/^\//, '')));
     // Parcours : Découvrir puis Souscrire s'ouvrent depuis les cartes « Souscrire » de Produits à souscrire.
     // AV-09 / PER-10 : « Suivre mon contrat » s'ouvre depuis la ligne du contrat (Mes contrats).
     // AV-03 / PER-05 : « Verser » s'ouvre depuis la ligne du contrat, l'action rapide « Verser » et /gestion.

@@ -122,8 +122,8 @@
             </div>
           </div>
           @if (lu() && !sansCompte()) {
-            <div class="hero-art" aria-hidden="true">
-              <div class="float a">
+            <div class="hero-art">
+              <div class="float a" aria-hidden="true">
                 <div class="k">Solde du compte courant</div>
                 @if (solde(); as montant) {
                   <div class="v">{{ montant }}</div>
@@ -135,16 +135,35 @@
                 }
               </div>
               @if (statut()) {
-                <div class="float c">
+                <div class="float c" aria-hidden="true">
                   <div class="k">Statut du compte</div>
                   <div class="pill-ligne"><span class="pill" [class.off]="cloture()">{{ cloture() ? 'Compte clôturé' : 'Compte ouvert' }}</span></div>
                 </div>
               }
-              <div class="float b">
-                <div class="k">Patrimoine brut</div>
-                <div class="v petit">{{ solde() ?? '—' }}</div>
-                <div class="s">Votre compte courant, pour l'instant</div>
-              </div>
+              @if (patrimoineActif()) {
+                <!-- CU-358 : patrimoine net, même calcul que /patrimoine (BA, 18/12/2026). -->
+                <div class="float b" data-test="hero-patrimoine">
+                  <div class="k">Patrimoine net</div>
+                  @if (patrimoine(); as p) {
+                    @if (p.totaux; as t) {
+                      <div class="v petit" data-test="hero-net">{{ montantEuros(t.net) }}</div>
+                    } @else {
+                      <div class="v petit err" data-test="hero-indisponible">{{ totalIndisponible }}</div>
+                    }
+                  } @else if (erreurPatrimoine()) {
+                    <div class="v petit err">{{ totalIndisponible }}</div>
+                  } @else {
+                    <div class="v petit">…</div>
+                  }
+                  <a class="s" routerLink="/patrimoine">Voir mon patrimoine</a>
+                </div>
+              } @else {
+                <div class="float b" aria-hidden="true">
+                  <div class="k">Patrimoine brut</div>
+                  <div class="v petit">{{ solde() ?? '—' }}</div>
+                  <div class="s">Votre compte courant, pour l'instant</div>
+                </div>
+              }
             </div>
           }
         </div>
@@ -306,14 +325,32 @@
             <h2>Une vue complète de ce que vous possédez</h2>
             <p class="lead">Épargne, placements et compte courant apparaissent ensemble, avec vos crédits en cours.</p>
           </div>
-          <div class="donut-box">
-            <div class="legend">
-              <div><span><i class="navy"></i>Épargne</span><b>Aucun produit</b></div>
-              <div><span><i class="mint"></i>Placements</span><b>{{ contrats()?.length ? contrats()!.length + ' contrat(s)' + placements() : 'Aucun produit' }}</b></div>
-              <div><span><i class="amber"></i>Compte courant</span><b>{{ sansCompte() ? 'Aucun compte' : (solde() ?? '—') }}</b></div>
-              <div class="total"><span>Crédit restant dû</span><b>Aucun crédit</b></div>
+          @if (patrimoineActif()) {
+            <!-- CU-356 règle 1 : résumé de Mon patrimoine, plus aucune valeur écrite en dur. -->
+            <div class="donut-box" data-test="resume-patrimoine">
+              <div class="legend">
+                @if (patrimoine()?.totaux; as t) {
+                  <div class="total-net"><span>Patrimoine net</span><b>{{ montantEuros(t.net) }}</b></div>
+                  <div><span>Avoirs</span><b>{{ montantEuros(t.avoirs) }}</b></div>
+                  <div><span>Dettes</span><b>{{ montantEuros(t.dettes) }}</b></div>
+                } @else if (patrimoine() || erreurPatrimoine()) {
+                  <div><span>Patrimoine net</span><b class="err">{{ totalIndisponible }}</b></div>
+                } @else {
+                  <div><span>Patrimoine net</span><b>…</b></div>
+                }
+                <div class="total"><a routerLink="/patrimoine">Voir mon patrimoine</a></div>
+              </div>
             </div>
-          </div>
+          } @else {
+            <div class="donut-box">
+              <div class="legend">
+                <div><span><i class="navy"></i>Épargne</span><b>Aucun produit</b></div>
+                <div><span><i class="mint"></i>Placements</span><b>{{ contrats()?.length ? contrats()!.length + ' contrat(s)' + placements() : 'Aucun produit' }}</b></div>
+                <div><span><i class="amber"></i>Compte courant</span><b>{{ sansCompte() ? 'Aucun compte' : (solde() ?? '—') }}</b></div>
+                <div class="total"><span>Crédit restant dû</span><b>Aucun crédit</b></div>
+              </div>
+            </div>
+          }
         </div>
       </section>
 
