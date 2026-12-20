@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.logging.Loggable;
 
 /**
@@ -39,11 +40,15 @@ public class CreditsOffresPret implements CreditsCliente {
 				.toList();
 	}
 
-	// shortcut: la date de signature (acceptee_le) arrive avec CU-369 (PR 115) ; sur main aucune offre n'est ACCEPTEE.
-	// À la fusion de la PR 115, renvoyer DateMetier.heureDeParis(offre.getAccepteeLe()).toLocalDate().
-	// D'ici là, une offre acceptée sans date rend la rubrique Crédits indisponible : jamais de date fausse.
+	/**
+	 * Jour de signature (CU-369, acceptee_le), à Paris. Une offre acceptée sans date ne devrait pas exister : la
+	 * rubrique Crédits devient alors indisponible, jamais de date fausse.
+	 */
 	static LocalDate signeLe(OffrePret offre) {
-		throw new IllegalStateException("date de signature de l'offre pas encore disponible (CU-369)");
+		if (offre.getAccepteeLe() == null) {
+			throw new IllegalStateException("offre acceptée sans date de signature");
+		}
+		return DateMetier.heureDeParis(offre.getAccepteeLe()).toLocalDate();
 	}
 
 }

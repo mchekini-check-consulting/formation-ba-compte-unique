@@ -70,7 +70,7 @@ public class OffrePret {
 	@Column(name = "expire_le")
 	private OffsetDateTime expireLe;
 
-	// CU-369 (V66) : signature par code SMS (empreinte seulement, jamais le code).
+	// CU-369 (V67) : signature par code SMS (empreinte seulement, jamais le code).
 	@Column(name = "code_hache", length = 100)
 	private String codeHache;
 
