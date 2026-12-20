@@ -33,7 +33,11 @@ class InterrupteursHelmTest {
 			// CU-355 : page /simulateur-credit, rubrique Simulateurs (BA, 14/12/2026), activée en dev et qualif.
 			"FONCTIONNALITE_SIMULATEUR_CREDIT",
 			// CU-548 / CU-549 : simulateur d'assurance vie (BA, 17/12/2026), activé en dev et qualif.
-			"FONCTIONNALITE_SIMULATEUR_AV");
+			"FONCTIONNALITE_SIMULATEUR_AV",
+			// CU-555 à CU-557 : simulateur PER (BA, 17/12/2026), activé en dev et qualif.
+			"FONCTIONNALITE_SIMULATEUR_PER",
+			// CU-354 : page /patrimoine (vue 360, lot V1, BA 18/12/2026), activée en dev et qualif.
+			"FONCTIONNALITE_PATRIMOINE");
 
 	private static final Pattern INTERRUPTEUR = Pattern
 			.compile("- key: (FONCTIONNALITE_[A-Z_]+)\\s*\\n\\s*value: ([^\\n]+)");
@@ -49,11 +53,11 @@ class InterrupteursHelmTest {
 	}
 
 	@Test
-	@DisplayName("helm.yaml : 26 interrupteurs ; seuls ceux des fonctionnalités livrées peuvent être activés")
+	@DisplayName("helm.yaml : 27 interrupteurs ; seuls ceux des fonctionnalités livrées peuvent être activés")
 	void aucunBoutonBientotActive() throws IOException {
 		Map<String, String> valeurs = interrupteurs();
 
-		assertThat(valeurs).hasSize(26);
+		assertThat(valeurs).hasSize(27);
 		valeurs.forEach((cle, valeur) -> {
 			if (!LIVREES.contains(cle)) {
 				assertThat(valeur).as(cle + " : fonctionnalité sans page, interrupteur à laisser à \"false\"")
@@ -91,6 +95,13 @@ class InterrupteursHelmTest {
 	}
 
 	@Test
+	@DisplayName("CU-555 : simulateur PER activé en dev et qualif, désactivé en preprod et prod")
+	void simulateurPerHorsPreprodEtProd() throws IOException {
+		assertThat(interrupteurs().get("FONCTIONNALITE_SIMULATEUR_PER"))
+				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
+	}
+
+	@Test
 	@DisplayName("GL-01 (PO 03/12/2026, point 8) : répartition en gestion libre activée en dev et qualif seulement")
 	void repartitionGestionLibreHorsPreprodEtProd() throws IOException {
 		assertThat(interrupteurs().get("FONCTIONNALITE_REPARTITION_GESTION_LIBRE"))
@@ -101,6 +112,13 @@ class InterrupteursHelmTest {
 	@DisplayName("PER-08 (CU-315) : situation fiscale activée en dev et qualif seulement")
 	void situationFiscaleHorsPreprodEtProd() throws IOException {
 		assertThat(interrupteurs().get("FONCTIONNALITE_SITUATION_FISCALE"))
+				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
+	}
+
+	@Test
+	@DisplayName("CU-354 : Mon patrimoine activé en dev et qualif, désactivé en preprod et prod")
+	void patrimoineHorsPreprodEtProd() throws IOException {
+		assertThat(interrupteurs().get("FONCTIONNALITE_PATRIMOINE"))
 				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
 	}
 

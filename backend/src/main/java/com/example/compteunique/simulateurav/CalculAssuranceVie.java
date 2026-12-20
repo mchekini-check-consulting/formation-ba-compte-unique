@@ -107,7 +107,8 @@ public final class CalculAssuranceVie {
 		return initial + (pas > 0 && mois % pas == 0 ? e.versementProgramme() : 0);
 	}
 
-	private static double mensuel(double rendement, double frais) {
+	/** Croissance mensuelle avec frais composés, partagée avec le simulateur PER (CU-555). */
+	public static double mensuel(double rendement, double frais) {
 		return Math.pow(1 + rendement, 1.0 / MOIS) * Math.pow(1 - frais, 1.0 / MOIS);
 	}
 

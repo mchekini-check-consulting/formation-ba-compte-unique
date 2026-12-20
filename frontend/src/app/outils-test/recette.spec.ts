@@ -44,7 +44,7 @@ async function ouvrir<C>(composant: Type<C>) {
   const calendrier = http.match((q) => q.url === T + '/calendrier');
   calendrier.forEach((r) => r.flush([]));
   // CU-548 / CU-549 : et les paramètres datés du simulateur d'assurance vie (testés dans simulateur-av-test.spec.ts).
-  const simulateurAv = http.match((q) => q.url === T + '/simulateur-av');
+  const simulateurAv = http.match((q) => q.url === T + '/simulateur-av' || q.url === T + '/simulateur-per');
   simulateurAv.forEach((r) => r.flush({ fiscalite: [], simulateur: [] }));
   if (baremes.length || usure.length || credit.length || calendrier.length || simulateurAv.length) {
     await rafraichir();
@@ -73,10 +73,10 @@ async function ouvrir<C>(composant: Type<C>) {
 describe('Outils de recette', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
-  it('sommaire /test : 10 parcours ; chaque lien est une page existante', async () => {
+  it('sommaire /test : 11 parcours ; chaque lien est une page existante', async () => {
     const { page } = await ouvrir(SommaireTest);
     expect([...page.querySelectorAll('[data-test="pages"] h2')].map((h) => h.textContent)).toEqual([
-      'Ouverture de compte', 'Connexion', 'Livret A', 'Virements et bénéficiaires', 'Souscription PER et assurance vie',
+      'Ouverture de compte', 'Connexion', 'Livret A', 'Virements et bénéficiaires', 'Souscription PER et assurance vie', 'Mon patrimoine',
       'Gestion et supports', 'Situation fiscale (PER)', 'Placements (ordres, exécution, positions)', 'Paramètres et date métier', 'Journaux',
     ]);
     const chemins = routes.map((r) => '/' + r.path);

@@ -28,7 +28,8 @@ export const FONCTIONNALITES = {
   'demande-credit-conso': { phrase: 'Faites votre demande de crédit en ligne : disponible prochainement.' },
   'demande-credit-immo': { phrase: 'Faites votre demande de crédit immobilier en ligne : disponible prochainement.' },
   'demande-rachat-credits': { phrase: 'Faites votre demande de rachat de crédits en ligne : disponible prochainement.' },
-  'simulateur-per': { phrase: 'Simulez votre PER avant de souscrire : disponible prochainement.' },
+  // CU-555 à CU-557 : page /simulateur-per (BA, 17/12/2026).
+  'simulateur-per': { lien: '/simulateur-per', phrase: 'Simulez votre PER avant de souscrire : disponible prochainement.' },
   // CU-548 / CU-549 : page /simulateur-assurance-vie (BA, 17/12/2026).
   'simulateur-av': { lien: '/simulateur-assurance-vie', phrase:'Simulez votre assurance vie avant de souscrire : disponible prochainement.' },
   'document-convention': { phrase: 'Consultez votre convention en ligne : disponible prochainement.' },
@@ -54,6 +55,8 @@ export const FONCTIONNALITES = {
   'situation-fiscale': { lien: '/situation-fiscale', phrase: 'Renseignez votre plafond d’épargne retraite et votre TMI : disponible prochainement.' },
   // PER-12 (CU-319) et AV-08 (CU-339) : arbitrer entre fonds en euros et unités de compte.
   arbitrage: { phrase: 'Arbitrez entre fonds en euros et unités de compte : disponible prochainement.' },
+  // CU-354 : page /patrimoine (vue 360, lot V1, BA 18/12/2026), entrée « Mon patrimoine » du menu.
+  patrimoine: { lien: '/patrimoine', phrase: 'Voyez tout votre patrimoine sur une seule page : disponible prochainement.' },
   // D4 : outils de test (dev et qualif), portés par l'entrée « Outils de test » du menu.
   'outils-test': { lien: '/test', phrase: 'Outils de test : réservés aux environnements de test.' },
 } satisfies Record<string, Fonctionnalite>;

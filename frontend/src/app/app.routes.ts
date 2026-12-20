@@ -74,6 +74,8 @@ export const PAGES_PUBLIQUES: Routes = ([
   { path: 'epargne/livret-a', canMatch: [visiteur], loadComponent: () => import('./livret-a/presentation-livret-a').then((m) => m.PresentationLivretA) },
   // CU-548 (AV-18) : simulateur d'assurance vie de la landing page, sans connexion ; connectée, version de l'espace.
   { path: 'simulateur-assurance-vie', canMatch: [visiteur], loadComponent: () => import('./simulateur-av/simulateur-av-page').then((m) => m.SimulateurAvPage) },
+  // CU-555 (PER-27) : simulateur PER de la landing page, sans connexion ; connectée, version de l'espace.
+  { path: 'simulateur-per', canMatch: [visiteur], loadComponent: () => import('./simulateur-per/simulateur-per-page').then((m) => m.SimulateurPerPage) },
   { path: 'mentions-legales', component: PageInfo, data: { titre: 'Mentions légales' } },
   { path: 'protection-des-donnees', component: PageInfo, data: { titre: 'Politique de protection des données' } },
   { path: 'accessibilite', component: PageInfo, data: { titre: 'Accessibilité' } },
@@ -93,6 +95,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     data: ariane({ rubrique: 'Mes comptes et contrats', parent: { libelle: 'Mes comptes', lien: '/comptes' }, page: 'Détail du compte', retour: { libelle: 'Mes comptes', lien: '/comptes' } }),
   },
   // CU-11 : ouverte par les boutons « Faire un virement » de l'espace.
+  // CU-356, CU-358, CU-359, CU-364 : Mon patrimoine (vue 360), entrée « Mon patrimoine » du menu (FONCTIONNALITE_PATRIMOINE).
+  {
+    path: 'patrimoine',
+    loadComponent: () => import('./patrimoine/patrimoine-page').then((m) => m.PatrimoinePage),
+    data: ariane({ rubrique: 'Mes comptes et contrats', page: 'Mon patrimoine', retour: ACCUEIL }),
+  },
   { path: 'versement', component: VersementPage, data: ariane({ rubrique: 'Virements et bénéficiaires', page: 'Faire un virement', retour: ACCUEIL }) },
   // CU-146 : rubrique « Mes bénéficiaires ».
   {
@@ -191,6 +199,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     path: 'simulateur-assurance-vie',
     loadComponent: () => import('./simulateur-av/simulateur-av-page').then((m) => m.SimulateurAvPage),
     data: { ...ariane({ rubrique: 'Simulateurs', page: 'Simuler mon assurance vie', retour: { libelle: 'Simulateurs', lien: '/espace', fragment: 'simulateurs' } }), dansEspace: true },
+  },
+  // CU-555 à CU-557 : simulateur PER, bouton de la rubrique Simulateurs et lien « Simuler » de Découvrir le PER.
+  {
+    path: 'simulateur-per',
+    loadComponent: () => import('./simulateur-per/simulateur-per-page').then((m) => m.SimulateurPerPage),
+    data: { ...ariane({ rubrique: 'Simulateurs', page: 'Simuler mon PER', retour: { libelle: 'Simulateurs', lien: '/espace', fragment: 'simulateurs' } }), dansEspace: true },
   },
   // CU-363 : déclarer ses revenus et ses charges, lien « Déclarer mes revenus et mes charges » du simulateur de crédit.
   {

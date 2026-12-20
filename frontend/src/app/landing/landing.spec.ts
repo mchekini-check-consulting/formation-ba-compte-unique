@@ -490,4 +490,12 @@ describe('Landing', () => {
     await fixture.whenStable();
     expect(page.querySelector('[data-test="simulateur-av"]')?.getAttribute('href')).toBe('/simulateur-assurance-vie');
   });
+
+  it('CU-555 : carte « Simulateur PER » vers le simulateur sans connexion, seulement s’il est livré', async () => {
+    expect(page.querySelector('[data-test="simulateur-per"]')).toBeNull();
+    TestBed.inject(HttpTestingController).match('/api/backend/fonctionnalites').forEach((r) => r.flush({ 'simulateur-per': true }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(page.querySelector('[data-test="simulateur-per"]')?.getAttribute('href')).toBe('/simulateur-per');
+  });
 });

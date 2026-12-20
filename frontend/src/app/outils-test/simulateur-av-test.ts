@@ -1,5 +1,5 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, Injectable, OnInit, inject, signal } from '@angular/core';
+import { Component, Injectable, OnInit, inject, input, signal } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
 import { STYLE_TEST, enJour, messageRefus, nombreSaisi } from './recette';
@@ -19,9 +19,11 @@ export interface VersionsSimulateurAv {
 interface Champ {
   cle: string;
   libelle: string;
+  /** Liste « clé=valeur;… » envoyée telle quelle (paramètres du PER). */
+  texte?: boolean;
 }
 
-interface Section {
+export interface Section {
   cle: CleSection;
   titre: string;
   aide: string;
@@ -64,17 +66,60 @@ export const SECTIONS: Section[] = [
   },
 ];
 
+// CU-555 : la même section sert aux paramètres du simulateur PER (/test/simulateur-per, SECTIONS_PER).
+export const SECTIONS_PER: Section[] = [
+  {
+    cle: 'fiscalite',
+    titre: 'PER : fiscalité (CU-555 à CU-557)',
+    aide: 'Plafond de déduction, report des plafonds non utilisés et sortie. Listes écrites « clé=valeur;clé=valeur » (point décimal) : '
+      + 'une valeur vaut à partir de sa clé (année ou âge). Exemple de PASS : 2025=47100;2026=48060.',
+    champs: [
+      { cle: 'passParAnnee', libelle: 'PASS par année (€)', texte: true },
+      { cle: 'reportParAnneePlafond', libelle: 'Durée de report par année de plafond (ans)', texte: true },
+      { cle: 'tauxPlafondPct', libelle: 'Taux du plafond (%)' },
+      { cle: 'passMax', libelle: 'Revenus retenus au plus (nombre de PASS)' },
+      { cle: 'ageLimiteDeduction', libelle: 'Âge limite de déduction (ans)' },
+      { cle: 'tauxForfaitairePct', libelle: 'Taux forfaitaire sur les gains (%)' },
+      { cle: 'tauxPrelevementsSociauxPct', libelle: 'Prélèvements sociaux (%)' },
+      { cle: 'abattementRentePct', libelle: 'Abattement sur la rente (%)' },
+      { cle: 'fractionRenteParAge', libelle: 'Fraction imposable de la rente par âge (%)', texte: true },
+    ],
+  },
+  {
+    cle: 'hypotheses',
+    titre: 'Simulateur PER : hypothèses et limites (CU-555 à CU-557)',
+    aide: 'Rendements des unités de compte bruts de frais et taux de conversion en rente, provisoires tant que la conformité ne les a pas '
+      + 'validés. Les frais viennent des taux de frais du PER, la sécurisation de la grille de la gestion pilotée du PER.',
+    champs: [
+      { cle: 'rendementUcPrudentPct', libelle: 'Rendement UC, prudent (%)' },
+      { cle: 'rendementUcEquilibrePct', libelle: 'Rendement UC, équilibré (%)' },
+      { cle: 'rendementUcDynamiquePct', libelle: 'Rendement UC, dynamique (%)' },
+      { cle: 'rendementUcLibrePct', libelle: 'Rendement UC, gestion libre (%)' },
+      { cle: 'tauxConversionParAge', libelle: 'Taux de conversion en rente par âge (%)', texte: true },
+      { cle: 'ageActuelMin', libelle: 'Âge actuel minimum' },
+      { cle: 'ageActuelMax', libelle: 'Âge actuel maximum' },
+      { cle: 'ageDepartMin', libelle: 'Âge de départ minimum' },
+      { cle: 'ageDepartMax', libelle: 'Âge de départ maximum' },
+      { cle: 'ageDepartDefaut', libelle: 'Âge de départ par défaut' },
+      { cle: 'versementMax', libelle: 'Versement maximum (€)' },
+      { cle: 'rendementMaxPct', libelle: 'Rendement maximum (%)' },
+      { cle: 'fraisMaxPct', libelle: 'Frais maximum (%)' },
+    ],
+  },
+];
+
 @Injectable({ providedIn: 'root' })
 export class SimulateurAvTestService {
   private readonly http = inject(HttpClient);
-  private readonly url = `${apiBase('backend')}/test/simulateur-av`;
+  private readonly base = `${apiBase('backend')}/test`;
 
-  versions(): Observable<VersionsSimulateurAv> {
-    return this.http.get<VersionsSimulateurAv>(this.url);
+  /** chemin : « simulateur-av » ou « simulateur-per ». */
+  versions(chemin = 'simulateur-av'): Observable<VersionsSimulateurAv> {
+    return this.http.get<VersionsSimulateurAv>(`${this.base}/${chemin}`);
   }
 
-  ajouter(section: CleSection, version: Version): Observable<Version> {
-    return this.http.post<Version>(`${this.url}/${section}`, version);
+  ajouter(section: CleSection, version: Version, chemin = 'simulateur-av'): Observable<Version> {
+    return this.http.post<Version>(`${this.base}/${chemin}/${section}`, version);
   }
 }
 
@@ -88,8 +133,8 @@ export class SimulateurAvTestService {
       <p class="succes" role="status" data-test="succes-simulateur-av">{{ succes() }}</p>
     }
     @if (versions(); as v) {
-      @for (s of sections; track s.cle) {
-        <section [attr.data-test]="'parametres-' + s.cle">
+      @for (s of sections(); track s.cle) {
+        <section [attr.data-test]="(chemin() === 'simulateur-av' ? 'parametres-' : 'parametres-per-') + s.cle">
           <h2>{{ s.titre }}</h2>
           <p class="aide">{{ s.aide }}</p>
           <div class="tableau">
@@ -104,7 +149,7 @@ export class SimulateurAvTestService {
                 @for (ligne of lignes(v, s.cle); track ligne['debutValidite']) {
                   <tr>
                     <td>{{ enJour('' + ligne['debutValidite']) }}</td>
-                    @for (c of s.champs; track c.cle) { <td>{{ texte(ligne[c.cle]) }}</td> }
+                    @for (c of s.champs; track c.cle) { <td>{{ texte(ligne[c.cle], c) }}</td> }
                     @if (s.cle === 'hypotheses') {
                       <td [attr.data-test]="'statut-' + ligne['debutValidite']">{{ ligne['valideConformite'] ? 'Validée par la conformité' : 'Provisoire – à valider par la conformité' }}</td>
                     }
@@ -116,7 +161,7 @@ export class SimulateurAvTestService {
           <form class="ajout" (submit)="ajouter($event, s)" [attr.data-test]="'ajout-' + s.cle">
             <label>Début de validité <input type="date" name="debutValidite" required /></label>
             @for (c of s.champs; track c.cle) {
-              <label>{{ c.libelle }} <input class="court" inputmode="decimal" [name]="c.cle" [value]="texte(lignes(v, s.cle)[0]?.[c.cle])" /></label>
+              <label>{{ c.libelle }} <input [class.court]="!c.texte" [attr.inputmode]="c.texte ? null : 'decimal'" [attr.size]="c.texte ? 40 : null" [name]="c.cle" [value]="texte(lignes(v, s.cle)[0]?.[c.cle], c)" /></label>
             }
             @if (s.cle === 'hypotheses') {
               <label class="case"><input type="checkbox" name="valideConformite" /> Validée par la conformité</label>
@@ -135,7 +180,9 @@ export class SimulateurAvTestService {
 })
 export class SimulateurAvTest implements OnInit {
   private readonly service = inject(SimulateurAvTestService);
-  protected readonly sections = SECTIONS;
+  /** Paramètres affichés : simulateur d'assurance vie (par défaut) ou PER. */
+  readonly chemin = input('simulateur-av');
+  readonly sections = input<Section[]>(SECTIONS);
   protected readonly enJour = enJour;
   protected readonly versions = signal<VersionsSimulateurAv | null>(null);
   protected readonly erreur = signal('');
@@ -150,8 +197,9 @@ export class SimulateurAvTest implements OnInit {
     return section === 'fiscalite' ? v.fiscalite : v.simulateur;
   }
 
-  protected texte(valeur: string | number | boolean | undefined): string {
-    return valeur === undefined || valeur === null ? '' : String(valeur).replace('.', ',');
+  /** Nombre affiché « 12,8 » ; une liste « clé=valeur;… » est affichée et renvoyée telle quelle. */
+  protected texte(valeur: string | number | boolean | undefined, champ?: Champ): string {
+    return valeur === undefined || valeur === null ? '' : champ?.texte ? String(valeur) : String(valeur).replace('.', ',');
   }
 
   /** Nouvelle version : date et valeurs saisies ; une valeur invalide est envoyée vide, le serveur explique le refus. */
@@ -160,8 +208,11 @@ export class SimulateurAvTest implements OnInit {
     const formulaire = new FormData(event.target as HTMLFormElement);
     const version: Version = { debutValidite: String(formulaire.get('debutValidite') ?? '') };
     for (const c of section.champs) {
-      const nombre = nombreSaisi(String(formulaire.get(c.cle) ?? ''));
-      if (nombre !== null) {
+      const saisie = String(formulaire.get(c.cle) ?? '').trim();
+      const nombre = c.texte ? null : nombreSaisi(saisie);
+      if (c.texte && saisie) {
+        version[c.cle] = saisie;
+      } else if (nombre !== null) {
         version[c.cle] = nombre;
       }
     }
@@ -171,7 +222,7 @@ export class SimulateurAvTest implements OnInit {
     this.envoi.set(true);
     this.erreur.set('');
     this.succes.set('');
-    this.service.ajouter(section.cle, version).subscribe({
+    this.service.ajouter(section.cle, version, this.chemin()).subscribe({
       next: () => {
         this.envoi.set(false);
         this.succes.set(`Version du ${enJour(String(version['debutValidite']))} ajoutée ; les versions précédentes sont conservées.`);
@@ -185,7 +236,7 @@ export class SimulateurAvTest implements OnInit {
   }
 
   private charger(): void {
-    this.service.versions().subscribe({
+    this.service.versions(this.chemin()).subscribe({
       next: (v) => this.versions.set(v),
       error: (refus: HttpErrorResponse) => this.erreur.set(messageRefus(refus)),
     });

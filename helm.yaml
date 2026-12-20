@@ -12,8 +12,8 @@ applications:
     # Garder une valeur par ligne, sans commentaire en fin de ligne : Kargo
     # remplace tout jusqu'à la fin de la ligne.
     tag:
-      dev: 10b9572
-      qualif: 7d7476c
+      dev: b19b38d
+      qualif: b19b38d
       preprod: ""
       prod: ""
     containerPort: 8080
@@ -79,6 +79,9 @@ applications:
       # CU-548 (BA, 17/12/2026) : sous le résultat du simulateur d'assurance vie.
       - key: MENTION_ESTIMATION_NON_CONTRACTUELLE
         value: "Estimation non contractuelle."
+      # CU-555 (BA, 17/12/2026) : sous le résultat du simulateur PER.
+      - key: MENTION_EPARGNE_BLOQUEE_PER
+        value: "Votre épargne est bloquée jusqu'à la retraite, sauf cas de déblocage anticipé."
       # Lot 7 (PO, 29/11/2026) : info-bulles d'une phrase, à relire par le PO puis valider par la conformité.
       # {cle} reprend la mention de même clé (une seule source) ; une valeur vide retire l'info-bulle.
       - key: INFOBULLE_UNITE_DE_COMPTE
@@ -197,9 +200,9 @@ applications:
       # Demande de rachat de crédits (autre projet).
       - key: FONCTIONNALITE_DEMANDE_RACHAT_CREDITS
         value: "false"
-      # Simulateur PER (autre projet).
+      # Simulateur PER (CU-555 à CU-557) : landing page et rubrique Simulateurs, en dev et qualif.
       - key: FONCTIONNALITE_SIMULATEUR_PER
-        value: "false"
+        value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
       # Simulateur assurance vie (CU-548 / CU-549) : landing page et rubrique Simulateurs, en dev et qualif.
       - key: FONCTIONNALITE_SIMULATEUR_AV
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
@@ -242,6 +245,9 @@ applications:
       # PER-12 (CU-319) et AV-08 (CU-339) : boutons « Arbitrer » d'un contrat.
       - key: FONCTIONNALITE_ARBITRAGE
         value: "false"
+      # CU-354 (vue 360, lot V1) : page /patrimoine et résumé « Mon patrimoine » de l'espace, en dev et qualif.
+      - key: FONCTIONNALITE_PATRIMOINE
+        value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
       # D4 : entrée « Outils de test » et pages /test/... en dev et qualif seulement.
       - key: FONCTIONNALITE_OUTILS_TEST
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
@@ -273,8 +279,8 @@ applications:
     # Garder une valeur par ligne, sans commentaire en fin de ligne : Kargo
     # remplace tout jusqu'à la fin de la ligne.
     tag:
-      dev: 10b9572
-      qualif: 7d7476c
+      dev: b19b38d
+      qualif: b19b38d
       preprod: ""
       prod: ""
     containerPort: 8080

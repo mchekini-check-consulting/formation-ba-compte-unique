@@ -38,7 +38,7 @@ describe('Espace', () => {
     reponse: unknown,
     options?: { status: number; statusText: string },
     parametres: unknown = PARAMETRES_PUBLICS,
-    lot4: { profil?: string; contrats?: unknown; demande?: unknown; monLivret?: unknown; valorisations?: unknown; fonctionnalites?: unknown; documents?: unknown } = {},
+    lot4: { profil?: string; contrats?: unknown; demande?: unknown; monLivret?: unknown; valorisations?: unknown; fonctionnalites?: unknown; documents?: unknown; patrimoine?: unknown } = {},
   ) {
     const fixture = TestBed.createComponent(Espace);
     // CU-17 : ouvrir l'espace est une action de la cliente (le délai de 10 minutes repart).
@@ -53,6 +53,10 @@ describe('Espace', () => {
     await fixture.whenStable();
     // Lot 3 : interrupteurs des boutons de fonctionnalité, tous désactivés (« Bientôt »).
     http.match('/api/backend/fonctionnalites').forEach((r) => r.flush((lot4.fonctionnalites ?? {}) as never));
+    // CU-354 : résumé de Mon patrimoine, lu seulement si son interrupteur est activé.
+    http.match('/api/backend/patrimoine').forEach((r) =>
+      lot4.patrimoine === 'erreur' ? r.flush(null, { status: 503, statusText: 'Indisponible' }) : r.flush(lot4.patrimoine as never),
+    );
     // Lot 4 : contrats et demande de Livret A de la cliente.
     http.match('/api/backend/gestion/contrats').forEach((r) => r.flush((lot4.contrats ?? []) as never));
     http.match('/api/backend/livret-a/demande').forEach((r) => r.flush({ demande: lot4.demande ?? null }));
@@ -402,5 +406,46 @@ describe('Espace', () => {
     expect(navigation).toHaveBeenCalledWith(['/connexion'], {});
     expect((fixture.nativeElement as HTMLElement).querySelector('main')).toBeNull();
     http.expectNone(COMPTES);
+  });
+
+  describe('CU-354 : Mon patrimoine sur l’accueil (FONCTIONNALITE_PATRIMOINE)', () => {
+    const VUE = { rubriques: [], totaux: { avoirs: 12000, dettes: 4000, net: 8000 }, repartition: [] };
+    const actif = (patrimoine: unknown) => ({ profil: 'VALIDE', fonctionnalites: { patrimoine: true }, patrimoine });
+
+    it('encadré « Patrimoine net » et résumé (net, avoirs, dettes) avec « Voir mon patrimoine » ; plus aucune valeur en dur', async () => {
+      const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, actif(VUE));
+
+      const encadre = page.querySelector('[data-test="hero-patrimoine"]')!;
+      expect(encadre.textContent).toContain('Patrimoine net');
+      expect(encadre.querySelector('[data-test="hero-net"]')!.textContent).toBe('8\u00A0000,00\u00A0€');
+      expect(encadre.querySelector('a')!.getAttribute('href')).toBe('/patrimoine');
+      expect(page.textContent).not.toContain('Patrimoine brut');
+      const resume = page.querySelector('#patrimoine [data-test="resume-patrimoine"]')!;
+      expect([...resume.querySelectorAll('.legend > div')].map((l) => [...l.children].map((c) => c.textContent!.replace(/\s+/g, ' ').trim()).join(' '))).toEqual(['Patrimoine net 8 000,00 €', 'Avoirs 12 000,00 €', 'Dettes 4 000,00 €', 'Voir mon patrimoine']);
+      expect(resume.querySelector('a')!.getAttribute('href')).toBe('/patrimoine');
+      expect(page.querySelector('#patrimoine')!.textContent).not.toMatch(/Aucun produit|Aucun crédit/);
+    });
+
+    it('une source indisponible (ou une erreur) → « Total momentanément indisponible », jamais de total faux', async () => {
+      for (const reponse of [{ ...VUE, totaux: null }, 'erreur']) {
+        TestBed.resetTestingModule();
+        await TestBed.configureTestingModule({
+          imports: [Espace],
+          providers: [provideRouter([]), provideHttpClient(withInterceptors([sessionFermee])), provideHttpClientTesting()],
+        }).compileComponents();
+        http = TestBed.inject(HttpTestingController);
+        const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, actif(reponse));
+
+        expect(page.querySelector('[data-test="hero-patrimoine"]')!.textContent).toContain('Total momentanément indisponible');
+        expect(page.querySelector('#patrimoine')!.textContent).toContain('Total momentanément indisponible');
+      }
+    });
+
+    it('interrupteur désactivé : l’accueil reste comme avant, Mon patrimoine n’est pas lu', async () => {
+      const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { profil: 'VALIDE' });
+
+      expect(page.textContent).toContain('Patrimoine brut');
+      http.expectNone('/api/backend/patrimoine');
+    });
   });
 });

@@ -272,6 +272,15 @@ export class RecetteService {
     return this.http.put<{ armee: boolean }>(`${this.base}/panne-versement`, { identifiant, armee });
   }
 
+  /** CU-354 : sources de Mon patrimoine en panne pour la cliente (local, dev, qualif). */
+  pannesPatrimoine(identifiant: string): Observable<{ sources: string[] }> {
+    return this.http.get<{ sources: string[] }>(`${this.base}/panne-patrimoine`, { params: { identifiant } });
+  }
+
+  choisirPannePatrimoine(identifiant: string, source: string, enPanne: boolean): Observable<{ sources: string[] }> {
+    return this.http.put<{ sources: string[] }>(`${this.base}/panne-patrimoine`, { identifiant, source, enPanne });
+  }
+
   ppe(): Observable<EtatPpe> {
     return this.http.get<EtatPpe>(`${this.base}/ppe`);
   }

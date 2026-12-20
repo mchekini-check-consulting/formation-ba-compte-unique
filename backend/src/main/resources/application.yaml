@@ -70,6 +70,7 @@ app:
     repartition-gestion-libre: ${FONCTIONNALITE_REPARTITION_GESTION_LIBRE:false}
     situation-fiscale: ${FONCTIONNALITE_SITUATION_FISCALE:false}
     arbitrage: ${FONCTIONNALITE_ARBITRAGE:false}
+    patrimoine: ${FONCTIONNALITE_PATRIMOINE:false}
     outils-test: ${FONCTIONNALITE_OUTILS_TEST:true}
   conseiller:
     # CU-9 critère 8 : coordonnées affichées quand une ouverture en ligne est annulée par contrôle.
@@ -202,6 +203,7 @@ app:
     gains-per: "${MENTION_GAINS_PER:Vos gains restent dans votre PER jusqu'à la retraite, sauf cas de déblocage anticipé prévus par la loi.}"
     # CU-548 (BA, 17/12/2026) : sous le résultat du simulateur d'assurance vie.
     estimation-non-contractuelle: "${MENTION_ESTIMATION_NON_CONTRACTUELLE:Estimation non contractuelle.}"
+    epargne-bloquee-per: "${MENTION_EPARGNE_BLOQUEE_PER:Votre épargne est bloquée jusqu'à la retraite, sauf cas de déblocage anticipé.}"
     non-cote: "${MENTION_NON_COTE:Ce support non coté peut être difficile à revendre : le délai de sortie peut être long et sa valeur peut baisser. Le capital investi n'est pas garanti.}"
   # Lot 7 (PO, 29/11/2026) : info-bulles d'une phrase, textes proposés pour relecture du PO puis validation de la
   # conformité ; modifiables sans toucher au code (variables INFOBULLE_* de helm.yaml) ; vide : pas d'info-bulle.
@@ -228,6 +230,8 @@ app:
     taux-assurance: ${CREDIT_TAUX_ASSURANCE:0.30}
     # CU-355 / CU-367 : seuil d'acceptation du taux d'endettement, en %.
     seuil-endettement: ${CREDIT_SEUIL_ENDETTEMENT:35}
+    # CU-354 / CU-370 : délai de rétractation d'un crédit signé, en jours calendaires à partir de la signature.
+    delai-retractation-jours: ${CREDIT_DELAI_RETRACTATION_JOURS:14}
     # CU-367 : service de la Banque de France (incidents de paiement), appelé par le serveur à la décision
     # (bouchons-identite en local, dev et qualif). Vide ou sans réponse : décision reportée, la demande reste « Demandée ».
     banque-de-france-url: ${BANQUE_DE_FRANCE_URL:http://localhost:8081}
