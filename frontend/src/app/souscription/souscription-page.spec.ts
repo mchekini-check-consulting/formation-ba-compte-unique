@@ -6,6 +6,8 @@ import { vi } from 'vitest';
 import { EstimationFiscale } from '../fiscalite/fiscalite';
 import { DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EtatSouscription, GESTION_CHANGEE, GestionChoisie, Produit } from './souscription';
 import { SouscriptionPage, lireMontant } from './souscription-page';
+import { SaisiesEnCours } from '../session/saisies-en-cours';
+import { BrouillonSouscription } from '../tunnel/brouillon';
 import { effacerSimulation, garderSimulation, lireSimulation } from '../simulateur-av/simulateur-av';
 import { effacerSimulationPer, garderSimulationPer, lireSimulationPer } from '../simulateur-per/simulateur-per';
 
@@ -33,7 +35,7 @@ function etat(modif: Partial<EtatSouscription> = {}): EtatSouscription {
 const enSignature = (modif: Partial<EtatSouscription> = {}) =>
   etat({ etape: 'SIGNATURE', montant: 500, origineFonds: 'REVENUS', ...modif });
 
-async function ouvrirPage(reponse: EtatSouscription | null, produit: Produit = 'PER') {
+async function ouvrirPage(reponse: EtatSouscription | null, produit: Produit = 'PER', cliente = 'CLIENTE1') {
   TestBed.configureTestingModule({
     imports: [SouscriptionPage],
     providers: [
@@ -43,6 +45,7 @@ async function ouvrirPage(reponse: EtatSouscription | null, produit: Produit = '
       { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({ produit }) } } },
     ],
   });
+  TestBed.inject(SaisiesEnCours).sessionOuverte(cliente);
   const fixture = TestBed.createComponent(SouscriptionPage);
   const http = TestBed.inject(HttpTestingController);
   const base = `${URL}/${produit.toLowerCase()}`;
@@ -453,6 +456,54 @@ describe('SouscriptionPage : simulation PER gardée dans le navigateur (CU-555)'
     garderSimulationPer({ versementInitial: 5000, versementMensuel: 0, ageDepart: 64, capital: 7000 });
     await ouvrirPage(etat({ etape: 'SIGNEE', numeroContrat: 'PER-1A2B3C4D', montant: 5000 }));
     expect(lireSimulationPer()).toBeNull();
+  });
+});
+
+// CU-571 : la saisie non envoyée n'est rendue qu'à la cliente qui l'a tapée ; effacée après la signature.
+describe('SouscriptionPage : saisie en cours liée à la cliente (CU-571)', () => {
+  const connecter = (identifiant: string) => TestBed.inject(SaisiesEnCours).sessionOuverte(identifiant);
+
+  async function rouvrir(reponse: EtatSouscription) {
+    const fixture = TestBed.createComponent(SouscriptionPage);
+    TestBed.inject(HttpTestingController).expectOne(`${URL}/${reponse.produit.toLowerCase()}`).flush(reponse);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    TestBed.inject(HttpTestingController).match('/api/backend/fonctionnalites').forEach((r) => r.flush({}));
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  async function saisirEnTantQue(identifiant: string, produit: Produit) {
+    const ouverte = await ouvrirPage(etat({ produit }), produit, identifiant);
+    saisir(champ(ouverte.page, 'montant'), '777');
+    ouverte.page.querySelector<HTMLInputElement>('input[value="REVENUS"]')!.click();
+    await ouverte.rafraichir();
+  }
+
+  it.each<Produit>(['PER', 'AV'])('%s : retour en arrière, la même cliente retrouve sa saisie ; une autre, rien', async (produit) => {
+    await saisirEnTantQue('CLIENTE1', produit);
+    let page = await rouvrir(etat({ produit }));
+    expect(champ(page, 'montant').value).toBe('777');
+    expect(page.querySelector<HTMLInputElement>('input[name="origine"]:checked')?.value).toBe('REVENUS');
+
+    connecter('CLIENTE2'); // sans effacement : la saisie reste liée à la cliente 1
+    page = await rouvrir(etat({ produit }));
+    expect(champ(page, 'montant').value).toBe('');
+    expect(page.querySelector('input[name="origine"]:checked')).toBeNull();
+  });
+
+  it('même cliente reconnectée : sa saisie non envoyée est vide, les valeurs enregistrées en base sont reprises', async () => {
+    await saisirEnTantQue('CLIENTE1', 'PER');
+    TestBed.inject(SaisiesEnCours).sessionFermee();
+    connecter('CLIENTE1');
+    expect(champ(await rouvrir(etat()), 'montant').value).toBe('');
+    expect((await rouvrir(enSignature())).textContent).toContain('500');
+  });
+
+  it('contrat signé : la saisie gardée en mémoire est effacée', async () => {
+    await saisirEnTantQue('CLIENTE1', 'PER');
+    expect(TestBed.inject(BrouillonSouscription).lire('CLIENTE1', 'PER')?.montant).toBe('777');
+    await rouvrir(etat({ etape: 'SIGNEE', numeroContrat: 'PER-1A2B3C4D', montant: 777 }));
+    expect(TestBed.inject(BrouillonSouscription).lire('CLIENTE1', 'PER')).toBeUndefined();
   });
 });
 

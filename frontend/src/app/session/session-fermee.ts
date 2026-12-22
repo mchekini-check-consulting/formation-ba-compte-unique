@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { tap } from 'rxjs';
 import { motifDeFermeture } from './motifs';
+import { SaisiesEnCours } from './saisies-en-cours';
 
 /** Demandes de connexion et de session : leur 401 est traité par l'écran qui les envoie. */
 const CONNEXION = /\/connexion(\/|$|\?)/;
@@ -13,10 +14,12 @@ const CONNEXION = /\/connexion(\/|$|\?)/;
 // (gardes et suivi de session, CU-17 et CU-18) gèrent leur 401 elles-mêmes.
 export const sessionFermee: HttpInterceptorFn = (requete, suivant) => {
   const router = inject(Router);
+  const saisies = inject(SaisiesEnCours);
   return suivant(requete).pipe(
     tap({
       error: (erreur: unknown) => {
         if (erreur instanceof HttpErrorResponse && erreur.status === 401 && !CONNEXION.test(requete.url)) {
+          saisies.sessionFermee();
           const motif = motifDeFermeture(erreur);
           void router.navigate(['/connexion'], motif ? { queryParams: { motif } } : {});
         }

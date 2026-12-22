@@ -99,11 +99,11 @@ describe('Tunnel', () => {
 
   it('brouillon : la saisie est gardée par produit pendant la session, puis oubliée', () => {
     const brouillons = new BrouillonSouscription();
-    brouillons.garder('PER', { montant: '250', origineFonds: 'EPARGNE', precision: '', lignes: [] });
-    expect(brouillons.lire('PER')?.montant).toBe('250');
-    expect(brouillons.lire('AV')).toBeUndefined();
+    brouillons.garder('CLIENTE1', 'PER', { montant: '250', origineFonds: 'EPARGNE', precision: '', lignes: [] });
+    expect(brouillons.lire('CLIENTE1', 'PER')?.montant).toBe('250');
+    expect(brouillons.lire('CLIENTE1', 'AV')).toBeUndefined();
     brouillons.oublier('PER');
-    expect(brouillons.lire('PER')).toBeUndefined();
+    expect(brouillons.lire('CLIENTE1', 'PER')).toBeUndefined();
   });
 });
 
