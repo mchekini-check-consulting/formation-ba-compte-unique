@@ -44,11 +44,26 @@ class CreditsOffresPretTest {
 	}
 
 	@Test
-	@DisplayName("Offre acceptée sans date de signature (avant CU-369) : erreur, donc rubrique indisponible, jamais de date fausse")
+	@DisplayName("Offre acceptée sans date de signature : erreur, donc rubrique indisponible, jamais de date fausse")
 	void offreAccepteeSansDate() {
 		when(offres.findByCustomerIdOrderByIdAsc(CLIENTE)).thenReturn(List.of(offre(3, CreditsOffresPret.ACCEPTEE)));
 
 		assertThatThrownBy(() -> credits.credits(CLIENTE)).isInstanceOf(IllegalStateException.class);
+	}
+
+	@Test
+	@DisplayName("CU-369 : offre signée le 10/12/2026 à 23 h 30 UTC (le 11 à Paris) → crédit en attente des fonds, signé le 11")
+	void offreSignee() {
+		OffrePret signee = offre(4, OffrePret.ACCEPTEE);
+		ReflectionTestUtils.setField(signee, "accepteeLe",
+				java.time.OffsetDateTime.of(2026, 12, 10, 23, 30, 0, 0, java.time.ZoneOffset.UTC));
+		when(offres.findByCustomerIdOrderByIdAsc(CLIENTE)).thenReturn(List.of(signee));
+
+		List<Credit> liste = credits.credits(CLIENTE);
+
+		assertThat(liste).hasSize(1);
+		assertThat(liste.get(0).statut()).isEqualTo(StatutCredit.EN_ATTENTE_DES_FONDS);
+		assertThat(liste.get(0).finRetractation()).isEqualTo(LocalDate.of(2026, 12, 25));
 	}
 
 	@Test

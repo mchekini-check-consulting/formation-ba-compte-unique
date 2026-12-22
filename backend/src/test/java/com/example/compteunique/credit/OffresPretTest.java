@@ -111,7 +111,7 @@ class OffresPretTest {
 		assertThat(vue.statut()).isEqualTo("Bloquée");
 		assertThat(vue.montant()).isNull();
 		assertThat(vue.message()).isEqualTo("Votre offre est en cours de vérification par nos services.");
-		assertThatThrownBy(() -> offres.exigerValide(offre)).isInstanceOf(OffresPret.OffreExpiree.class);
+		assertThatThrownBy(() -> offres.exigerValide(offre)).isInstanceOf(com.example.compteunique.beneficiaire.DemandeRefusee.class);
 	}
 
 	@Test
@@ -133,7 +133,7 @@ class OffresPretTest {
 		var vue = offres.vue(demande).orElseThrow();
 		assertThat(vue.statut()).isEqualTo("Expirée");
 		assertThat(vue.message()).isEqualTo("Cette offre a expiré le 30/12/2026 : faites une nouvelle demande.");
-		assertThatThrownBy(() -> offres.exigerValide(offre)).isInstanceOf(OffresPret.OffreExpiree.class)
+		assertThatThrownBy(() -> offres.exigerValide(offre)).isInstanceOf(com.example.compteunique.beneficiaire.DemandeRefusee.class)
 				.hasMessage("Cette offre a expiré le 30/12/2026 : faites une nouvelle demande.");
 	}
 
