@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.compteunique.catalogue.Adequation;
+import com.example.compteunique.catalogue.Adequation.SupportInadapte;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.catalogue.CatalogueService.SupportUc;
@@ -163,7 +164,27 @@ public class RepartitionGestionLibre {
 	@Transactional // CU-415 : la lecture du profil peut enregistrer « à revalider »
 	public Repartition repartir(String numeroContrat, BigDecimal montant, Demande demande) {
 		ContratGestion contrat = contrat(numeroContrat);
-		String profil = profil(contrat.getCustomerId());
+		return repartir(contrat, profil(contrat.getCustomerId()), montant, demande, true);
+	}
+
+	/**
+	 * CU-528 : même répartition pour le premier versement, avant la création du contrat (« actuelle » impossible). Un
+	 * refus n'annule pas la transaction de l'appelant : la souscription l'enregistre et affiche son message. tracer :
+	 * faux pour un simple affichage, un support inadapté n'est alors pas tracé comme une opération refusée.
+	 */
+	@Transactional(noRollbackFor = { RepartitionRefusee.class, SupportInadapte.class })
+	public Repartition repartirAvantContrat(ProfilKyc kyc, Produit produit, BigDecimal montant, Demande demande,
+			boolean tracer) {
+		if (demande != null && demande.choix() == Choix.ACTUELLE) {
+			throw new RepartitionRefusee(AUCUNE_ACTUELLE, false);
+		}
+		ContratGestion futur = new ContratGestion(null, kyc.getCustomerId(), produit, null, ModeGestion.LIBRE, null,
+				dateMetier.maintenant().toOffsetDateTime());
+		return repartir(futur, kyc.getProfilInvestisseur(), montant, demande, tracer);
+	}
+
+	private Repartition repartir(ContratGestion contrat, String profil, BigDecimal montant, Demande demande,
+			boolean tracer) {
 		Choix choix = demande == null || demande.choix() == null ? Choix.FONDS_EUROS : demande.choix();
 		if (!active() || profil == null || choix == Choix.FONDS_EUROS) {
 			return new Repartition(Choix.FONDS_EUROS,
@@ -172,11 +193,12 @@ public class RepartitionGestionLibre {
 		BigDecimal minimum = minimum();
 		List<LigneVersementLibre> lignes;
 		if (choix == Choix.ACTUELLE) {
-			List<RepartitionLibre> actuelle = repartitions.findByNumeroContratOrderByRang(numeroContrat);
+			List<RepartitionLibre> actuelle = repartitions
+					.findByNumeroContratOrderByRang(contrat.getNumeroContrat());
 			if (actuelle.isEmpty()) {
 				throw new RepartitionRefusee(AUCUNE_ACTUELLE, false);
 			}
-			controlerSupports(contrat, profil, actuelle.stream().map(RepartitionLibre::getCodeSupport).toList());
+			controlerSupports(contrat, profil, actuelle.stream().map(RepartitionLibre::getCodeSupport).toList(), tracer);
 			lignes = selonParts(montant, actuelle.stream().map(RepartitionLibre::getCodeSupport).toList(),
 					actuelle.stream().map(RepartitionLibre::getPartPct).toList());
 			if (lignes.stream().anyMatch(l -> l.montant().compareTo(minimum) < 0)) {
@@ -184,7 +206,7 @@ public class RepartitionGestionLibre {
 			}
 		} else {
 			lignes = nouvelle(montant, demande, minimum);
-			controlerSupports(contrat, profil, lignes.stream().map(LigneVersementLibre::codeIsin).toList());
+			controlerSupports(contrat, profil, lignes.stream().map(LigneVersementLibre::codeIsin).toList(), tracer);
 		}
 		return new Repartition(choix, lignes);
 	}
@@ -296,9 +318,16 @@ public class RepartitionGestionLibre {
 	 * Supports retirés du catalogue refusés (message de la story), puis chaque unité de compte contrôlée de nouveau au
 	 * profil en vigueur (PER-03, refus tracé : « Ce support ne correspond pas à votre profil »).
 	 */
-	private void controlerSupports(ContratGestion contrat, String profil, List<String> codes) {
+	private void controlerSupports(ContratGestion contrat, String profil, List<String> codes, boolean tracer) {
 		if (codes.stream().anyMatch(code -> !FondsEuros.est(code) && retire(code))) {
 			throw new RepartitionRefusee(SUPPORT_RETIRE, true);
+		}
+		if (!tracer) {
+			Set<String> eligibles = eligibles(contrat.getProduit(), profil);
+			if (codes.stream().anyMatch(code -> !FondsEuros.est(code) && !eligibles.contains(code))) {
+				throw new SupportInadapte();
+			}
+			return;
 		}
 		for (String code : codes) {
 			if (!FondsEuros.est(code)) {
@@ -339,7 +368,8 @@ public class RepartitionGestionLibre {
 		return profils.profilValide(customerId).map(ProfilKyc::getProfilInvestisseur).orElse(null);
 	}
 
-	private boolean active() {
+	/** Interrupteur de la répartition en gestion libre ; fermé : 100 % fonds en euros. */
+	public boolean active() {
 		return Boolean.TRUE.equals(fonctionnalites.etats().get(INTERRUPTEUR));
 	}
 

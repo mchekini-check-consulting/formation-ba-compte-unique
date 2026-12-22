@@ -36,6 +36,7 @@ import com.example.compteunique.fiscalite.Fiscalite;
 import com.example.compteunique.fiscalite.Fiscalite.Estimation;
 import com.example.compteunique.fiscalite.Fiscalite.Origine;
 import com.example.compteunique.gestion.ModeDeGestion;
+import com.example.compteunique.gestion.ModeGestion;
 import com.example.compteunique.gestion.ProfilGestion;
 import com.example.compteunique.logging.Activite;
 import com.example.compteunique.logging.LogMetier;
@@ -43,8 +44,11 @@ import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilClientService.Statut;
 import com.example.compteunique.profil.ProfilKyc;
+import com.example.compteunique.souscription.GestionAvantSignature.DemandeGestion;
+import com.example.compteunique.souscription.GestionAvantSignature.Proposition;
 import com.example.compteunique.tarifs.TauxDuContrat;
 import com.example.compteunique.tarifs.TauxDuContrat.FraisAffiche;
+import com.example.compteunique.tarifs.TypeFrais;
 
 /**
  * CU-312 (PER-04) et CU-330 (AV-01) : souscrire un PER ou une assurance vie par code SMS, avec un premier versement
@@ -59,8 +63,10 @@ import com.example.compteunique.tarifs.TauxDuContrat.FraisAffiche;
  * quotes-parts à 100 % ; âge de la titulaire enregistré avec le versement.</li>
  * <li>Signature par code SMS distincte de la convention : code valable 5 minutes, nouveau code possible ; au 3e code
  * erroné, signature bloquée 30 minutes (décision PO du 22/11/2026).</li>
- * <li>Code correct : compte courant débité, contrat créé en gestion pilotée (module Gestion) et versement réparti
- * selon l'allocation (ordres, contrôle d'adéquation CU-349), dans une seule transaction.</li>
+ * <li>CU-528 : mode de gestion et supports choisis avant la signature ({@link GestionAvantSignature}), par défaut la
+ * gestion pilotée. Un choix qui ne convient plus (montant, profil, support) bloque l'envoi du code et la signature.</li>
+ * <li>Code correct : compte courant débité, contrat créé dans le mode choisi (module Gestion) et versement réparti
+ * selon ce choix (ordres, contrôle d'adéquation CU-349), dans une seule transaction.</li>
  * <li>Gel des avoirs et PPE (CU-10) : contrôle refait quand la cliente demande le code ({@link SouscriptionControlee}) ;
  * aucune signature sans contrôle favorable de cette souscription.</li>
  * </ul>
@@ -97,6 +103,9 @@ public class SouscriptionService {
 	static final String ESTIMATION_CHANGEE = "Votre versement a changé depuis le récapitulatif (estimation fiscale) : "
 			+ "vérifiez le nouveau récapitulatif avant de signer.";
 	static final String FRAIS_MIS_A_JOUR = "Les frais de votre contrat ont été mis à jour. Vérifiez-les avant de signer.";
+	/** CU-528 : la cliente ne signe jamais une répartition qu'elle n'a pas vue (catalogue ou grille changés). */
+	static final String GESTION_CHANGEE = "La répartition de votre versement a changé depuis le récapitulatif : "
+			+ "vérifiez-la, puis demandez un nouveau code.";
 	static final String CODE_EXPIRE = "Code expiré : demandez un nouveau code.";
 	static final String CODE_INCORRECT = "Code incorrect : vérifiez-le ou demandez un nouveau code.";
 	static final String BLOQUEE = "Trois codes erronés : la signature est bloquée jusqu'à %s.";
@@ -111,7 +120,8 @@ public class SouscriptionService {
 			Map.entry(ORIGINE_REQUISE, "ORIGINE_FONDS_MANQUANTE"), Map.entry(PRECISION_REQUISE, "ORIGINE_FONDS_MANQUANTE"),
 			Map.entry(SOLDE_INSUFFISANT, "SOLDE_INSUFFISANT"), Map.entry(VERSEMENT_REQUIS, "VERSEMENT_MANQUANT"),
 			Map.entry(CODE_REQUIS, "CODE_NON_DEMANDE"), Map.entry(ESTIMATION_CHANGEE, "ESTIMATION_CHANGEE"),
-			Map.entry(FRAIS_MIS_A_JOUR, "FRAIS_MIS_A_JOUR"), Map.entry(CODE_EXPIRE, "CODE_EXPIRE"),
+			Map.entry(FRAIS_MIS_A_JOUR, "FRAIS_MIS_A_JOUR"),
+			Map.entry(GESTION_CHANGEE, "REPARTITION_CHANGEE"), Map.entry(CODE_EXPIRE, "CODE_EXPIRE"),
 			Map.entry(CODE_INCORRECT, "CODE_SMS_FAUX"), Map.entry(QUOTES_PARTS, "QUOTES_PARTS_INVALIDES"),
 			Map.entry(BENEFICIAIRE_INCOMPLET, "BENEFICIAIRE_INCOMPLET"),
 			Map.entry(TROP_DE_BENEFICIAIRES, "TROP_DE_BENEFICIAIRES"));
@@ -136,6 +146,10 @@ public class SouscriptionService {
 	record DemandeSignature(UUID cliente, Long souscriptionId) {
 	}
 
+	/** Versions affichées au récapitulatif : conditions tarifaires (CU-539), gestion et répartition (CU-528). */
+	public record VersionsVues(String conditions, String gestion) {
+	}
+
 	/** Demande de l'étape du premier versement ; bénéficiaires : assurance vie seulement (vide : succession). */
 	public record DemandeVersement(BigDecimal montant, String origineFonds, String originePrecision,
 			List<Beneficiaire> beneficiaires) {
@@ -146,7 +160,7 @@ public class SouscriptionService {
 			String origineFonds, String originePrecision, List<Beneficiaire> beneficiaires, OffsetDateTime codeEnvoyeLe,
 			OffsetDateTime bloqueeJusquAu, String numeroContrat, boolean documentsLus, ProfilGestion profilGestionParDefaut,
 			String statutControle, String messageControle, List<FraisAffiche> frais, String versionConditions,
-			Estimation estimationFiscale) {
+			Estimation estimationFiscale, GestionAvantSignature.Vue gestion) {
 	}
 
 	private final CompteService comptes;
@@ -155,6 +169,7 @@ public class SouscriptionService {
 	private final DossierRepository dossiers;
 	private final ProfilClientService profils;
 	private final ModeDeGestion gestion;
+	private final GestionAvantSignature gestionChoisie;
 	private final CodesSms codes;
 	private final DateMetier dateMetier;
 	private final SouscriptionRepository souscriptions;
@@ -167,7 +182,7 @@ public class SouscriptionService {
 	@SuppressWarnings("java:S107") // un service de module qui appelle plusieurs fonctions publiques (ADR-001)
 	public SouscriptionService(CompteService comptes, CompteRepository comptesVerrouilles,
 			MouvementRepository mouvements, DossierRepository dossiers, ProfilClientService profils,
-			ModeDeGestion gestion, CodesSms codes, DateMetier dateMetier, SouscriptionRepository souscriptions,
+			ModeDeGestion gestion, GestionAvantSignature gestionChoisie, CodesSms codes, DateMetier dateMetier, SouscriptionRepository souscriptions,
 			BeneficiaireClauseRepository clauses, DocumentsProduits documents,
 			ControleConformite conformite, TauxDuContrat tarifs, Fiscalite fiscalite) {
 		this.comptes = comptes;
@@ -176,6 +191,7 @@ public class SouscriptionService {
 		this.dossiers = dossiers;
 		this.profils = profils;
 		this.gestion = gestion;
+		this.gestionChoisie = gestionChoisie;
 		this.codes = codes;
 		this.dateMetier = dateMetier;
 		this.souscriptions = souscriptions;
@@ -192,24 +208,34 @@ public class SouscriptionService {
 		UUID cliente = compte.getCustomerId();
 		Statut profil = profils.statut(cliente);
 		boolean documentsLus = documentsLus(cliente, produit);
-		// Lot 5 : « Votre contrat démarrera en gestion pilotée [profil] » (règle de PER-07 / AV-07, module Gestion).
-		ProfilGestion parDefaut = profils.profilValide(cliente).map(ProfilKyc::getProfilInvestisseur)
+		// Lot 5 : profil de la gestion pilotée par défaut (règle de PER-07 / AV-07, module Gestion).
+		Optional<ProfilKyc> kyc = profils.profilValide(cliente);
+		ProfilGestion parDefaut = kyc.map(ProfilKyc::getProfilInvestisseur)
 				.map(gestion::profilParDefaut).orElse(null);
 		Optional<Souscription> souscription = souscriptions.findByCustomerIdAndProduit(cliente, produit);
 		if (souscription.isEmpty()) {
 			String contratExistant = contratExistant(cliente, produit);
 			return new Etat(produit, profil, contratExistant == null ? Etape.VERSEMENT : Etape.SIGNEE, MINIMUM, null,
 					null, null, List.of(), null, null, contratExistant, documentsLus, parDefaut, null, null,
-					tarifs.fraisASouscrire(produit), tarifs.versionASouscrire(produit), null);
+					tarifs.fraisASouscrire(produit, typesDeFrais(null)), tarifs.versionASouscrire(produit), null, null);
 		}
 		Souscription s = souscription.get();
 		Optional<Verdict> controle = s.estSignee() ? Optional.empty() : conformite.etatSouscription(s.getId());
 		return new Etat(produit, profil, s.estSignee() ? Etape.SIGNEE : Etape.SIGNATURE, MINIMUM, s.getMontant(),
 				s.getOrigineFonds(), s.getOriginePrecision(),
-				clauses.findBySouscriptionIdOrderByRang(s.getId()).stream().map(Beneficiaire::de).toList(),
-				s.getCodeEnvoyeLe(), s.getBloqueeJusquAu(), s.getNumeroContrat(), documentsLus, parDefaut,
+				clause(s), s.getCodeEnvoyeLe(), s.getBloqueeJusquAu(), s.getNumeroContrat(), documentsLus, parDefaut,
 				controle.map(v -> v.statut().name()).orElse(null), controle.map(Verdict::message).orElse(null),
-				tarifs.fraisASouscrire(produit), tarifs.versionASouscrire(produit), estimationFiscale(compte, s));
+				tarifs.fraisASouscrire(produit, typesDeFrais(s.getModeGestion())), tarifs.versionASouscrire(produit),
+				estimationFiscale(compte, s), gestionChoisie.vue(s, kyc));
+	}
+
+	/** CU-528 : frais du mode choisi ; mandat : taux tout compris ; surcoût seulement en gestion pilotée (défaut). */
+	static List<TypeFrais> typesDeFrais(ModeGestion mode) {
+		return switch (mode) {
+			case MANDAT -> List.of(TypeFrais.MANDAT);
+			case LIBRE -> List.of(TypeFrais.UNITES_DE_COMPTE, TypeFrais.FONDS_EUROS);
+			case null, default -> List.of(TypeFrais.UNITES_DE_COMPTE, TypeFrais.FONDS_EUROS, TypeFrais.GESTION_PILOTEE);
+		};
 	}
 
 	/**
@@ -233,7 +259,8 @@ public class SouscriptionService {
 
 	/**
 	 * Étape du premier versement : montant (100 € au moins, solde suffisant), origine des fonds et, pour l'assurance
-	 * vie, la clause bénéficiaire. Une nouvelle saisie remplace la précédente et annule le code déjà envoyé.
+	 * vie, la clause bénéficiaire. Une nouvelle saisie remplace la précédente et annule le code déjà envoyé ; la même
+	 * saisie renvoyée ne change rien (CU-528 : code et accord d'un responsable conservés).
 	 */
 	@Transactional
 	@LogMetier(message = "versement initial choisi", messageEchec = "souscription refusée")
@@ -256,7 +283,7 @@ public class SouscriptionService {
 		Activite.cliente(cliente);
 		exigerDocumentsLus(cliente, produit);
 		exigerProfilValide(cliente);
-		BigDecimal montant = montantValide(demande.montant(), produit);
+		BigDecimal montant = montantValide(demande.montant(), produit).setScale(MONTANT_ECHELLE_MAX);
 		String origine = demande.origineFonds();
 		String precision = precisionValide(origine, demande.originePrecision());
 		List<Beneficiaire> beneficiaires = produit == Produit.AV ? beneficiaires(demande.beneficiaires()) : List.of();
@@ -267,11 +294,16 @@ public class SouscriptionService {
 		if (existante.map(Souscription::estSignee).orElse(false) || contratExistant(cliente, produit) != null) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, DEJA_SOUSCRIT.get(produit));
 		}
-		// CU-10 : demande en attente ou bloquée : aucune nouvelle saisie ; un ancien contrôle ne sert plus.
-		existante.map(Souscription::getId).ifPresent(conformite::nouvelleSaisie);
+		if (existante.isPresent()) {
+			Souscription s = existante.get();
+			boolean inchangee = s.memeVersement(montant, origine, precision) && clause(s).equals(beneficiaires);
+			if (!annulerSiModifiee(s, inchangee)) {
+				return etat(jetonSession, produit);
+			}
+		}
 		// CU-521 : le montant et l'origine sont renseignés avant le premier enregistrement (colonnes obligatoires).
 		Souscription souscription = existante.orElseGet(() -> new Souscription(cliente, produit, maintenant()));
-		souscription.versement(montant.setScale(MONTANT_ECHELLE_MAX), origine, precision);
+		souscription.versement(montant, origine, precision);
 		Long id = souscriptions.saveAndFlush(souscription).getId();
 		clauses.supprimer(id);
 		for (int rang = 0; rang < beneficiaires.size(); rang++) {
@@ -282,12 +314,57 @@ public class SouscriptionService {
 		return etat(jetonSession, produit);
 	}
 
-	/** CU-10 : vérifie, avant le contrôle gel des avoirs et PPE, que la souscription peut être signée. */
+	/**
+	 * CU-10, CU-528 : demande en attente ou bloquée : aucune modification. Modification de la cliente : le code envoyé et
+	 * l'accord d'un responsable ne valent plus. Faux si rien ne change : code et accord conservés.
+	 */
+	private boolean annulerSiModifiee(Souscription souscription, boolean inchangee) {
+		boolean arretee = conformite.etatSouscription(souscription.getId()).map(Verdict::message).isPresent();
+		if (inchangee && !arretee) {
+			return false;
+		}
+		conformite.nouvelleSaisie(souscription.getId());
+		souscription.codeExpire();
+		return true;
+	}
+
+	/** CU-528 : souscription en cours, modifiable, avant le contrôle des supports choisis (hors transaction). */
+	@Transactional
+	public DemandeSignature verifierAvantGestion(String jetonSession, Produit produit) {
+		UUID cliente = comptes.compteCourant(jetonSession).getCustomerId();
+		Souscription souscription = enCoursAvecVersement(cliente, produit);
+		conformite.refuserPendantAttente(souscription.getId());
+		return new DemandeSignature(cliente, souscription.getId());
+	}
+
+	/**
+	 * CU-528 : mode de gestion et, en gestion libre, répartition du premier versement, contrôlés pour le montant saisi.
+	 * Confirmer la gestion pilotée par défaut enregistre le choix sans annuler le code ni l'accord d'un responsable.
+	 */
+	@Transactional
+	public Etat choisirGestion(String jetonSession, Produit produit, DemandeGestion demande) {
+		UUID cliente = comptes.compteCourant(jetonSession).getCustomerId();
+		exigerDocumentsLus(cliente, produit);
+		ProfilKyc profil = exigerProfilValide(cliente);
+		Souscription souscription = enCoursAvecVersement(cliente, produit);
+		DemandeGestion choix = gestionChoisie.controler(souscription, demande, profil);
+		boolean inchangee = gestionChoisie.inchange(souscription, choix, profil);
+		if (annulerSiModifiee(souscription, inchangee) || souscription.getModeGestion() == null) {
+			gestionChoisie.enregistrer(souscription, choix);
+		}
+		return etat(jetonSession, produit);
+	}
+
+	/**
+	 * CU-10 : vérifie, avant le contrôle gel des avoirs et PPE, que la souscription peut être signée. CU-528 : jamais de
+	 * code pour un choix de gestion qui ne convient plus au montant ou au profil.
+	 */
 	@Transactional
 	public DemandeSignature verifierAvantCode(String jetonSession, Produit produit) {
 		UUID cliente = comptes.compteCourant(jetonSession).getCustomerId();
 		Souscription souscription = enCoursAvecVersement(cliente, produit);
 		refuserSiBloquee(souscription, maintenant());
+		gestionChoisie.proposer(souscription, exigerProfilValide(cliente));
 		return new DemandeSignature(cliente, souscription.getId());
 	}
 
@@ -310,9 +387,9 @@ public class SouscriptionService {
 	 */
 	@Transactional(noRollbackFor = DemandeRefusee.class)
 	@LogMetier(message = "contrat souscrit", messageEchec = "souscription refusée")
-	public Etat signer(String jetonSession, Produit produit, String code, String versionVue) {
+	public Etat signer(String jetonSession, Produit produit, String code, VersionsVues vues) {
 		try {
-			return signerControle(jetonSession, produit, code, versionVue);
+			return signerControle(jetonSession, produit, code, vues);
 		} catch (RuntimeException refus) {
 			Activite.motifSiAbsent(motif(refus));
 			throw refus;
@@ -327,6 +404,9 @@ public class SouscriptionService {
 		if (!(refus instanceof DemandeRefusee demande)) {
 			return null;
 		}
+		if (refus instanceof GestionRefusee gestion) {
+			return gestion.getMotif();
+		}
 		String message = demande.getMessage();
 		if (message != null && message.startsWith(BLOQUEE.substring(0, BLOQUEE.indexOf('%')))) {
 			return "SIGNATURE_BLOQUEE";
@@ -340,7 +420,7 @@ public class SouscriptionService {
 		return MOTIFS.getOrDefault(message, AUTRE);
 	}
 
-	private Etat signerControle(String jetonSession, Produit produit, String code, String versionVue) {
+	private Etat signerControle(String jetonSession, Produit produit, String code, VersionsVues vues) {
 		Compte compte = comptes.compteCourant(jetonSession);
 		UUID cliente = compte.getCustomerId();
 		Activite.cliente(cliente);
@@ -353,7 +433,7 @@ public class SouscriptionService {
 		}
 		// CU-539 (PO 03/12/2026) : la cliente ne signe jamais un taux qu'elle n'a pas vu. Conditions changées depuis
 		// l'affichage du récapitulatif : refus avant tout contrôle du code (code toujours valable), ni contrat ni débit.
-		if (!tarifs.versionASouscrire(produit).equals(versionVue)) {
+		if (!tarifs.versionASouscrire(produit).equals(vues.conditions())) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, FRAIS_MIS_A_JOUR);
 		}
 		// PER-08 (CU-315, décision F), même principe : estimation fiscale changée depuis le récapitulatif (plafond, TMI,
@@ -362,6 +442,8 @@ public class SouscriptionService {
 				souscription.getId().toString(), null, souscription.getMontant(), encaissement(maintenant))) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, ESTIMATION_CHANGEE);
 		}
+		ProfilKyc profil = exigerProfilValide(cliente);
+		Proposition proposition = propositionVue(souscription, profil, vues.gestion());
 		switch (CodesSms.controler(souscription.getCodeHache(), souscription.getCodeEnvoyeLe(),
 				souscription.getCodesFaux(), code, maintenant)) {
 			case EXPIRE -> {
@@ -382,7 +464,6 @@ public class SouscriptionService {
 		}
 		// Tous les contrôles avant la première écriture : un refus ici ne laisse ni débit ni contrat.
 		exigerDocumentsLus(cliente, produit);
-		ProfilKyc profil = exigerProfilValide(cliente);
 		if (!conformite.utiliser(souscription.getId())) {
 			souscription.codeExpire();
 			throw new DemandeRefusee(HttpStatus.CONFLICT, CODE_REQUIS);
@@ -403,14 +484,35 @@ public class SouscriptionService {
 		mouvements.save(Mouvement.versementEpargne(aDebiter.getId(), centimes,
 				(produit == Produit.PER ? "Premier versement " : "Versement initial ") + nom,
 				(produit == Produit.PER ? "PER" : "Assurance vie") + " Hi-Tech Bank " + numero, maintenant));
-		gestion.initialiser(numero, cliente, produit, profil.getReponses().anneeDepartRetraite(),
-				profil.getProfilInvestisseur());
-		gestion.verser(jetonSession, produit, ContratsSouscrits.idPremierVersement(numero), souscription.getMontant());
+		gestionChoisie.creerContrat(numero, souscription, profil, proposition);
 		if (produit == Produit.PER) {
 			fiscalite.signer(Origine.SOUSCRIPTION, souscription.getId().toString(), numero);
 		}
 		souscription.signer(numero, maintenant);
 		return etat(jetonSession, produit);
+	}
+
+	/**
+	 * CU-528 : gestion et répartition contrôlées de nouveau à la signature. Refus si le choix ne convient plus, ou si la
+	 * répartition n'est plus celle du récapitulatif ; dans les deux cas, un nouveau code est nécessaire.
+	 */
+	private Proposition propositionVue(Souscription souscription, ProfilKyc profil, String versionVue) {
+		Proposition proposition;
+		try {
+			proposition = gestionChoisie.proposer(souscription, profil);
+		} catch (GestionRefusee refus) {
+			souscription.codeExpire();
+			throw refus;
+		}
+		if (!proposition.version().equals(versionVue)) {
+			souscription.codeExpire();
+			throw new DemandeRefusee(HttpStatus.CONFLICT, GESTION_CHANGEE);
+		}
+		return proposition;
+	}
+
+	private List<Beneficiaire> clause(Souscription souscription) {
+		return clauses.findBySouscriptionIdOrderByRang(souscription.getId()).stream().map(Beneficiaire::de).toList();
 	}
 
 	/** Clause bénéficiaire facultative : chaque ligne complète, quotes-parts positives totalisant 100 %. */
@@ -440,7 +542,7 @@ public class SouscriptionService {
 		if (nom == null || prenom == null || b.dateNaissance() == null || !partValide(part)) {
 			throw new DemandeRefusee(HttpStatus.BAD_REQUEST, BENEFICIAIRE_INCOMPLET);
 		}
-		return new Beneficiaire(nom, prenom, b.dateNaissance(), part);
+		return new Beneficiaire(nom, prenom, b.dateNaissance(), part.setScale(MONTANT_ECHELLE_MAX));
 	}
 
 	private static String nomValide(String saisi) {

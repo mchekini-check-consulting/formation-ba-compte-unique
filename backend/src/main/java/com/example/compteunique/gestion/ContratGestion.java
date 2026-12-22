@@ -44,13 +44,20 @@ public class ContratGestion {
 	protected ContratGestion() {
 	}
 
+	/** Contrat en gestion pilotée, le mode par défaut. */
 	ContratGestion(String numeroContrat, UUID customerId, Produit produit, Integer anneeDepartRetraite,
 			ProfilGestion profil, OffsetDateTime le) {
+		this(numeroContrat, customerId, produit, anneeDepartRetraite, ModeGestion.PILOTEE, profil, le);
+	}
+
+	/** CU-528 : contrat créé directement dans le mode choisi avant la signature. */
+	ContratGestion(String numeroContrat, UUID customerId, Produit produit, Integer anneeDepartRetraite,
+			ModeGestion mode, ProfilGestion profil, OffsetDateTime le) {
 		this.numeroContrat = numeroContrat;
 		this.customerId = customerId;
 		this.produit = produit;
 		this.anneeDepartRetraite = anneeDepartRetraite;
-		this.mode = ModeGestion.PILOTEE;
+		this.mode = mode;
 		this.profil = profil;
 		this.creeLe = le;
 		this.changeLe = le;

@@ -44,6 +44,7 @@ import com.example.compteunique.souscription.SouscriptionService.Beneficiaire;
 import com.example.compteunique.souscription.SouscriptionService.DemandeVersement;
 import com.example.compteunique.souscription.SouscriptionService.Etape;
 import com.example.compteunique.souscription.SouscriptionService.Etat;
+import com.example.compteunique.souscription.SouscriptionService.VersionsVues;
 import com.example.compteunique.tarifs.ParametresTarifaires;
 import com.example.compteunique.tarifs.TauxDuContrat;
 import com.example.compteunique.tarifs.TypeFrais;
@@ -109,6 +110,11 @@ class SouscriptionIT {
 	@MockitoBean
 	private DocumentsProduits documents;
 
+	private Etat signer(Produit produit, Etat affiche) {
+		return service.signer(JETON, produit, "123456",
+				new VersionsVues(affiche.versionConditions(), affiche.gestion().version()));
+	}
+
 	@Test
 	void souscriptionsPerEtAssuranceVieEnregistreesEnBase() {
 		UUID cliente = UUID.randomUUID();
@@ -147,7 +153,7 @@ class SouscriptionIT {
 				List.of(new Beneficiaire("Martin", "Léa", LocalDate.of(2010, 5, 1), new BigDecimal("70")),
 						new Beneficiaire("Martin", "Hugo", LocalDate.of(2012, 3, 9), new BigDecimal("30")))));
 		controlee.envoyerCode(JETON, Produit.AV);
-		var signe = service.signer(JETON, Produit.AV, "123456", service.etat(JETON, Produit.AV).versionConditions());
+		var signe = signer(Produit.AV, service.etat(JETON, Produit.AV));
 
 		assertThat(signe.etape()).isEqualTo(Etape.SIGNEE);
 		assertThat(signe.beneficiaires()).extracting(Beneficiaire::prenom).containsExactly("Léa", "Hugo");
@@ -165,12 +171,12 @@ class SouscriptionIT {
 		doAnswer(appel -> {
 			taux.enregistrer(appel.getArgument(0), appel.getArgument(2), dateMetier.maintenant().toOffsetDateTime());
 			return null;
-		}).when(gestion).initialiser(any(), any(), any(), any(), any());
+		}).when(gestion).initialiser(any(), any(), any(), any(), any(), any(), any());
 		Etat affiche = service.etat(JETON, Produit.PER);
 		controlee.envoyerCode(JETON, Produit.PER);
 		tarifs.modifier(Produit.PER, TypeFrais.UNITES_DE_COMPTE, new BigDecimal("0.55"));
 		try {
-			assertThatThrownBy(() -> service.signer(JETON, Produit.PER, "123456", affiche.versionConditions()))
+			assertThatThrownBy(() -> signer(Produit.PER, affiche))
 					.hasMessage("Les frais de votre contrat ont été mis à jour. Vérifiez-les avant de signer.");
 			assertThat(souscriptions.findByCustomerIdAndProduit(cliente, Produit.PER)).get()
 					.satisfies(s -> assertThat(s.getNumeroContrat()).isNull());
@@ -180,7 +186,7 @@ class SouscriptionIT {
 				assertThat(f.type()).isEqualTo(TypeFrais.UNITES_DE_COMPTE);
 				assertThat(f.tauxPct()).isEqualByComparingTo("0.55");
 			});
-			assertThat(service.signer(JETON, Produit.PER, "123456", nouvelAffichage.versionConditions()).etape())
+			assertThat(signer(Produit.PER, nouvelAffichage).etape())
 					.isEqualTo(Etape.SIGNEE);
 			String per = souscriptions.findByCustomerIdAndProduit(cliente, Produit.PER).orElseThrow().getNumeroContrat();
 			assertThat(taux.taux(per, TypeFrais.UNITES_DE_COMPTE)).hasValueSatisfying(

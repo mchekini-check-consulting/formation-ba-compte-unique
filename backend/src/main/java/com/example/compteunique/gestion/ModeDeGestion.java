@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.example.compteunique.arrondi.Arrondi;
 import com.example.compteunique.catalogue.Adequation;
+import com.example.compteunique.catalogue.Adequation.SupportInadapte;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.catalogue.FondsEuros;
@@ -233,13 +234,25 @@ public class ModeDeGestion {
 	@Transactional
 	public ContratGestion initialiser(String numeroContrat, UUID customerId, Produit produit,
 			Integer anneeDepartRetraite, String profilInvestisseur) {
+		return initialiser(numeroContrat, customerId, produit, anneeDepartRetraite, profilInvestisseur,
+				ModeGestion.PILOTEE, null);
+	}
+
+	/**
+	 * CU-528 : contrat créé directement dans le mode choisi avant la signature ; l'historique commence par ce mode, sans
+	 * rééquilibrage. Profil vide (gestion libre) : celui par défaut, sans effet sur la répartition.
+	 */
+	@Transactional
+	@SuppressWarnings("java:S107") // tout ce qui définit un contrat à sa création
+	public ContratGestion initialiser(String numeroContrat, UUID customerId, Produit produit,
+			Integer anneeDepartRetraite, String profilInvestisseur, ModeGestion mode, ProfilGestion profil) {
 		if (profilInvestisseur == null) {
 			throw new ProfilRequis();
 		}
 		OffsetDateTime maintenant = maintenant();
 		ContratGestion contrat = contrats.saveAndFlush(new ContratGestion(numeroContrat, customerId, produit,
-				produit == Produit.PER ? anneeDepartRetraite : null, ProfilGestion.parDefaut(profilInvestisseur),
-				maintenant));
+				produit == Produit.PER ? anneeDepartRetraite : null, mode,
+				profil == null ? ProfilGestion.parDefaut(profilInvestisseur) : profil, maintenant));
 		changements.save(new ChangementGestion(numeroContrat, contrat.getMode(), contrat.getProfil(),
 				horizon(contrat), maintenant));
 		// CU-529 : les taux de frais du produit en vigueur sont copiés dans le contrat.
@@ -395,6 +408,35 @@ public class ModeDeGestion {
 		if (contrat.getMode() == ModeGestion.LIBRE) {
 			return List.of(new LigneVersementLibre(FondsEuros.CODE, montant, false));
 		}
+		// Parts en % réservées à la gestion libre dans les versements libres (GL-01).
+		return repartirSelonProfil(contrat, montant).stream()
+				.map(l -> new LigneVersementLibre(l.codeIsin(), l.montant(), l.nonCote())).toList();
+	}
+
+	/**
+	 * CU-528 : répartition du premier versement en gestion pilotée ou sous mandat, avant la création du contrat, avec les
+	 * règles d'un contrat existant : profil de gestion plafonné, minimum du mandat, allocation. Rien n'est enregistré.
+	 * Un refus n'annule pas la transaction de l'appelant : la souscription l'enregistre et affiche son message.
+	 */
+	@Transactional(noRollbackFor = { ChoixRefuse.class, ProfilRequis.class, ProfilNonValide.class,
+			AllocationImpossible.class, SupportInadapte.class })
+	public List<LigneVersementLibre> repartirAvantContrat(ProfilKyc kyc, Produit produit, ModeGestion mode,
+			ProfilGestion profil, BigDecimal montant) {
+		if (profil.depasse(kyc.getProfilInvestisseur())) {
+			throw new ChoixRefuse(PROFIL_TROP_RISQUE);
+		}
+		if (mode == ModeGestion.MANDAT) {
+			BigDecimal minimum = minimumDuMandat(produit);
+			if (montant.compareTo(minimum) < 0) {
+				throw new ChoixRefuse("La gestion sous mandat demande un versement d'au moins " + euros(minimum) + " €");
+			}
+		}
+		return repartirSelonProfil(new ContratGestion(null, kyc.getCustomerId(), produit,
+				produit == Produit.PER ? kyc.getReponses().anneeDepartRetraite() : null, mode, profil, maintenant()),
+				montant);
+	}
+
+	private List<LigneVersementLibre> repartirSelonProfil(ContratGestion contrat, BigDecimal montant) {
 		String profilEnVigueur = profilInvestisseur(contrat);
 		if (profilEnVigueur == null) {
 			throw new ProfilNonValide();
@@ -407,12 +449,16 @@ public class ModeDeGestion {
 				nonCoteImpose ? c.partMinNonCotePct() : BigDecimal.ZERO, c.partMinFaibleRisquePct(),
 				c.partFondsEurosPct());
 		Map<String, Boolean> nonCotes = new HashMap<>();
-		allocation.lignes().forEach(l -> nonCotes.put(l.codeIsin(), l.nonCote()));
+		Map<String, BigDecimal> parts = new HashMap<>();
+		allocation.lignes().forEach(l -> {
+			nonCotes.put(l.codeIsin(), l.nonCote());
+			parts.put(l.codeIsin(), l.partPct());
+		});
 		List<LigneVersementLibre> lignes = new ArrayList<>();
 		for (Montant ligne : allocation.repartir(montant)) {
 			controlerAdequation(contrat, profilEnVigueur, ligne.codeIsin(), TypeOrdre.VERSEMENT);
 			lignes.add(new LigneVersementLibre(ligne.codeIsin(), ligne.montant(),
-					nonCotes.getOrDefault(ligne.codeIsin(), false)));
+					nonCotes.getOrDefault(ligne.codeIsin(), false), parts.get(ligne.codeIsin())));
 		}
 		return lignes;
 	}

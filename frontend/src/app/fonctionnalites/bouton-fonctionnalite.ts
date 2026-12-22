@@ -27,7 +27,7 @@ let suivant = 0;
     }
   `,
   styles: `
-    :host { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+    :host { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 100%; }
     .tile { width: 100%; height: 100%; }
   `,
 })

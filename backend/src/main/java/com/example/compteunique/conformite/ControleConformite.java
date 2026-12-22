@@ -80,6 +80,14 @@ public class ControleConformite {
 	}
 
 	/**
+	 * CU-528 : résultat du dernier contrôle des supports, sans interroger le service (relu à l'envoi du code et à la
+	 * signature d'une souscription avec des unités de compte) ; vide sans contrôle.
+	 */
+	public Optional<Verdict> etatProposition(UUID cliente, Produit produit) {
+		return registre.derniereProposition(cliente, produit).map(Verdict::de);
+	}
+
+	/**
 	 * AV-11 (CU-340, PO 22/12/2026) : gel des avoirs, avant le code de signature d'un rachat puis avant chaque virement.
 	 * Un blocage reste tant que l'équipe ne l'a pas clos. Une cliente PPE continue : aucune demande à un responsable, et
 	 * l'accord déjà donné pour les supports ou l'arbitrage n'est ni lu ni changé.
@@ -110,10 +118,15 @@ public class ControleConformite {
 
 	/** Nouvelle saisie du versement : refusée pendant une attente ou un blocage ; un ancien contrôle ne sert plus. */
 	public void nouvelleSaisie(Long souscriptionId) {
+		refuserPendantAttente(souscriptionId);
+		registre.clore(souscriptionId);
+	}
+
+	/** Demande en attente ou bloquée : aucune modification ; une demande refusée par un responsable peut être refaite. */
+	public void refuserPendantAttente(Long souscriptionId) {
 		etatSouscription(souscriptionId).filter(v -> v.message() != null && v.statut() != Statut.REFUSE).ifPresent(v -> {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, v.message());
 		});
-		registre.clore(souscriptionId);
 	}
 
 	/** Signature : vrai si le contrôle de cette souscription est valide ; il ne sert alors plus à une autre. */

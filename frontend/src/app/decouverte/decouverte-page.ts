@@ -125,7 +125,7 @@ export const PRESENTATIONS: Record<Produit, Presentation> = {
   `,
   styles: `
     h3 { margin: 0; font-size: 17px; }
-    .regles { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .regles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; margin-bottom: 24px; }
     .regles h2 { margin: 0 0 4px; font-size: 18px; }
     .document { margin-bottom: 16px; display: grid; gap: 12px; }
     .entete { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; align-items: baseline; }

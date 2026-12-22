@@ -37,6 +37,9 @@ import com.example.compteunique.tarifs.TauxDuContrat.TauxNonEnregistres;
 // CU-529 (CTR-01) : un test par critère d'acceptation, avec ses valeurs, et les règles des versions tarifaires.
 class TarifsTest {
 
+	private static final List<TypeFrais> PILOTEE = List.of(TypeFrais.UNITES_DE_COMPTE, TypeFrais.FONDS_EUROS,
+			TypeFrais.GESTION_PILOTEE);
+
 	private static final String AV = "AV-20288744";
 	private static final LocalDate LE_28 = LocalDate.of(2026, 11, 28);
 
@@ -203,7 +206,7 @@ class TarifsTest {
 		dateMetier(LocalDate.of(2026, 12, 4), 10);
 
 		for (Produit produit : Produit.values()) {
-			List<TauxDuContrat.FraisAffiche> affiches = contrats.fraisASouscrire(produit);
+			List<TauxDuContrat.FraisAffiche> affiches = contrats.fraisASouscrire(produit, PILOTEE);
 			String numero = produit + "-SIGNE";
 			contrats.enregistrer(numero, produit, maintenant());
 
@@ -213,10 +216,10 @@ class TarifsTest {
 					&& t.getTauxPct() != null).extracting(TauxContrat::getTypeFrais)
 					.containsExactlyInAnyOrderElementsOf(affiches.stream().map(TauxDuContrat.FraisAffiche::type).toList());
 		}
-		assertThat(contrats.fraisASouscrire(Produit.AV)).extracting(TauxDuContrat.FraisAffiche::type, f -> f.tauxPct()
+		assertThat(contrats.fraisASouscrire(Produit.AV, PILOTEE)).extracting(TauxDuContrat.FraisAffiche::type, f -> f.tauxPct()
 				.toPlainString()).containsExactly(tuple(TypeFrais.UNITES_DE_COMPTE, "0.70"),
 						tuple(TypeFrais.GESTION_PILOTEE, "0.20"));
-		assertThat(contrats.fraisASouscrire(Produit.PER)).extracting(TauxDuContrat.FraisAffiche::type)
+		assertThat(contrats.fraisASouscrire(Produit.PER, PILOTEE)).extracting(TauxDuContrat.FraisAffiche::type)
 				.containsExactly(TypeFrais.UNITES_DE_COMPTE, TypeFrais.FONDS_EUROS, TypeFrais.GESTION_PILOTEE);
 	}
 

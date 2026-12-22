@@ -51,6 +51,8 @@ let numero = 0;
     .info-bouton:focus-visible { outline: 3px solid #00b894; outline-offset: 2px; }
     .info-texte { position: absolute; z-index: 30; left: 50%; top: calc(100% + 8px); transform: translateX(-50%); width: max-content; max-width: 280px; padding: 10px 12px; border-radius: 10px; background: #0b2545; color: #fff; font-size: 13px; line-height: 1.45; text-align: left; box-shadow: 0 8px 24px rgba(11, 37, 69, .25); visibility: hidden; opacity: 0; transition: opacity .12s; }
     .info-texte.visible { visibility: visible; opacity: 1; }
+    /* Téléphone et tablette : centrée sur le bouton, la phrase sortirait de l'écran ; elle s'affiche en bas, sur toute la largeur. */
+    @media (max-width: 980px) { .info-texte { position: fixed; left: 16px; right: 16px; top: auto; bottom: 16px; transform: none; width: auto; max-width: none; } }
   `,
 })
 export class InfoBulle {

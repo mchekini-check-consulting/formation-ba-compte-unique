@@ -2,21 +2,22 @@ import { NgTemplateOutlet } from '@angular/common';
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { eurosAuCentime } from '../livret-a/parametres';
-import { PROFILS } from '../gestion/gestion';
+import { LIBELLE_MODE, PROFILS } from '../gestion/gestion';
 import { EtatSouscription, ORIGINES, Produit, SouscriptionService } from '../souscription/souscription';
 
 /**
  * Lot 5 (PO, 27/11/2026) : étapes du tunnel de souscription, dans l'ordre des stories (D5). PO 28/11 : l'ordre se
- * change ici seulement (SOU-02, CU-528, placera plus tard « Ma gestion » avant la signature) ; les écrans désignent
- * leur étape par sa clé, le numéro et la page suivante se déduisent de cet ordre.
+ * change ici seulement ; les écrans désignent leur étape par sa clé, le numéro et la page suivante se déduisent de cet
+ * ordre. SOU-02 (CU-528) : « Ma gestion » avant la signature, « Mes supports » en gestion libre seulement.
  */
 export const ETAPES = [
   { cle: 'profil', libelle: 'Mon profil', lien: '/profil' },
   { cle: 'documents', libelle: 'Mes documents', lien: '/decouvrir' },
   { cle: 'versement', libelle: 'Mon versement', lien: '/souscrire' },
+  { cle: 'gestion', libelle: 'Ma gestion', lien: '/souscrire' },
+  { cle: 'supports', libelle: 'Mes supports', lien: '/souscrire' },
   { cle: 'signature', libelle: 'Récapitulatif et signature', lien: '/souscrire' },
   { cle: 'confirmation', libelle: 'Confirmation', lien: '/souscrire' },
-  { cle: 'gestion', libelle: 'Ma gestion et mes supports (facultatif)', lien: '/gestion' },
 ] as const;
 
 export type CleEtape = (typeof ETAPES)[number]['cle'];
@@ -46,9 +47,9 @@ const PROFIL: Record<EtatSouscription['profil'], string> = { VALIDE: 'Validé', 
       <div class="tunnel">
         <div class="tunnel-principal">
           <nav class="tunnel-etapes" aria-label="Étapes de la souscription">
-            <p class="etape-courante" data-test="etape">Étape {{ numero() }} sur {{ etapes.length }} : {{ etapes[numero() - 1].libelle }}</p>
+            <p class="etape-courante" data-test="etape">Étape {{ numero() }} sur {{ etapes().length }} : {{ etapes()[numero() - 1].libelle }}</p>
             <ol>
-              @for (e of etapes; track e.cle; let i = $index) {
+              @for (e of etapes(); track e.cle; let i = $index) {
                 <li [class.faite]="i + 1 < numero()" [attr.aria-current]="i + 1 === numero() ? 'step' : null">{{ e.libelle }}</li>
               }
             </ol>
@@ -60,7 +61,7 @@ const PROFIL: Record<EtatSouscription['profil'], string> = { VALIDE: 'Validé', 
         </div>
         <aside class="ma-souscription" aria-labelledby="titre-ma-souscription" data-test="ma-souscription">
           <h2 id="titre-ma-souscription">Ma souscription</h2>
-          <p class="etape-courante" data-test="etape-colonne">Étape {{ numero() }} sur {{ etapes.length }}</p>
+          <p class="etape-courante" data-test="etape-colonne">Étape {{ numero() }} sur {{ etapes().length }}</p>
           <dl>
             <div><dt>Produit</dt><dd>{{ produit() === 'PER' ? 'Plan d’épargne retraite' : 'Assurance vie' }}</dd></div>
             @if (resume(); as r) {
@@ -73,7 +74,10 @@ const PROFIL: Record<EtatSouscription['profil'], string> = { VALIDE: 'Validé', 
                 <div><dt>Bénéficiaires</dt><dd>{{ r.beneficiaires }}</dd></div>
               }
               @if (r.gestion) {
-                <div><dt>Gestion au démarrage</dt><dd>{{ r.gestion }}</dd></div>
+                <div><dt>Ma gestion</dt><dd>{{ r.gestion }}</dd></div>
+              }
+              @if (r.supports) {
+                <div><dt>Mes supports</dt><dd>{{ r.supports }}</dd></div>
               }
               @if (r.contrat) {
                 <div><dt>Contrat</dt><dd>{{ r.contrat }}</dd></div>
@@ -99,9 +103,12 @@ export class Tunnel {
   /** false : la page fournit l'état (souscription) ; le tunnel ne le lit pas une seconde fois. */
   readonly autonome = input(true);
 
-  protected readonly etapes = ETAPES;
-  protected readonly numero = computed(() => ETAPES.findIndex((e) => e.cle === this.etape()) + 1);
   private readonly lu = signal<EtatSouscription | null>(null);
+  protected readonly etapes = computed(() => {
+    const libre = this.etape() === 'supports' || (this.etat() ?? this.lu())?.gestion?.mode === 'LIBRE';
+    return ETAPES.filter((e) => e.cle !== 'supports' || libre);
+  });
+  protected readonly numero = computed(() => this.etapes().findIndex((e) => e.cle === this.etape()) + 1);
 
   constructor() {
     effect(() => {
@@ -117,6 +124,8 @@ export class Tunnel {
     if (!e) {
       return null;
     }
+    // Le choix de la cliente seulement : rien tant qu'elle n'a pas choisi (pilotée présélectionnée).
+    const g = e.gestion?.choisieLe ? e.gestion : null;
     const origine = ORIGINES.find((o) => o.code === e.origineFonds)?.libelle.replace(' (à préciser)', '');
     return {
       profil: PROFIL[e.profil],
@@ -124,7 +133,8 @@ export class Tunnel {
       versement: e.montant == null ? null : `${eurosAuCentime(e.montant)}${origine ? ` · ${origine}` : ''}`,
       beneficiaires:
         e.produit !== 'AV' || e.montant == null ? null : e.beneficiaires.length === 0 ? 'Aucun (succession)' : `${e.beneficiaires.length} bénéficiaire(s)`,
-      gestion: e.profilGestionParDefaut ? `Pilotée, profil ${PROFILS[e.profilGestionParDefaut]}` : null,
+      gestion: g ? `${LIBELLE_MODE[g.mode]}${g.profil ? `, profil ${PROFILS[g.profil]}` : ''}` : null,
+      supports: g?.mode !== 'LIBRE' || g.repartition.length === 0 ? null : g.repartition.map((l) => l.nom).join(', '),
       contrat: e.numeroContrat,
     };
   });

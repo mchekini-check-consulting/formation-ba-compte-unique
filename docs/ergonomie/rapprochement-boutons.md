@@ -12,7 +12,7 @@ variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
 |---|---|---|---|
 | **Verser (mode de gestion)** | `/gestion` | `fonctionnalites.versement-libre.active` (`versement-libre`) | PER-05 (CU-350), AV-03 (CU-332) |
 | Verser (contrat, action rapide) | Espace | `versement-libre` | PER-05 (CU-350), AV-03 (CU-332) |
-| Panneau « Ma répartition » | Supports, étape « Mes supports » | `repartition-gestion-libre` | GL-01 (CU-525) |
+| « Nouvelle répartition » | `/versement-libre` ; tunnel, étape « Mes supports » (gestion libre) | `repartition-gestion-libre` (fermé : fonds en euros seulement) | GL-01 (CU-525), SOU-02 (CU-528) |
 | Changer mon mot de passe | Espace, sécurité | `changer-mot-de-passe` | SEC-01 (CU-526) |
 | Arbitrer | Lignes de contrat | `arbitrage` (actif en dev seulement : en qualif, l'exécution des ordres est suspendue) | PER-12 (CU-319), AV-08 (CU-339) |
 | Racheter | Lignes de contrat, assurance vie seulement | `rachat` (actif en dev seulement ; sans rapport avec `demande-rachat-credits`) | AV-11 (CU-340) |
@@ -36,7 +36,6 @@ variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
 | Sujet | Story | État |
 |---|---|---|
 | Reprendre ma souscription plus tard | SOU-01 (CU-527) | Aucun bouton (D6) |
-| Choisir la gestion avant de signer | SOU-02 (CU-528) | Tunnel réordonnable, ordre actuel conservé |
 | Frais enregistrés avec le contrat | CTR-01 (CU-529) | Aucun écran |
 | Taux net du fonds en euros de l'assurance vie | AV-17 (CU-530) | Affiché seulement si le paramètre `fonds-euros-av.frais-gestion` est renseigné |
 
@@ -47,8 +46,9 @@ variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
 | Mes comptes | `/comptes`, `/comptes/:id` | CU-19, CU-20 | Menu |
 | Virement | `/versement` | CU-11, CU-147, CU-250 | Menu, espace |
 | Mes bénéficiaires | `/beneficiaires` | CU-146 | Menu, « Virements et bénéficiaires » |
-| Supports disponibles | `/supports` | CU-412 | Menu, « Épargne et placements » ; tunnel |
-| Mode de gestion | `/gestion` | CU-314, CU-338 | Menu, lignes de contrat, fin de souscription |
+| Supports disponibles | `/supports` | CU-412 | Menu, « Épargne et placements » |
+| Mode de gestion | `/gestion` | CU-314, CU-338 | Menu, lignes de contrat |
+| Ma gestion et mes supports avant de signer | `/souscrire`, étapes « Ma gestion » et « Mes supports » | SOU-02 (CU-528) | Tunnel PER et assurance vie, après « Mon versement » ; « Modifier » du récapitulatif |
 | Profil investisseur | `/profil` | CU-10 | Menu, « Mon profil et sécurité » ; tunnel |
 | Livret A | `/livret-a` | CU-27 à CU-33 | Menu, espace, page publique |
 | Découvrir, puis souscrire | `/decouvrir`, `/souscrire` | CU-311, CU-331, CU-312, CU-330 | Cartes PER et assurance vie |
