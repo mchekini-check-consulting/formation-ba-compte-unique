@@ -8,13 +8,11 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -26,6 +24,7 @@ import com.example.compteunique.catalogue.Adequation.SupportInadapte;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.catalogue.CatalogueService.SupportUc;
+import com.example.compteunique.catalogue.DelaiExecution;
 import com.example.compteunique.catalogue.FondsEuros;
 import com.example.compteunique.catalogue.SupportsEligibles;
 import com.example.compteunique.catalogue.SupportsEligibles.SupportEligible;
@@ -100,14 +99,7 @@ public class Arbitrages {
 			Map.entry(Adequation.SUPPORT_INADAPTE, "SUPPORT_INADAPTE"), Map.entry(DEJA_ENVOYEE, "DOUBLON_DIFFERENT"));
 
 	private static final String NOM_FONDS_EUROS = "Fonds en euros";
-	private static final Map<Produit, String> DELAIS = Map.of(Produit.AV, "sous 3 jours ouvrés", Produit.PER,
-			"sous 3 à 6 jours ouvrés");
-	/**
-	 * Décisions PO du 22/12/2026 : départ ou arrivée dont la VL n'est pas quotidienne (périodicité du catalogue). Rythmes
-	 * du plus fréquent au moins fréquent : le délai affiché est celui du moins fréquent des deux supports.
-	 */
-	private static final List<String> RYTHMES_NON_QUOTIDIENS = List.of("hebdomadaire", "bimensuelle", "mensuelle");
-	static final String DELAI_VL = "selon la prochaine valeur liquidative (%s)";
+	static final String DELAI_VL = DelaiExecution.DELAI_VL;
 	private static final Map<StatutOrdre, String> STATUTS = Map.of(StatutOrdre.DEMANDE, "demandé", StatutOrdre.EN_COURS,
 			"en cours", StatutOrdre.EXECUTE, "exécuté", StatutOrdre.REJETE, "rejeté", StatutOrdre.ANNULE, "annulé");
 	private static final int ECHELLE = 2;
@@ -227,7 +219,7 @@ public class Arbitrages {
 			}
 		}
 		return new Preparation(contrat.numeroContrat(), produit, contrat.mode(), ouvert, libre.minimum(),
-				ordres.dateExecutionPrevue(), DELAIS.get(produit), FondsEuros.CODE, departs, arrivees,
+				ordres.dateExecutionPrevue(), DelaiExecution.delai(produit, Optional.empty()), FondsEuros.CODE, departs, arrivees,
 				messageArrivees);
 	}
 
@@ -477,17 +469,12 @@ public class Arbitrages {
 		return montant.setScale(ECHELLE);
 	}
 
-	/** Délai affiché : celui du produit, ou « selon la prochaine valeur liquidative (…) » si une VL n'est pas quotidienne. */
 	private String delai(Produit produit, String depart, String arrivee) {
-		return rythme(depart, arrivee).map(r -> String.format(DELAI_VL, r)).orElse(DELAIS.get(produit));
+		return DelaiExecution.delai(produit, rythme(depart, arrivee));
 	}
 
-	/** Rythme non quotidien le moins fréquent des deux supports (un support retiré garde sa périodicité) ; vide sinon. */
 	private Optional<String> rythme(String depart, String arrivee) {
-		return Stream.of(depart, arrivee).filter(code -> !FondsEuros.est(code))
-				.map(code -> catalogue.support(code).map(SupportUc::periodiciteVl).orElse(""))
-				.map(p -> p.strip().toLowerCase(Locale.ROOT)).filter(RYTHMES_NON_QUOTIDIENS::contains)
-				.max(Comparator.comparingInt(RYTHMES_NON_QUOTIDIENS::indexOf));
+		return DelaiExecution.rythme(catalogue, List.of(depart, arrivee));
 	}
 
 	private String nom(String code) {

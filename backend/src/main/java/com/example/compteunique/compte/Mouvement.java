@@ -25,6 +25,7 @@ public class Mouvement {
 	public static final String RECREDIT_VIREMENT = "RECREDIT_VIREMENT";
 	public static final String VERSEMENT_EPARGNE = "VERSEMENT_EPARGNE";
 	public static final String REMBOURSEMENT_EPARGNE = "REMBOURS_EPARGNE";
+	public static final String RACHAT_EPARGNE = "RACHAT_EPARGNE";
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -135,6 +136,14 @@ public class Mouvement {
 		mouvement.libelle = libelle;
 		mouvement.emetteur = contrat;
 		mouvement.effectueLe = effectueLe;
+		return mouvement;
+	}
+
+	/** AV-11 (CU-340) : net d'un rachat partiel, au crédit du compte courant, au nom du contrat. */
+	public static Mouvement rachatEpargne(Long compteId, long montantCentimes, String libelle, String contrat,
+			OffsetDateTime effectueLe) {
+		Mouvement mouvement = remboursementEpargne(compteId, montantCentimes, libelle, contrat, effectueLe);
+		mouvement.type = RACHAT_EPARGNE;
 		return mouvement;
 	}
 

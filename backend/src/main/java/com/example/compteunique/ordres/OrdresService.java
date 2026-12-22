@@ -24,6 +24,7 @@ import java.util.function.Predicate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.compteunique.arrondi.Arrondi;
@@ -256,6 +257,22 @@ public class OrdresService {
 		ordres.findByNumeroContrat(numeroContrat).stream().filter(o -> o.getType() == TypeOrdre.VERSEMENT)
 				.forEach(o -> demandes.put(o.getId(), o.getDemandeLe()));
 		return demandes;
+	}
+
+	/** AV-11 (CU-340) : verrou du contrat, pour contrôler tous les ordres d'un rachat avant de passer le premier. */
+	@Transactional(propagation = Propagation.MANDATORY)
+	public void verrouiller(String numeroContrat) {
+		ordres.verrouiller(numeroContrat);
+	}
+
+	/** AV-11 (CU-340) : montant des rachats du contrat pas encore exécutés, en euros. */
+	@Transactional(readOnly = true)
+	public BigDecimal rachatsEnCours(String numeroContrat) {
+		return ordres.findByNumeroContrat(numeroContrat).stream()
+				.filter(o -> o.getType() == TypeOrdre.RACHAT && StatutOrdre.EN_COURS_D_EXECUTION.contains(o.getStatut()))
+				.map(o -> o.enParts() ? valoriser(o.getNombreParts(), o.getSupportDepart()).orElse(BigDecimal.ZERO)
+						: o.getMontant())
+				.reduce(BigDecimal.ZERO, BigDecimal::add);
 	}
 
 	/** Les 50 derniers ordres (page de test). */

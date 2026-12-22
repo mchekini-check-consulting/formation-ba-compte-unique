@@ -162,7 +162,13 @@ public class ModeDeGestion {
 
 	@Transactional(readOnly = true)
 	public List<LigneContrat> contrats(String jetonSession) {
-		return contrats.findByCustomerIdOrderByProduit(customerId(jetonSession)).stream()
+		return contratsDe(customerId(jetonSession));
+	}
+
+	/** AV-11 (CU-340) : mêmes lignes pour une cliente désignée par son identifiant (paiement de nuit, sans session). */
+	@Transactional(readOnly = true)
+	public List<LigneContrat> contratsDe(UUID customerId) {
+		return contrats.findByCustomerIdOrderByProduit(customerId).stream()
 				.map(c -> new LigneContrat(c.getProduit(), c.getNumeroContrat(), c.getCreeLe(), c.getMode(),
 						c.getProfil()))
 				.toList();

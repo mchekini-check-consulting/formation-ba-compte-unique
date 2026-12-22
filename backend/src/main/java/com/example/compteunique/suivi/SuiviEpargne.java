@@ -33,6 +33,8 @@ import com.example.compteunique.gestion.ModeGestion;
 import com.example.compteunique.gestion.ProfilGestion;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.ordres.OrdresService;
+import com.example.compteunique.rachat.SuiviRachats;
+import com.example.compteunique.rachat.SuiviRachats.RachatSuivi;
 import com.example.compteunique.registre.Registre;
 import com.example.compteunique.registre.Registre.PositionContrat;
 import com.example.compteunique.registre.Registre.VersementExecute;
@@ -98,7 +100,7 @@ public class SuiviEpargne {
 			LocalDate dateValorisation, BigDecimal total, BigDecimal sommeInvestie, List<LigneSupport> supports,
 			List<Versement> versements, List<VersementEnCours> versementsEnCours, List<Frais> frais,
 			List<VersementRejete> versementsRejetes, OffsetDateTime reequilibrageDemandeLe,
-			List<ArbitrageSuivi> arbitrages) {
+			List<ArbitrageSuivi> arbitrages, List<RachatSuivi> rachats) {
 	}
 
 	/** Valeur d'un contrat, pour sa ligne dans l'espace. */
@@ -123,11 +125,13 @@ public class SuiviEpargne {
 	private final RemboursementVersements remboursements;
 	private final DatesDeVersement dates;
 	private final Arbitrages arbitrages;
+	private final SuiviRachats rachats;
 
 	@SuppressWarnings("java:S107") // un service de module qui appelle plusieurs fonctions publiques (ADR-001)
 	public SuiviEpargne(ModeDeGestion gestion, Registre registre, CatalogueService catalogue, OrdresService ordres,
 			TauxDuContrat taux, DateMetier dateMetier, RemboursementVersements remboursements,
-			DatesDeVersement dates, Arbitrages arbitrages) {
+			DatesDeVersement dates, Arbitrages arbitrages, SuiviRachats rachats) {
+		this.rachats = rachats;
 		this.arbitrages = arbitrages;
 		this.dates = dates;
 		this.remboursements = remboursements;
@@ -168,7 +172,7 @@ public class SuiviEpargne {
 				// AV-08 / PER-12 : un arbitrage demandé par la cliente n'est pas un rééquilibrage.
 				ordres.arbitrageEnAttenteDepuis(contrat.numeroContrat(), arbitrages.idsDuContrat(contrat.numeroContrat()))
 						.map(DateMetier::heureDeParis).orElse(null),
-				arbitrages.duContrat(contrat.numeroContrat()));
+				arbitrages.duContrat(contrat.numeroContrat()), rachats.duContrat(contrat.numeroContrat()));
 	}
 
 	/** Versements investis, avec leur date d'encaissement : événement « ordre exécuté » → ordre → date de demande. */

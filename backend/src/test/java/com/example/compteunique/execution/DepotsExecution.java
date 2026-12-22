@@ -61,6 +61,10 @@ final class DepotsExecution {
 			Collection<UUID> ids = appel.getArgument(0);
 			return baseExecutions.stream().filter(e -> ids.contains(e.getOrdreId())).toList();
 		});
+		when(executions.findByEvenementIdIn(any())).thenAnswer(appel -> {
+			Collection<UUID> ids = appel.getArgument(0);
+			return baseExecutions.stream().filter(e -> ids.contains(e.getEvenementId())).toList();
+		});
 		when(scenarios.findById(any())).thenAnswer(appel -> Optional.ofNullable(scenario));
 		when(scenarios.save(any())).thenAnswer(appel -> {
 			scenario = appel.getArgument(0);

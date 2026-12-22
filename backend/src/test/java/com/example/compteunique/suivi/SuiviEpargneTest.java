@@ -37,6 +37,7 @@ import com.example.compteunique.ordres.Ordre;
 import com.example.compteunique.ordres.OrdresEnMemoire;
 import com.example.compteunique.ordres.StatutOrdre;
 import com.example.compteunique.ordres.TypeOrdre;
+import com.example.compteunique.rachat.SuiviRachats;
 import com.example.compteunique.registre.MouvementRegistre.Operation;
 import com.example.compteunique.registre.MouvementRegistre.Sens;
 import com.example.compteunique.registre.MouvementRegistre.Type;
@@ -70,7 +71,7 @@ class SuiviEpargneTest {
 			ordres.service);
 	private final Arbitrages arbitrages = mock(Arbitrages.class);
 	private final SuiviEpargne suivi = new SuiviEpargne(gestion, ordres.registre, ordres.catalogue, ordres.service, taux,
-			ordres.dateMetier, remboursements, dates, arbitrages);
+			ordres.dateMetier, remboursements, dates, arbitrages, mock(SuiviRachats.class));
 
 	@BeforeEach
 	void cliente() {

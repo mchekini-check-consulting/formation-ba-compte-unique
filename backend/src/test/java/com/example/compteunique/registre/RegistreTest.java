@@ -2,6 +2,7 @@ package com.example.compteunique.registre;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -9,6 +10,7 @@ import static org.mockito.Mockito.when;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -299,6 +301,77 @@ class RegistreTest {
 
 		assertThat(registre.primesNettes(CONTRAT)).isEqualByComparingTo("32000.00");
 		assertThat(routes.contrat(CONTRAT).primesNettes()).isEqualByComparingTo("32000.00");
+	}
+
+	private UUID operation(String type, String sens, String support, String parts, String vl, String montant,
+			LocalDate dateValeur) {
+		UUID id = UUID.randomUUID();
+		recevoir(ordreExecute(id, CONTRAT, type, sens, support, parts, vl, montant, dateValeur));
+		return id;
+	}
+
+	private void verifierSituation(Registre.SituationContrat s, String valeur, String primes) {
+		assertThat(s.valeur()).isEqualByComparingTo(valeur);
+		assertThat(s.primesNettes()).isEqualByComparingTo(primes);
+	}
+
+	@Test
+	@DisplayName("CU-340 : argent en transit (UC vendue, achat pas encore fait ou en attente de décision) compté dans la "
+			+ "valeur du contrat ; primes nettes justes après un rachat ; positions inchangées")
+	void argentEnTransit() {
+		achat(CONTRAT, UC, "1000", "25.00", "25000.00");
+		achat(CONTRAT, UC2, "300", "50.00", "15000.00");
+		ordres.vl(UC, MERCREDI, "30.00");
+		ordres.vl(UC2, MERCREDI, "66.666667");
+		operation("ARBITRAGE", "VENTE", UC2, "300", "66.666667", "20000.00", MERCREDI);
+
+		verifierSituation(registre.situation(CONTRAT), "50000", "40000");
+		assertThat(registre.positions(CONTRAT)).extracting(Registre.PositionContrat::codeSupport).containsExactly(UC);
+
+		UUID rachat = operation("RACHAT", "VENTE", UC, "333.333333", "30.00", "10000.00", MERCREDI);
+		assertThat(registre.primesNettes(CONTRAT)).isEqualByComparingTo("32000.00");
+		verifierSituation(registre.situationAvant(CONTRAT, Set.of(rachat), Set.of()).orElseThrow(), "50000", "40000");
+
+		// L'achat arrive : plus rien en transit, rien compté deux fois.
+		operation("ARBITRAGE", "ACHAT", UC2, "300", "66.666667", "20000.00", MERCREDI);
+		assertThat(registre.primesNettes(CONTRAT)).isEqualByComparingTo("32000.00");
+		assertThat(registre.situation(CONTRAT).valeur().setScale(2, Arrondi.MODE))
+				.isEqualByComparingTo("40000.00");
+	}
+
+	@Test
+	@DisplayName("CU-340 : situation avant un rachat de deux supports : la même dans tous les ordres d'arrivée, aux VL "
+			+ "d'exécution, et inchangée par ce qui suit")
+	void situationAvantRachat() {
+		operation("VERSEMENT", "ACHAT", FondsEuros.CODE, null, null, "15000.00", MARDI);
+		achat(CONTRAT, UC, "1000", "25.00", "25000.00");
+		ordres.vl(UC, MERCREDI, "35.00");
+		UUID uc = operation("RACHAT", "VENTE", UC, "200", "35.00", "7000.00", MERCREDI);
+		UUID fonds = operation("RACHAT", "VENTE", FondsEuros.CODE, null, null, "3000.00", MERCREDI);
+		operation("VERSEMENT", "ACHAT", FondsEuros.CODE, null, null, "500.00", MERCREDI);
+
+		verifierSituation(registre.situationAvant(CONTRAT, Set.of(uc, fonds), Set.of()).orElseThrow(), "50000", "40000");
+		assertThat(registre.primesNettes(CONTRAT)).isEqualByComparingTo("32500.00");
+		assertThat(registre.situationAvant(CONTRAT, Set.of(UUID.randomUUID()), Set.of())).isEmpty();
+	}
+
+	@Test
+	@DisplayName("CU-340 : deux rachats du même contrat la même nuit, messages entremêlés : le second est calculé après le "
+			+ "premier entier")
+	void deuxRachatsLaMemeNuit() {
+		operation("VERSEMENT", "ACHAT", FondsEuros.CODE, null, null, "15000.00", MARDI);
+		achat(CONTRAT, UC, "1000", "25.00", "25000.00");
+		ordres.vl(UC, MERCREDI, "35.00");
+		UUID fonds1 = operation("RACHAT", "VENTE", FondsEuros.CODE, null, null, "3000.00", MERCREDI);
+		UUID fonds2 = operation("RACHAT", "VENTE", FondsEuros.CODE, null, null, "1500.00", MERCREDI);
+		UUID uc1 = operation("RACHAT", "VENTE", UC, "200", "35.00", "7000.00", MERCREDI);
+		UUID uc2 = operation("RACHAT", "VENTE", UC, "100", "35.00", "3500.00", MERCREDI);
+
+		verifierSituation(registre.situationAvant(CONTRAT, Set.of(fonds1, uc1), Set.of()).orElseThrow(), "50000",
+				"40000");
+		var second = registre.situationAvant(CONTRAT, Set.of(fonds2, uc2), Set.of(fonds1, uc1)).orElseThrow();
+		assertThat(second.valeur()).isEqualByComparingTo("40000");
+		assertThat(second.primesNettes()).isCloseTo(new BigDecimal("32000"), within(new BigDecimal("0.000001")));
 	}
 
 	@Test

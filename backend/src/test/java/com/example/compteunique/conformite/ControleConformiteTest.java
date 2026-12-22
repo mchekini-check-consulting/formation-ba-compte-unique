@@ -335,4 +335,45 @@ class ControleConformiteTest {
 		assertThat(proposition.getId()).isNull();
 	}
 
+
+	@Test
+	@DisplayName("CU-340 : rachat d'une cliente PPE : il continue, aucune demande à un responsable, accord pour les supports inchangé")
+	void rachatPpe() {
+		when(sanctions.interroger(any())).thenReturn(Resultat.CORRESPONDANCE_PEP);
+
+		assertThat(service.controlerRachat(CLIENTE, Produit.AV).poursuivre()).isTrue();
+
+		assertThat(base).singleElement().satisfies(c -> {
+			assertThat(c.getOperation()).isEqualTo(Operation.RACHAT);
+			assertThat(c.getStatut()).isEqualTo(Statut.VALIDE);
+		});
+		assertThat(registre.derniereProposition(CLIENTE, Produit.AV)).isEmpty();
+	}
+
+	@Test
+	@DisplayName("CU-340 : gel des avoirs : rachat bloqué, sans raison donnée ; il le reste même si le service change d'avis")
+	void rachatGele() {
+		when(sanctions.interroger(any())).thenReturn(Resultat.CORRESPONDANCE_SANCTIONS, Resultat.AUCUNE_CORRESPONDANCE);
+
+		Verdict verdict = service.controlerRachat(CLIENTE, Produit.AV);
+
+		assertThat(verdict.poursuivre()).isFalse();
+		assertThat(verdict.message()).isEqualTo(ControleConformite.NE_PEUT_PAS_ABOUTIR);
+		assertThat(service.controlerRachat(CLIENTE, Produit.AV).statut()).isEqualTo(Statut.BLOQUE);
+		verify(sanctions, times(1)).interroger(any());
+	}
+
+	@Test
+	@DisplayName("CU-340 : service sans réponse : rachat en attente, puis contrôle refait ; l'ancien contrôle est clos")
+	void rachatSansReponse() {
+		when(sanctions.interroger(any())).thenThrow(new SansReponse(null));
+		assertThat(service.controlerRachat(CLIENTE, Produit.AV).statut()).isEqualTo(Statut.EN_ATTENTE);
+
+		org.mockito.Mockito.reset(sanctions);
+		when(sanctions.interroger(any())).thenReturn(Resultat.AUCUNE_CORRESPONDANCE);
+		assertThat(service.controlerRachat(CLIENTE, Produit.AV).poursuivre()).isTrue();
+		assertThat(base).hasSize(2);
+		assertThat(base.getFirst().estClos()).isTrue();
+	}
+
 }

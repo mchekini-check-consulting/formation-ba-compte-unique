@@ -39,7 +39,9 @@ class InterrupteursHelmTest {
 			// CU-354 : page /patrimoine (vue 360, lot V1, BA 18/12/2026), activée en dev et qualif.
 			"FONCTIONNALITE_PATRIMOINE",
 			// AV-08 (CU-339) / PER-12 (CU-319) : page /arbitrage (BA, 21/12/2026), activée en dev seulement.
-			"FONCTIONNALITE_ARBITRAGE");
+			"FONCTIONNALITE_ARBITRAGE",
+			// AV-11 (CU-340) : page /rachat (PO, 22/12/2026), activée en dev seulement.
+			"FONCTIONNALITE_RACHAT");
 
 	private static final Pattern INTERRUPTEUR = Pattern
 			.compile("- key: (FONCTIONNALITE_[A-Z_]+)\\s*\\n\\s*value: ([^\\n]+)");
@@ -55,11 +57,11 @@ class InterrupteursHelmTest {
 	}
 
 	@Test
-	@DisplayName("helm.yaml : 27 interrupteurs ; seuls ceux des fonctionnalités livrées peuvent être activés")
+	@DisplayName("helm.yaml : 29 interrupteurs ; seuls ceux des fonctionnalités livrées peuvent être activés")
 	void aucunBoutonBientotActive() throws IOException {
 		Map<String, String> valeurs = interrupteurs();
 
-		assertThat(valeurs).hasSize(27);
+		assertThat(valeurs).hasSize(29);
 		valeurs.forEach((cle, valeur) -> {
 			if (!LIVREES.contains(cle)) {
 				assertThat(valeur).as(cle + " : fonctionnalité sans page, interrupteur à laisser à \"false\"")
@@ -73,6 +75,14 @@ class InterrupteursHelmTest {
 	void arbitrageEnDevSeulement() throws IOException {
 		assertThat(interrupteurs().get("FONCTIONNALITE_ARBITRAGE"))
 				.isEqualTo("{dev: \"true\", qualif: \"false\", preprod: \"false\", prod: \"false\"}");
+	}
+
+	@Test
+	@DisplayName("AV-11 : rachat partiel activé en dev seulement ; clôture (CU-341) désactivée partout")
+	void rachatEnDevSeulement() throws IOException {
+		assertThat(interrupteurs().get("FONCTIONNALITE_RACHAT"))
+				.isEqualTo("{dev: \"true\", qualif: \"false\", preprod: \"false\", prod: \"false\"}");
+		assertThat(interrupteurs().get("FONCTIONNALITE_CLOTURE_ASSURANCE_VIE")).isEqualTo("\"false\"");
 	}
 
 	@Test

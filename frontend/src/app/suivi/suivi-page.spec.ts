@@ -131,6 +131,32 @@ describe('SuiviPage', () => {
     expect(page.querySelector('[data-test="arbitrages"]')!.parentElement!.classList).toContain('defilement');
   });
 
+  it('AV-11 (CU-340) : « Mes rachats » : estimation puis montants réels, statut par support, motif de rejet, date du virement', async () => {
+    const montants = { montant: 10000, gains: 2000, abattement: 0, impot: 256, prelevementsSociaux: 344, net: 9400 };
+    const page = await ouvrir('AV-1A2B3C4D', detail({
+      rachats: [{
+        id: 'r1', demandeLe: '2026-12-01T10:00:00+01:00', dateExecutionPrevue: '2026-12-01', aPartirDu: false, estimation: montants,
+        supports: [
+          { codeSupport: 'FONDS_EUROS', nom: 'Fonds en euros', montant: 3000, estimation: false, statut: 'exécuté', motif: null },
+          { codeSupport: 'QZ0000000306', nom: 'Patrimoine Dynamique', montant: 7000, estimation: true, statut: 'rejeté', motif: 'Support suspendu' },
+        ],
+        virements: [
+          { montants: { ...montants, montant: 3000, gains: 600, impot: null, prelevementsSociaux: 103.2, net: 2896.8 }, verseLe: '2026-12-02' },
+          { montants, verseLe: null },
+        ],
+      }],
+    }));
+    const lignes = (test: string) => [...page.querySelectorAll(`[data-test="${test}"]`)].map((l) => l.textContent!.replace(/\s+/g, ' ').trim());
+    expect(lignes('statut-rachat')).toEqual(['Exécuté', "RejetéSupport suspendu. Rien n'est versé pour ce support : le montant est de nouveau disponible."]);
+    expect(lignes('rachat-estimation')[0]).toContain('9 400,00 €');
+    expect(lignes('rachat-virement')[0]).toContain('Réel, viré le 02/12/2026');
+    expect(lignes('rachat-virement')[0]).toContain('Non prélevé (barème)');
+    expect(lignes('rachat-virement')[1]).toContain('Réel, virement en cours');
+    for (const tableau of ['rachat-supports', 'rachat-montants']) {
+      expect(page.querySelector(`[data-test="${tableau}"]`)!.parentElement!.classList).toContain('defilement');
+    }
+  });
+
   it('AV-08 / PER-12 : sans arbitrage, pas de rubrique « Mes arbitrages »', async () => {
     const page = await ouvrir('AV-1A2B3C4D', detail({ arbitrages: [] }));
     expect(page.querySelector('[data-test="arbitrages"]')).toBeNull();

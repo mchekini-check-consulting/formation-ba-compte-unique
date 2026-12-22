@@ -3,8 +3,10 @@ package com.example.compteunique.registre;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -50,6 +52,10 @@ final class CalculPositions {
 		return cumuls.entrySet().stream().map(e -> e.getValue().position(e.getKey())).filter(p -> !p.vide()).toList();
 	}
 
+	/** Valeur du contrat (argent en transit compris) et primes nettes, en pleine précision. */
+	record Situation(BigDecimal valeur, BigDecimal primes) {
+	}
+
 	/**
 	 * Primes nettes (AV-11, décision PO D5) : versements, moins la part de primes contenue dans chaque rachat, au prorata
 	 * des primes sur la valeur du contrat au moment du rachat. Arbitrages sans effet.
@@ -57,37 +63,97 @@ final class CalculPositions {
 	 * @param vl valeur liquidative d'un support à une date (la dernière connue), vide si inconnue
 	 */
 	static BigDecimal primesNettes(List<MouvementRegistre> mouvements, BiFunction<String, LocalDate, BigDecimal> vl) {
-		Map<String, Cumul> cumuls = new TreeMap<>();
-		BigDecimal primes = BigDecimal.ZERO;
-		for (MouvementRegistre m : effectifs(mouvements)) {
-			if (m.getType() == Type.VERSEMENT || m.getType() == Type.REPRISE_TEST) {
-				primes = primes.add(m.getMontant());
-			} else if (m.getType() == Type.RACHAT) {
-				BigDecimal valeur = valeurDuContrat(cumuls, m, vl);
-				BigDecimal part = valeur.signum() <= 0 ? primes
-						: m.getMontant().multiply(primes).divide(valeur, CALCUL).min(primes);
-				primes = primes.subtract(part);
+		Contrat contrat = new Contrat(vl);
+		effectifs(mouvements).forEach(contrat::ajouter);
+		return Arrondi.euros(contrat.primes);
+	}
+
+	/** AV-11 (CU-340) : situation après tous ces mouvements, valorisée à une date (récapitulatif d'un rachat). */
+	static Situation situation(List<MouvementRegistre> mouvements, LocalDate jour,
+			BiFunction<String, LocalDate, BigDecimal> vl) {
+		Contrat contrat = new Contrat(vl);
+		effectifs(mouvements).forEach(contrat::ajouter);
+		return new Situation(contrat.valeur(Map.of(), jour), contrat.primes);
+	}
+
+	/**
+	 * AV-11 (CU-340) : situation juste avant un rachat déjà enregistré, quel que soit l'ordre d'arrivée des messages. Les
+	 * supports vendus valent leur VL d'exécution. Vide si aucun mouvement ne vient de ces événements.
+	 *
+	 * @param rachat événements « ordre exécuté » du rachat, pour une nuit
+	 * @param avant événements des rachats de la même nuit à compter d'abord, même enregistrés après
+	 */
+	static Optional<Situation> situationAvant(List<MouvementRegistre> mouvements, Set<UUID> rachat, Set<UUID> avant,
+			BiFunction<String, LocalDate, BigDecimal> vl) {
+		List<MouvementRegistre> effectifs = effectifs(mouvements);
+		List<MouvementRegistre> vendus = effectifs.stream().filter(m -> vientDe(m, rachat)).toList();
+		if (vendus.isEmpty()) {
+			return Optional.empty();
+		}
+		int premier = effectifs.indexOf(vendus.getFirst());
+		Contrat contrat = new Contrat(vl);
+		effectifs.subList(0, premier).forEach(contrat::ajouter);
+		effectifs.stream().skip(premier).filter(m -> vientDe(m, avant)).forEach(contrat::ajouter);
+		Map<String, BigDecimal> vlExecution = new HashMap<>();
+		vendus.forEach(m -> vlExecution.put(m.getCodeSupport(), m.getValeurLiquidative()));
+		return Optional.of(new Situation(contrat.valeur(vlExecution, vendus.getFirst().getDateValeur()), contrat.primes));
+	}
+
+	private static boolean vientDe(MouvementRegistre m, Set<UUID> evenements) {
+		return m.getEvenementOrigine() != null && evenements.contains(m.getEvenementOrigine());
+	}
+
+	/** Contrat rejoué mouvement par mouvement : supports, primes nettes et argent en transit. */
+	private static final class Contrat {
+
+		private final BiFunction<String, LocalDate, BigDecimal> vl;
+		private final Map<String, Cumul> cumuls = new TreeMap<>();
+		private BigDecimal primes = BigDecimal.ZERO;
+		/**
+		 * PO 22/12/2026 : arbitrages vendus dont l'achat n'est pas fait (VL suivante, ou décision attendue).
+		 * shortcut: une correction de test sur une seule jambe d'arbitrage laisse un écart, à relier par ordre si besoin
+		 */
+		private BigDecimal enTransit = BigDecimal.ZERO;
+
+		private Contrat(BiFunction<String, LocalDate, BigDecimal> vl) {
+			this.vl = vl;
+		}
+
+		private void ajouter(MouvementRegistre m) {
+			switch (m.getType()) {
+				case VERSEMENT, REPRISE_TEST -> primes = primes.add(m.getMontant());
+				case RACHAT -> primes = primes.subtract(partDePrimes(m));
+				case ARBITRAGE -> enTransit = m.getSens() == Sens.VENTE ? enTransit.add(m.getMontant())
+						: enTransit.subtract(m.getMontant());
+				case ANNULATION -> throw new IllegalStateException("annulation non retirée");
 			}
 			cumuls.computeIfAbsent(m.getCodeSupport(), support -> new Cumul()).ajouter(m);
 		}
-		return Arrondi.euros(primes);
-	}
 
-	private static BigDecimal valeurDuContrat(Map<String, Cumul> cumuls, MouvementRegistre rachat,
-			BiFunction<String, LocalDate, BigDecimal> vl) {
-		BigDecimal total = BigDecimal.ZERO;
-		for (Map.Entry<String, Cumul> e : cumuls.entrySet()) {
-			Cumul cumul = e.getValue();
-			if (cumul.derniereVl == null) {
-				total = total.add(cumul.cout);
-				continue;
-			}
-			// Le support racheté vaut sa VL d'exécution ; les autres, la dernière connue à la date du rachat.
-			BigDecimal valeur = e.getKey().equals(rachat.getCodeSupport()) ? rachat.getValeurLiquidative()
-					: vl.apply(e.getKey(), rachat.getDateValeur());
-			total = total.add(cumul.parts.multiply(valeur == null ? cumul.derniereVl : valeur));
+		private BigDecimal partDePrimes(MouvementRegistre rachat) {
+			Map<String, BigDecimal> vlExecution = new HashMap<>();
+			vlExecution.put(rachat.getCodeSupport(), rachat.getValeurLiquidative());
+			BigDecimal valeur = valeur(vlExecution, rachat.getDateValeur());
+			return valeur.signum() <= 0 ? primes
+					: rachat.getMontant().multiply(primes).divide(valeur, CALCUL).min(primes);
 		}
-		return total;
+
+		/** Les supports vendus valent leur VL d'exécution ; les autres, la dernière connue à cette date. */
+		private BigDecimal valeur(Map<String, BigDecimal> vlExecution, LocalDate jour) {
+			BigDecimal total = enTransit.max(BigDecimal.ZERO);
+			for (Map.Entry<String, Cumul> e : cumuls.entrySet()) {
+				Cumul cumul = e.getValue();
+				if (cumul.derniereVl == null) {
+					total = total.add(cumul.cout);
+					continue;
+				}
+				BigDecimal valeur = vlExecution.containsKey(e.getKey()) ? vlExecution.get(e.getKey())
+						: vl.apply(e.getKey(), jour);
+				total = total.add(cumul.parts.multiply(valeur == null ? cumul.derniereVl : valeur));
+			}
+			return total;
+		}
+
 	}
 
 	static List<MouvementRegistre> effectifs(List<MouvementRegistre> mouvements) {

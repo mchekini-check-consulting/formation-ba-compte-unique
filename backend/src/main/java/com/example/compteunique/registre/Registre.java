@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -127,12 +128,60 @@ public class Registre {
 				.toList();
 	}
 
+	/** AV-11 (CU-340) : une vente d'un rachat enregistrée au registre, avec son événement d'origine. */
+	public record RachatExecute(UUID evenementOrigine, BigDecimal montant, LocalDate dateValeur, LocalDate dateMetier) {
+	}
+
+	/** AV-11 : rachats exécutés du contrat jusqu'à cette nuit d'exécution, sans les mouvements annulés. */
+	@Transactional(readOnly = true)
+	public List<RachatExecute> rachats(String numeroContrat, LocalDate jusquA) {
+		return CalculPositions.effectifs(mouvements(numeroContrat)).stream()
+				.filter(m -> m.getType() == Type.RACHAT && m.getEvenementOrigine() != null
+						&& !m.getDateMetier().isAfter(jusquA))
+				.map(m -> new RachatExecute(m.getEvenementOrigine(), m.getMontant(), m.getDateValeur(),
+						m.getDateMetier()))
+				.toList();
+	}
+
 	/** Primes nettes du contrat (AV-11) : versements moins la part de primes des rachats, au prorata. */
 	@Transactional(readOnly = true)
 	public BigDecimal primesNettes(String numeroContrat) {
-		return CalculPositions.primesNettes(auPlusTard(mouvements(numeroContrat), dateMetier.aujourdhui()),
-				(support, jour) -> catalogue.derniereValeurLiquidative(support, jour).map(ValeurLiquidative::valeur)
-						.orElse(null));
+		return CalculPositions.primesNettes(auPlusTard(mouvements(numeroContrat), dateMetier.aujourdhui()), this::vl);
+	}
+
+	/**
+	 * AV-11 (CU-340) : valeur du contrat (argent d'un arbitrage en transit compris) et primes nettes, en pleine
+	 * précision, pour le calcul des gains d'un rachat.
+	 */
+	public record SituationContrat(BigDecimal valeur, BigDecimal primesNettes) {
+
+		private static SituationContrat de(CalculPositions.Situation s) {
+			return new SituationContrat(s.valeur(), s.primes());
+		}
+
+	}
+
+	/** AV-11 : situation du jour, pour l'estimation du récapitulatif. */
+	@Transactional(readOnly = true)
+	public SituationContrat situation(String numeroContrat) {
+		LocalDate jour = dateMetier.aujourdhui();
+		return SituationContrat.de(CalculPositions.situation(auPlusTard(mouvements(numeroContrat), jour), jour, this::vl));
+	}
+
+	/**
+	 * AV-11 : situation juste avant un rachat exécuté, à lire une fois les mouvements de la nuit tous enregistrés
+	 * (« positions calculées »). Même calcul que {@link #situation} ; vide si le rachat n'est pas au registre.
+	 *
+	 * @param rachat événements « ordre exécuté » du rachat ; avant : ceux des rachats de la même nuit à compter d'abord
+	 */
+	@Transactional(readOnly = true)
+	public Optional<SituationContrat> situationAvant(String numeroContrat, Set<UUID> rachat, Set<UUID> avant) {
+		return CalculPositions.situationAvant(mouvements(numeroContrat), rachat, avant, this::vl)
+				.map(SituationContrat::de);
+	}
+
+	private BigDecimal vl(String support, LocalDate jour) {
+		return catalogue.derniereValeurLiquidative(support, jour).map(ValeurLiquidative::valeur).orElse(null);
 	}
 
 	/**

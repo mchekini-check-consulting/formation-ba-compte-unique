@@ -70,6 +70,8 @@ app:
     repartition-gestion-libre: ${FONCTIONNALITE_REPARTITION_GESTION_LIBRE:false}
     situation-fiscale: ${FONCTIONNALITE_SITUATION_FISCALE:false}
     arbitrage: ${FONCTIONNALITE_ARBITRAGE:false}
+    rachat: ${FONCTIONNALITE_RACHAT:false}
+    cloture-assurance-vie: ${FONCTIONNALITE_CLOTURE_ASSURANCE_VIE:false}
     patrimoine: ${FONCTIONNALITE_PATRIMOINE:false}
     outils-test: ${FONCTIONNALITE_OUTILS_TEST:true}
   conseiller:

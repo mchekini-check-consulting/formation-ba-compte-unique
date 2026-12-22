@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import { apiBase } from '../api';
 import type { ArbitrageSuivi } from '../arbitrage/arbitrage';
 import { ModeGestion, Produit, ProfilGestion } from '../gestion/gestion';
+import type { RachatSuivi } from '../rachat/rachat';
 
 /** AV-09 / PER-10 : une ligne du détail ; les champs des unités de compte sont vides pour le fonds en euros. */
 export interface LigneSupport {
@@ -77,6 +78,8 @@ export interface DetailContrat {
   reequilibrageDemandeLe?: string | null;
   /** AV-08 / PER-12 : arbitrages demandés par la cliente, du plus récent au plus ancien. */
   arbitrages?: ArbitrageSuivi[];
+  /** AV-11 (CU-340) : rachats signés, du plus récent au plus ancien. */
+  rachats?: RachatSuivi[];
 }
 
 export interface Valorisation {

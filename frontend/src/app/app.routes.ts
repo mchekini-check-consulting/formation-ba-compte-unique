@@ -181,6 +181,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     loadComponent: () => import('./arbitrage/arbitrage-page').then((m) => m.ArbitragePage),
     data: ariane({ rubrique: 'Épargne et placements', page: 'Arbitrer', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }),
   },
+  // AV-11 (CU-340) : rachat partiel d'une assurance vie, /rachat?contrat=<numéro>, ouvert depuis la ligne du contrat.
+  {
+    path: 'rachat',
+    loadComponent: () => import('./rachat/rachat-page').then((m) => m.RachatPage),
+    data: ariane({ rubrique: 'Épargne et placements', page: 'Racheter', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }),
+  },
   // CU-34 : copie d'un document signé, bouton « Consulter » de « Mes documents ».
   {
     path: 'documents/:reference',

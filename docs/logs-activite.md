@@ -35,6 +35,7 @@ son téléphone, son adresse, son IBAN, un mot de passe, un code SMS, un jeton n
 | Livret A | Livret A ouvert | ouverture du Livret A refusée | `cliente` |
 | Souscription PER / assurance vie | contrat souscrit / souscription en attente | souscription refusée | `cliente`, `contrat`, `produit`, `montant` ; `motif` pour l'attente (`ATTENTE_RESPONSABLE` = PPE) et sur un refus |
 | Versement libre | versement signé / versement remboursé | versement refusé / remboursement impossible | `cliente`, `contrat`, `produit`, `montant` ; `motif` sur un refus |
+| Rachat partiel | rachat signé / rachat versé / paiements de rachats calculés | rachat refusé / virement de rachat suspendu | `cliente`, `contrat`, `produit`, `montant` (net pour le virement) ; `date`, `nombre` pour le calcul de nuit ; `motif` : `CONFORMITE_BLOQUE`, `CONFORMITE_SANS_REPONSE`, `COMPTE_INACTIF`, `RECAPITULATIF_CHANGE`… |
 | Mode de gestion | mode de gestion changé | changement de mode de gestion refusé | `cliente`, `contrat`, `produit`, `ancienMode`, `nouveauMode`, `profil` |
 | Profil investisseur | profil validé / profil à revalider | profil refusé | `cliente`, `profil` |
 | Situation fiscale | situation fiscale mise à jour | situation fiscale refusée | `cliente` |
