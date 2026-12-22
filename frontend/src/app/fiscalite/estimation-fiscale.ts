@@ -38,10 +38,11 @@ import { EstimationFiscale, INVITATION } from './fiscalite';
     .taux { color: #475467; }
     .info { padding: 10px 14px; border-radius: 10px; background: #eef6ff; margin: 0; }
     .information { font-size: 13px; color: #475467; margin: 0; }
-    @media (max-width: 560px) {
+    @media (max-width: 600px) {
       .estimation { grid-template-columns: minmax(0, 1fr); }
       dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-      dd { margin-bottom: 8px; }
+      dd { margin-bottom: 8px; white-space: normal; }
+      .taux { white-space: nowrap; }
     }
   `,
 })

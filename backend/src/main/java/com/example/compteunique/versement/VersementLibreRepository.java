@@ -13,6 +13,8 @@ import org.springframework.data.repository.query.Param;
 
 import jakarta.persistence.LockModeType;
 
+import com.example.compteunique.fiscalite.Fiscalite.VersementSigne;
+
 public interface VersementLibreRepository extends JpaRepository<VersementLibre, UUID> {
 
 	/** Fiche verrouillée jusqu'à la fin de la transaction : deux validations du même code ne débitent qu'une fois. */
@@ -51,6 +53,13 @@ public interface VersementLibreRepository extends JpaRepository<VersementLibre, 
 
 		LocalDate getDateEncaissement();
 	}
+
+	/** CU-564 : versements libres PER signés. */
+	@Query("select new com.example.compteunique.fiscalite.Fiscalite$VersementSigne(v.customerId, "
+			+ "com.example.compteunique.fiscalite.Fiscalite$Origine.VERSEMENT_LIBRE, cast(v.id as string), "
+			+ "v.numeroContrat, v.montant, v.dateEncaissement, v.signeLe) from VersementLibre v "
+			+ "where v.produit = com.example.compteunique.catalogue.CatalogueService$Produit.PER and v.statut = 'SIGNE'")
+	List<VersementSigne> versementsPerSignes();
 
 	/** V9 : fiche signée dont une ligne a créé cet ordre (versement débité). */
 	@Query("select v from VersementLibre v join v.lignes l where l.ordreId = :ordre and v.statut = 'SIGNE'")

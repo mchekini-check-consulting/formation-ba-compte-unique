@@ -160,8 +160,11 @@ public class RepartitionGestionLibre {
 		return new Etat(active(), profil != null, minimum(), actuelle, indisponible);
 	}
 
-	/** Répartition du versement selon le choix de la cliente ; refus ({@link RepartitionRefusee}, inadapté) sinon. */
-	@Transactional // CU-415 : la lecture du profil peut enregistrer « à revalider »
+	/**
+	 * Répartition du versement selon le choix de la cliente ; refus ({@link RepartitionRefusee}, inadapté) sinon.
+	 * CU-567 : un refus n'annule pas la transaction de l'appelant, la signature enregistre alors l'abandon du versement.
+	 */
+	@Transactional(noRollbackFor = { RepartitionRefusee.class, SupportInadapte.class }) // CU-415 : le profil lu peut passer « à revalider »
 	public Repartition repartir(String numeroContrat, BigDecimal montant, Demande demande) {
 		ContratGestion contrat = contrat(numeroContrat);
 		return repartir(contrat, profil(contrat.getCustomerId()), montant, demande, true);

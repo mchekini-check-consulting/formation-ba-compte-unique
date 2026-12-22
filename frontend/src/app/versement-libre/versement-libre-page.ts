@@ -97,12 +97,12 @@ const NOMS: Record<Produit, string> = { PER: 'PER', AV: 'Assurance vie' };
                     <dt>Fiscalité</dt><dd data-test="non-deductible">Non déductible du revenu</dd>
                   }
                 </dl>
-                <table data-test="repartition">
+                <table role="table" data-test="repartition">
                   <caption>Répartition de votre versement</caption>
-                  <thead><tr><th scope="col">Support</th>@if (avecParts(v)) {<th scope="col">Part</th>}<th scope="col">Montant</th></tr></thead>
+                  <thead><tr role="row"><th role="columnheader" scope="col">Support</th>@if (avecParts(v)) {<th role="columnheader" scope="col">Part</th>}<th role="columnheader" scope="col">Montant</th></tr></thead>
                   <tbody>
                     @for (l of v.repartition; track l.codeSupport) {
-                      <tr><td>{{ l.nom }}@if (l.nonCote) {{{ ' ' }}<span class="etiquette">non coté</span>}</td>@if (avecParts(v)) {<td data-test="recap-part">{{ l.partPct === null || l.partPct === undefined ? '' : pourcent(l.partPct) }}</td>}<td class="montant">{{ euros(l.montant) }}</td></tr>
+                      <tr role="row"><td role="cell">{{ l.nom }}@if (l.nonCote) {{{ ' ' }}<span class="etiquette">non coté</span>}</td>@if (avecParts(v)) {<td role="cell" data-test="recap-part">{{ l.partPct === null || l.partPct === undefined ? '' : pourcent(l.partPct) }}</td>}<td role="cell" class="montant">{{ euros(l.montant) }}</td></tr>
                     }
                   </tbody>
                 </table>
@@ -151,6 +151,21 @@ const NOMS: Record<Produit, string> = { PER: 'PER', AV: 'Assurance vie' };
     .info { padding: 10px 14px; border-radius: 10px; background: #eef6ff; }
     .repartition { display: grid; gap: 8px; border: 1px solid #eef1f5; border-radius: 10px; padding: 12px 16px; }
     legend { font-weight: 700; }
+    /* CU-568 : sur téléphone, valeur sous son libellé et répartition en liste, comme au récapitulatif de souscription. */
+    @media (max-width: 600px) {
+      .versement-libre, form, .carte { grid-template-columns: minmax(0, 1fr); }
+      .versement-libre h2 { font-size: 24px; }
+      label { grid-template-columns: minmax(0, 1fr); max-width: 100%; }
+      input { max-width: 100%; box-sizing: border-box; }
+      dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+      dd { margin-bottom: 8px; }
+      thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      table, caption, tbody { display: block; }
+      table { width: 100%; min-width: 0; }
+      tbody tr { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #eef1f5; }
+      tbody tr td { padding: 0; border: 0; }
+      tbody tr td:first-child { flex: 0 0 100%; }
+    }
   `,
 })
 export class VersementLibrePage {
@@ -223,11 +238,7 @@ export class VersementLibrePage {
     if (this.contrat) {
       this.service.preparer(this.contrat).subscribe({
         next: (p) => {
-          this.preparation.set(p);
-          if (p.repartitionLibre?.active && p.repartitionLibre.profilValide) {
-            // CAT-01B : supports éligibles au profil ; en cas d'échec, seul le fonds en euros est proposé.
-            this.catalogue.lister(p.produit).subscribe({ next: (d) => this.supports.set(d.supports), error: () => this.supports.set([]) });
-          }
+          this.preparer(p);
           this.etape.set('montant');
           this.chargement.set(false);
         },
@@ -248,6 +259,20 @@ export class VersementLibrePage {
           this.echecChargement.set(true);
           this.chargement.set(false);
         },
+      });
+    }
+  }
+
+  private preparer(p: PreparationVersement): void {
+    this.preparation.set(p);
+    if (p.repartitionLibre?.active && p.repartitionLibre.profilValide) {
+      // CAT-01B : supports éligibles au profil ; en cas d'échec, seul le fonds en euros est proposé.
+      this.catalogue.lister(p.produit).subscribe({
+        next: (d) => {
+          this.supports.set(d.supports);
+          this.repartition.viderSupportsAbsents(d.supports);
+        },
+        error: () => this.supports.set([]),
       });
     }
   }
@@ -323,6 +348,8 @@ export class VersementLibrePage {
       this.message.set('');
       this.zoneErreur.set('page');
       this.etape.set('montant');
+      // CU-567 : support retiré ou inadapté : supports et répartition actuelle relus, sans recharger la page.
+      this.service.preparer(this.preparation()!.numeroContrat).subscribe({ next: (p) => this.preparer(p), error: () => undefined });
       return;
     }
     if (refus.status === 409 && zone === 'code') {

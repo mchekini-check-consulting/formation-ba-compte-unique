@@ -1,5 +1,6 @@
 package com.example.compteunique.souscription;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -17,6 +18,9 @@ interface SouscriptionRepository extends JpaRepository<Souscription, Long> {
 	boolean existsByNumeroContrat(String numeroContrat);
 
 	Optional<Souscription> findByCustomerIdAndProduit(UUID customerId, Produit produit);
+
+	/** CU-564 : souscriptions signées de ce produit. */
+	List<Souscription> findByProduitAndSigneeLeNotNull(Produit produit);
 
 	/** Lue verrouillée : deux saisies de code simultanées ne comptent pas un seul code erroné. */
 	@Lock(LockModeType.PESSIMISTIC_WRITE)

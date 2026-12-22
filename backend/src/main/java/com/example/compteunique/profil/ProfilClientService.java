@@ -113,6 +113,12 @@ public class ProfilClientService {
 		return etat(customerId(jetonSession));
 	}
 
+	/** CU-564 : questionnaires validés de la cliente, du plus récent au plus ancien. */
+	@Transactional(readOnly = true)
+	public List<ProfilKyc> versionsDe(UUID customerId) {
+		return profils.findByCustomerIdOrderByVersionDesc(customerId);
+	}
+
 	/**
 	 * PER-08 (CU-315, décision B du 04/12/2026) : dernière version validée du questionnaire, même à revalider, lue par le
 	 * module Fiscalité pour le plafond d'épargne retraite et la TMI de départ. Lecture seule.

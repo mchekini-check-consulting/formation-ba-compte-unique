@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,7 +41,9 @@ import com.example.compteunique.profil.Reponses;
  * versements concernés et TMI, avec un historique daté ; sans saisie, ceux du dernier questionnaire validé (B).</li>
  * <li>Part déductible d'un versement PER (versement initial de souscription ou versement libre) = montant dans la limite
  * du plafond restant, c'est-à-dire le plafond moins les parts déductibles des versements PER signés de l'année, tous
- * contrats de la cliente (1, 1a, 1b) ; versements antérieurs à la story ni recalculés ni comptés (1c).</li>
+ * contrats de la cliente (1, 1a, 1b).</li>
+ * <li>Tous les versements PER signés comptent, même avant la story ou interrupteur désactivé (CU-564, PO 22/12/2026,
+ * qui annule la décision 1c du 04/12/2026) : voir {@link #reprendre}.</li>
  * <li>Plafond de l'année d'encaissement : calcul normal ; de l'année précédente : calcul avec ce plafond et message ; plus
  * ancien (ou absent) : part déductible nulle et invitation à le saisir (C) ; d'une année future : traité comme non
  * saisi, avec un message dédié (PO, 04/12/2026).</li>
@@ -253,6 +256,54 @@ public class Fiscalite {
 		});
 	}
 
+	/** CU-564 : versement PER signé et débité, tel que le connaît le module qui l'a enregistré. */
+	public record VersementSigne(UUID cliente, Origine origine, String reference, String numeroContrat,
+			BigDecimal montant, LocalDate encaissement, OffsetDateTime signeLe) {
+	}
+
+	/** CU-564 : références des versements déjà enregistrés comme signés. */
+	@Transactional(readOnly = true)
+	public Set<String> referencesSignees(Origine origine) {
+		return versements.referencesSignees(origine.name());
+	}
+
+	/**
+	 * CU-564 : enregistre un versement signé qui ne l'a pas été à sa signature. Mêmes règles que les autres, avec la
+	 * situation fiscale de la date de signature ; le plafond restant tient compte de tous les versements déjà signés de
+	 * l'année, même plus récents. Une ligne « estimée » est complétée, une ligne signée jamais modifiée. Le verrou de la
+	 * cliente évite de compter deux fois si deux instances reprennent en même temps. Vrai si le versement a été repris.
+	 */
+	@Transactional
+	public boolean reprendre(VersementSigne v, LocalDate naissance) {
+		if (!active()) {
+			return false;
+		}
+		versements.verrouillerCliente(v.cliente().toString());
+		Optional<VersementPer> existant = versements.verrouiller(v.origine().name(), v.reference());
+		if (existant.isPresent() && existant.get().estSigne()) {
+			return false;
+		}
+		BigDecimal deja = versements.deductiblesSignes(v.cliente(), v.encaissement().getYear(), v.origine().name(),
+				v.reference());
+		VersementPer ligne = existant.orElseGet(() -> new VersementPer(v.cliente(), v.origine(), v.reference()));
+		ligne.signer(v.numeroContrat());
+		enregistrer(ligne, calculer(v.montant(), v.encaissement(), naissance, situationLe(v.cliente(), v.signeLe()), deja),
+				v.numeroContrat());
+		return true;
+	}
+
+	/**
+	 * CU-564 : situation en vigueur à cette date (dernière saisie, sinon dernier questionnaire), à défaut la plus ancienne
+	 * connue. Valeurs complètes seulement (plafond, année et TMI) ; null si aucune.
+	 */
+	private Situation situationLe(UUID cliente, OffsetDateTime le) {
+		List<Situation> connues = new ArrayList<>(saisies(cliente));
+		profils.versionsDe(cliente).stream().map(Fiscalite::duQuestionnaire)
+				.filter(s -> s != null && s.anneePlafond() != null && s.tmi() != null).forEach(connues::add);
+		return connues.stream().filter(s -> !s.saisieLe().isAfter(le)).findFirst()
+				.or(() -> connues.stream().min(Comparator.comparing(Situation::saisieLe))).orElse(null);
+	}
+
 	/** Page « Ma situation fiscale » de la cliente connectée. */
 	@Transactional(readOnly = true)
 	public Vue situation(String jetonSession) {
@@ -384,13 +435,17 @@ public class Fiscalite {
 	}
 
 	private List<Situation> historique(UUID cliente) {
-		List<Situation> historique = new ArrayList<>(situations.findByCustomerIdOrderBySaisieLeDescIdDesc(cliente)
-				.stream()
-				.map(s -> new Situation(s.getPlafondEuros(), s.getAnneePlafond(), s.getTmi(), s.getSaisieLe(),
-						s.getOrigine(), s.getMethodeLecture()))
-				.toList());
+		List<Situation> historique = new ArrayList<>(saisies(cliente));
 		profils.derniereVersion(cliente).map(Fiscalite::duQuestionnaire).ifPresent(historique::add);
 		return historique;
+	}
+
+	/** Saisies et avis importés, du plus récent au plus ancien. */
+	private List<Situation> saisies(UUID cliente) {
+		return situations.findByCustomerIdOrderBySaisieLeDescIdDesc(cliente).stream()
+				.map(s -> new Situation(s.getPlafondEuros(), s.getAnneePlafond(), s.getTmi(), s.getSaisieLe(),
+						s.getOrigine(), s.getMethodeLecture()))
+				.toList();
 	}
 
 	private static Situation duQuestionnaire(ProfilKyc profil) {
