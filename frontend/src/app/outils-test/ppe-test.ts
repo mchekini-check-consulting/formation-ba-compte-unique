@@ -5,7 +5,7 @@ import { Observable, forkJoin } from 'rxjs';
 import { LivretAService } from '../livret-a/livret-a';
 import { DemandePpe, EtatPpe, PRODUITS_TEST, PpeLivretA, RecetteService, STYLE_TEST, leDate, messageRefus } from './recette';
 
-const OPERATIONS: Record<DemandePpe['operation'], string> = { SOUSCRIPTION: 'Souscription', PROPOSITION: 'Proposition de supports' };
+const OPERATIONS: Record<DemandePpe['operation'], string> = { SOUSCRIPTION: 'Souscription', PROPOSITION: 'Proposition de supports', RACHAT: 'Rachat' };
 const STATUTS: Record<DemandePpe['statut'], string> = {
   ATTENTE_RESPONSABLE: 'En attente d’un responsable',
   ACCORDE: 'Accordée',

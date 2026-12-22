@@ -8,5 +8,5 @@ public enum StatutOrdre {
 	DEMANDE, EN_COURS, EXECUTE, REJETE, ANNULE;
 
 	/** Statuts qui bloquent le montant : montant disponible = encours − ordres en cours. */
-	static final Set<StatutOrdre> EN_COURS_D_EXECUTION = EnumSet.of(DEMANDE, EN_COURS);
+	public static final Set<StatutOrdre> EN_COURS_D_EXECUTION = EnumSet.of(DEMANDE, EN_COURS);
 }

@@ -126,7 +126,7 @@ export interface RapportTest {
 export interface DemandePpe {
   id: number;
   cliente: string;
-  operation: 'SOUSCRIPTION' | 'PROPOSITION';
+  operation: 'SOUSCRIPTION' | 'PROPOSITION' | 'RACHAT';
   produit: ProduitTest;
   statut: 'ATTENTE_RESPONSABLE' | 'ACCORDE' | 'REFUSE' | 'BLOQUE' | 'EN_ATTENTE' | 'CLOS' | 'VALIDE';
   essais: number;

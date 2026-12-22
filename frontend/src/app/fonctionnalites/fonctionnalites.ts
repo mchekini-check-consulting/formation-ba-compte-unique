@@ -56,6 +56,10 @@ export const FONCTIONNALITES = {
   // PER-12 (CU-319) et AV-08 (CU-339) : arbitrer entre fonds en euros et unités de compte, page
   // /arbitrage?contrat=<numéro> (BA, 21/12/2026).
   arbitrage: { lien: '/arbitrage', phrase: 'Arbitrez entre fonds en euros et unités de compte : disponible prochainement.' },
+  // AV-11 (CU-340) : rachat partiel, page /rachat?contrat=<numéro> (PO, 22/12/2026) ; rien à voir avec le rachat de crédits.
+  rachat: { lien: '/rachat', phrase: 'Retirez une partie de votre assurance vie : disponible prochainement.' },
+  // AV-12 (CU-341) : rachat total, proposé quand il resterait moins de 60 € sur le contrat.
+  'cloture-assurance-vie': { phrase: 'Rachetez la totalité et fermez votre contrat : disponible prochainement.' },
   // CU-354 : page /patrimoine (vue 360, lot V1, BA 18/12/2026), entrée « Mon patrimoine » du menu.
   patrimoine: { lien: '/patrimoine', phrase: 'Voyez tout votre patrimoine sur une seule page : disponible prochainement.' },
   // D4 : outils de test (dev et qualif), portés par l'entrée « Outils de test » du menu.

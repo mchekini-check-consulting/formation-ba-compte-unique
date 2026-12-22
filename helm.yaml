@@ -246,6 +246,12 @@ applications:
       # (en qualif, EXECUTION_ACTIVE vaut false : les arbitrages y resteraient « demandé »).
       - key: FONCTIONNALITE_ARBITRAGE
         value: {dev: "true", qualif: "false", preprod: "false", prod: "false"}
+      # Rachat partiel d'une assurance vie (AV-11 CU-340) ; PO 22/12/2026 : dev seulement.
+      - key: FONCTIONNALITE_RACHAT
+        value: {dev: "true", qualif: "false", preprod: "false", prod: "false"}
+      # Rachat total et clôture d'une assurance vie (AV-12, CU-341) : pas encore développé.
+      - key: FONCTIONNALITE_CLOTURE_ASSURANCE_VIE
+        value: "false"
       # CU-354 (vue 360, lot V1) : page /patrimoine et résumé « Mon patrimoine » de l'espace, en dev et qualif.
       - key: FONCTIONNALITE_PATRIMOINE
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}

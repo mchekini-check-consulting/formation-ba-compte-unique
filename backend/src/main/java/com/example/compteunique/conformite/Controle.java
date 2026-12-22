@@ -21,7 +21,9 @@ public class Controle {
 
 	/** Demande concernée par le contrôle. */
 	public enum Operation {
-		SOUSCRIPTION, PROPOSITION
+		SOUSCRIPTION, PROPOSITION,
+		/** AV-11 (CU-340) : gel des avoirs seulement, avant le code de signature et avant chaque virement. */
+		RACHAT
 	}
 
 	/** Résultat du contrôle, puis décision du responsable. */

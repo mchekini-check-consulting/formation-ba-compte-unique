@@ -79,6 +79,30 @@ public class ControleConformite {
 				.map(Verdict::de).orElseGet(() -> controler(cliente, Operation.PROPOSITION, produit, null));
 	}
 
+	/**
+	 * AV-11 (CU-340, PO 22/12/2026) : gel des avoirs, avant le code de signature d'un rachat puis avant chaque virement.
+	 * Un blocage reste tant que l'équipe ne l'a pas clos. Une cliente PPE continue : aucune demande à un responsable, et
+	 * l'accord déjà donné pour les supports ou l'arbitrage n'est ni lu ni changé.
+	 */
+	public Verdict controlerRachat(UUID cliente, Produit produit) {
+		if (registre.rachatBloque(cliente, produit)) {
+			return Verdict.de(Statut.BLOQUE);
+		}
+		Identite identite = registre.identite(cliente);
+		for (int essai = 1; essai <= ESSAIS_MAX; essai++) {
+			try {
+				Statut statut = service.interroger(identite) == Resultat.CORRESPONDANCE_SANCTIONS ? Statut.BLOQUE
+						: Statut.VALIDE;
+				registre.enregistrerRachat(cliente, produit, statut, essai);
+				return Verdict.de(statut);
+			} catch (SansReponse absence) {
+				tracerSansReponse(essai);
+			}
+		}
+		registre.enregistrerRachat(cliente, produit, Statut.EN_ATTENTE, ESSAIS_MAX);
+		return Verdict.de(Statut.EN_ATTENTE);
+	}
+
 	/** Suite donnée à la souscription en cours (écran) ; vide tant qu'aucun contrôle ne l'arrête. */
 	public Optional<Verdict> etatSouscription(Long souscriptionId) {
 		return registre.dernierDeSouscription(souscriptionId).filter(s -> s != Statut.CLOS).map(Verdict::de);
@@ -104,17 +128,21 @@ public class ControleConformite {
 				Statut statut = statut(service.interroger(identite));
 				return Verdict.de(registre.enregistrer(cliente, operation, produit, souscriptionId, statut, essai));
 			} catch (SansReponse absence) {
-				// relance automatique
-				MDC.put("layer", "service");
-				try {
-					log.warn("service de controle gel des avoirs / PPE sans reponse, essai {}", essai);
-				} finally {
-					MDC.remove("layer");
-				}
+				tracerSansReponse(essai);
 			}
 		}
 		return Verdict.de(
 				registre.enregistrer(cliente, operation, produit, souscriptionId, Statut.EN_ATTENTE, ESSAIS_MAX));
+	}
+
+	/** Avant une relance automatique. */
+	private static void tracerSansReponse(int essai) {
+		MDC.put("layer", "service");
+		try {
+			log.warn("service de controle gel des avoirs / PPE sans reponse, essai {}", essai);
+		} finally {
+			MDC.remove("layer");
+		}
 	}
 
 	private static Statut statut(Resultat resultat) {

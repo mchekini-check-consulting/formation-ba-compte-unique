@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { Component, inject, signal } from '@angular/core';
@@ -15,7 +16,7 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
 // tout vient de GET /suivi/contrats/{numero} (décisions PO du 02/12/2026, S1 à S10).
 @Component({
   selector: 'app-suivi-page',
-  imports: [Mention, RouterLink, TauxFondsEuros, BoutonFonctionnalite],
+  imports: [Mention, NgTemplateOutlet, RouterLink, TauxFondsEuros, BoutonFonctionnalite],
   template: `
     <div class="page suivi">
       @switch (etat()) {
@@ -130,6 +131,48 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
               </tbody>
             </table>
             </div>
+          }
+
+          @if (d.rachats?.length) {
+            <!-- AV-11 (CU-340) : estimation, puis montants réels de chaque virement. -->
+            <h2>Mes rachats</h2>
+            @for (r of d.rachats; track r.id) {
+              <section [attr.data-rachat]="r.id">
+                <h3>Rachat de <span class="montant">{{ montant(r.estimation.montant) }}</span>, demandé le {{ jourParis(r.demandeLe) }}</h3>
+                <p class="detail">Exécution prévue {{ r.aPartirDu ? 'à partir du' : 'le' }} {{ jourMois(r.dateExecutionPrevue) }}.</p>
+                <div class="defilement">
+                <table class="versements" data-test="rachat-supports">
+                  <thead><tr><th scope="col">Support</th><th scope="col">Montant</th><th scope="col">Statut</th></tr></thead>
+                  <tbody>
+                    @for (s of r.supports; track s.codeSupport) {
+                      <tr>
+                        <td>{{ s.nom }}</td>
+                        <td><span class="montant">{{ montant(s.montant) }}</span>@if (s.estimation) {{{ " " }}<span class="motif">estimation</span>}</td>
+                        <td data-test="statut-rachat">{{ statutArbitrage(s.statut) }}@if (s.motif) {<span class="motif" data-test="motif-rachat">{{ s.motif }}. Rien n'est versé pour ce support : le montant est de nouveau disponible.</span>}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+                </div>
+                <div class="defilement">
+                <table class="versements" data-test="rachat-montants">
+                  <thead><tr><th scope="col">Montants</th><th scope="col">Racheté</th><th scope="col">Gains</th><th scope="col">Abattement</th><th scope="col">Impôt</th><th scope="col">Prélèvements sociaux</th><th scope="col">Net</th></tr></thead>
+                  <tbody>
+                    <tr data-test="rachat-estimation"><td>Estimation à la demande</td><ng-container *ngTemplateOutlet="montants; context: { $implicit: r.estimation }" /></tr>
+                    @for (v of r.virements; track $index) {
+                      <tr data-test="rachat-virement"><td>{{ v.verseLe ? 'Réel, viré le ' + jourMois(v.verseLe) : 'Réel, virement en cours' }}</td><ng-container *ngTemplateOutlet="montants; context: { $implicit: v.montants }" /></tr>
+                    }
+                  </tbody>
+                </table>
+                </div>
+              </section>
+            }
+            <ng-template #montants let-m>
+              <td><span class="montant">{{ montant(m.montant) }}</span></td><td><span class="montant">{{ montant(m.gains) }}</span></td>
+              <td><span class="montant">{{ montant(m.abattement) }}</span></td>
+              <td>@if (m.impot === null) {Non prélevé (barème)} @else {<span class="montant">{{ montant(m.impot) }}</span>}</td>
+              <td><span class="montant">{{ montant(m.prelevementsSociaux) }}</span></td><td><strong class="montant">{{ montant(m.net) }}</strong></td>
+            </ng-template>
           }
 
           <h2>Mes versements</h2>

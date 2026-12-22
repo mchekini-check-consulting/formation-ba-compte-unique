@@ -103,6 +103,26 @@ public class RegistreControles {
 		return statut;
 	}
 
+	/** AV-11 (CU-340) : dernier contrôle de rachat bloqué (gel des avoirs) et pas clos par l'équipe. */
+	@Transactional(readOnly = true)
+	public boolean rachatBloque(UUID cliente, Produit produit) {
+		return dernierRachat(cliente, produit).map(Controle::getStatut).filter(Statut.BLOQUE::equals).isPresent();
+	}
+
+	/** AV-11 (CU-340) : remplace un contrôle resté sans réponse ; les autres opérations de la cliente sont inchangées. */
+	@Transactional
+	public void enregistrerRachat(UUID cliente, Produit produit, Statut statut, int essais) {
+		scenarios.consommer(cliente);
+		dernierRachat(cliente, produit).filter(c -> c.getStatut() == Statut.EN_ATTENTE)
+				.ifPresent(c -> c.clore(maintenant()));
+		controles.save(new Controle(cliente, Operation.RACHAT, produit, null, statut, essais, maintenant()));
+	}
+
+	private Optional<Controle> dernierRachat(UUID cliente, Produit produit) {
+		return controles.findFirstByCustomerIdAndOperationAndProduitOrderByIdDesc(cliente, Operation.RACHAT, produit)
+				.filter(c -> !c.estClos());
+	}
+
 	/** Un contrôle ne sert qu'à une seule demande : l'ancien est clos, son résultat et sa décision sont gardés. */
 	@Transactional
 	public void clore(Long souscriptionId) {

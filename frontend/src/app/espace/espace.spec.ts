@@ -92,7 +92,7 @@ describe('Espace', () => {
     const actions = synthese.querySelector('.actions-contrat')!;
     expect(actions.querySelector('a[href="/gestion?produit=AV"]')?.textContent).toBe('Mon mode de gestion');
     expect(actions.querySelector('a[href="/supports?produit=AV"]')?.textContent).toBe('Supports disponibles');
-    for (const cle of ['versement-libre', 'operations-contrat', 'suivi-contrat', 'arbitrage']) {
+    for (const cle of ['versement-libre', 'operations-contrat', 'suivi-contrat', 'arbitrage', 'rachat']) {
       expect(actions.querySelector(`[data-fonctionnalite="${cle}"]`)?.getAttribute('data-etat'), cle).toBe('bientot');
     }
     const rapides = synthese.querySelector('.actions-rapides')!;
@@ -115,6 +115,16 @@ describe('Espace', () => {
     expect(page.querySelector('#patrimoine')?.textContent).toContain('2 contrat(s) · 1\u00A0500,00\u00A0€ au 03/12/2026');
     const valeurs = [...page.querySelectorAll('[data-test="valorisation"]')].map((td) => td.textContent?.trim());
     expect(valeurs).toEqual(['1\u00A0000,00\u00A0€ au 28/11/2026', '500,00\u00A0€ au 03/12/2026']);
+  });
+
+  it('AV-11 (CU-340) : « Racheter » sur la ligne de l’assurance vie, jamais sur celle du PER', async () => {
+    const contrats = [
+      { produit: 'AV', numeroContrat: 'AV-1A2B3C4D', ouvertLe: '2026-11-27T22:30:00Z', mode: 'PILOTEE', profil: 'EQUILIBRE' },
+      { produit: 'PER', numeroContrat: 'PER-1E093D88', ouvertLe: '2026-11-27T22:30:00Z', mode: 'LIBRE', profil: 'EQUILIBRE' },
+    ];
+    const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { profil: 'VALIDE', contrats, fonctionnalites: { rachat: true } });
+    const liens = [...page.querySelectorAll('.actions-contrat [data-fonctionnalite="rachat"]')];
+    expect(liens.map((l) => l.getAttribute('href'))).toEqual(['/rachat?contrat=AV-1A2B3C4D']);
   });
 
   it('AV-09 / PER-10 : « Suivre mon contrat » ouvre /suivi du contrat quand l’interrupteur est actif ; valorisation indisponible → message', async () => {
