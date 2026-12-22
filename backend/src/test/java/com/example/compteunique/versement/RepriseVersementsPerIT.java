@@ -211,6 +211,29 @@ class RepriseVersementsPerIT {
 		assertThat(fiscalite.situation(JETON).totalDeductible()).isEqualByComparingTo("500");
 	}
 
+	/** Versement de l'année précédente : calculé avec le plafond de son année, sans consommer celui de cette année. */
+	@Test
+	void versementDUneAnneePrecedente() {
+		int annee = dateMetier.aujourdhui().getYear();
+		int precedente = annee - 1;
+		sql.update("insert into fiscalite.situation_fiscale (customer_id, plafond_euros, annee_plafond, tmi, saisie_le) "
+				+ "values (?, 1000, ?, 11, ?::timestamptz)", cliente, precedente, precedente + "-01-15 10:00:00+01");
+		String ancienne = souscription(cliente, "1500", precedente + "-06-10 10:00:00+02");
+		fiscalite.saisir(JETON, new Saisie("500", annee, 30));
+		interrupteur(false);
+		Vue recent = verser(per(), "400");
+		interrupteur(true);
+
+		assertThat(reprise.executer()).isEqualTo(2);
+
+		parts(ligneSouscription(ancienne), "1000", "500");
+		assertThat(ligneSouscription(ancienne)).containsEntry("annee", precedente);
+		assertThat((BigDecimal) ligneSouscription(ancienne).get("economie_estimee")).isEqualByComparingTo("110");
+		parts(enregistrement(recent.id()), "400", "0");
+		assertThat(fiscalite.situation(JETON).totalDeductible()).isEqualByComparingTo("400");
+		assertThat(fiscalite.situation(JETON).plafondRestant()).isEqualByComparingTo("100");
+	}
+
 	/** Interrupteur éteint entre le récapitulatif et la signature : la ligne « estimée » est complétée, pas doublée. */
 	@Test
 	void ligneEstimeeCompletee() {

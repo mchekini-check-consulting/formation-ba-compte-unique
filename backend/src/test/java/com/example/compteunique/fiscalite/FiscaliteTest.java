@@ -400,6 +400,38 @@ class FiscaliteTest {
 			assertThat(fiches).doesNotContainKey("SOUSCRIPTION/off");
 		}
 
+		@Test
+		@DisplayName("CU-564 : l'âge compte à la date du versement : plus de 70 ans → rien ; 69 ans ce jour-là, 70 depuis → déductible")
+		void ageALaDateDuVersement() {
+			saisir("5000", 2026, 30);
+
+			VersementPer apres70 = reprendre("71", "100", LE_29_11, LocalDate.of(1955, 3, 1));
+			assertThat(apres70.getMotif()).isEqualTo("APRES_70_ANS");
+			assertThat(apres70.getPartDeductible()).isEqualByComparingTo("0");
+			assertThat(apres70.getEconomieEstimee()).isEqualByComparingTo("0");
+
+			VersementPer avant70 = reprendre("69", "100", LE_29_11, LocalDate.of(1956, 12, 1));
+			assertThat(avant70.getMotif()).isNull();
+			assertThat(avant70.getPartDeductible()).isEqualByComparingTo("100");
+		}
+
+		@Test
+		@DisplayName("CU-564 : plafond et TMI modifiés après le versement → ceux de la date de signature")
+		void plafondModifieApresLeVersement() {
+			maintenant.set(LE_29_11.minusDays(1));
+			saisir("5000", 2026, 30);
+			maintenant.set(MAINTENANT);
+			saisir("1000", 2026, 41);
+
+			VersementPer repris = reprendre("1", "2000", LE_29_11, NEE_EN_1980);
+
+			assertThat(repris.getPlafondEuros()).isEqualByComparingTo("5000");
+			assertThat(repris.getPartDeductible()).isEqualByComparingTo("2000");
+			assertThat(repris.getEconomieEstimee()).isEqualByComparingTo("600");
+			// Le plafond actuel est dépassé : le plafond restant affiché n'est jamais négatif.
+			assertThat(service.situation("jeton").plafondRestant()).isEqualByComparingTo("0");
+		}
+
 		private Vue saisir(String plafond, Integer annee, Integer tmi) {
 			maintenant.set(maintenant.get().plusMinutes(1));
 			return service.saisir("jeton", new Saisie(plafond, annee, tmi));
