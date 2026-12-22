@@ -54,6 +54,10 @@ export class Repartition {
     if (!e.actuelle.length) {
       return ['FONDS_EUROS', 'NOUVELLE'];
     }
+    if (e.actuelleIndisponible) {
+      // CU-567 (PO 22/12/2026) : support retiré ou inadapté, le fonds en euros est aussi proposé.
+      return ['NOUVELLE', 'FONDS_EUROS'];
+    }
     return this.messageActuelle() ? ['NOUVELLE'] : ['ACTUELLE', 'NOUVELLE'];
   });
   /** Choix de la cliente s'il est encore possible, sinon le premier proposé (actuelle, ou fonds en euros par défaut). */
@@ -90,6 +94,12 @@ export class Repartition {
 
   changerLigne(index: number, champ: keyof LigneSaisie, valeur: string): void {
     this.lignes.update((lignes) => lignes.map((l, i) => (i === index ? { ...l, [champ]: valeur } : l)));
+  }
+
+  /** CU-567 : vide les supports qui ne sont plus proposés ; les parts saisies restent. */
+  viderSupportsAbsents(supports: SupportEligible[]): void {
+    const proposes = new Set([FONDS_EUROS, ...supports.map((s) => s.codeIsin)]);
+    this.lignes.update((lignes) => lignes.map((l) => (proposes.has(l.codeSupport) ? l : { ...l, codeSupport: '' })));
   }
 
   ajouterLigne(): void {

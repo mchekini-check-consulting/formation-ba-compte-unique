@@ -223,11 +223,7 @@ export class VersementLibrePage {
     if (this.contrat) {
       this.service.preparer(this.contrat).subscribe({
         next: (p) => {
-          this.preparation.set(p);
-          if (p.repartitionLibre?.active && p.repartitionLibre.profilValide) {
-            // CAT-01B : supports éligibles au profil ; en cas d'échec, seul le fonds en euros est proposé.
-            this.catalogue.lister(p.produit).subscribe({ next: (d) => this.supports.set(d.supports), error: () => this.supports.set([]) });
-          }
+          this.preparer(p);
           this.etape.set('montant');
           this.chargement.set(false);
         },
@@ -248,6 +244,20 @@ export class VersementLibrePage {
           this.echecChargement.set(true);
           this.chargement.set(false);
         },
+      });
+    }
+  }
+
+  private preparer(p: PreparationVersement): void {
+    this.preparation.set(p);
+    if (p.repartitionLibre?.active && p.repartitionLibre.profilValide) {
+      // CAT-01B : supports éligibles au profil ; en cas d'échec, seul le fonds en euros est proposé.
+      this.catalogue.lister(p.produit).subscribe({
+        next: (d) => {
+          this.supports.set(d.supports);
+          this.repartition.viderSupportsAbsents(d.supports);
+        },
+        error: () => this.supports.set([]),
       });
     }
   }
@@ -323,6 +333,8 @@ export class VersementLibrePage {
       this.message.set('');
       this.zoneErreur.set('page');
       this.etape.set('montant');
+      // CU-567 : support retiré ou inadapté : supports et répartition actuelle relus, sans recharger la page.
+      this.service.preparer(this.preparation()!.numeroContrat).subscribe({ next: (p) => this.preparer(p), error: () => undefined });
       return;
     }
     if (refus.status === 409 && zone === 'code') {
