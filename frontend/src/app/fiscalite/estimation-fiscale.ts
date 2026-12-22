@@ -41,7 +41,8 @@ import { EstimationFiscale, INVITATION } from './fiscalite';
     @media (max-width: 600px) {
       .estimation { grid-template-columns: minmax(0, 1fr); }
       dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-      dd { margin-bottom: 8px; }
+      dd { margin-bottom: 8px; white-space: normal; }
+      .taux { white-space: nowrap; }
     }
   `,
 })
