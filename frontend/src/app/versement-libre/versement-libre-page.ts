@@ -154,6 +154,7 @@ const NOMS: Record<Produit, string> = { PER: 'PER', AV: 'Assurance vie' };
     /* CU-568 : sur téléphone, valeur sous son libellé et répartition en liste, comme au récapitulatif de souscription. */
     @media (max-width: 600px) {
       .versement-libre, form, .carte { grid-template-columns: minmax(0, 1fr); }
+      .versement-libre h2 { font-size: 24px; }
       label { grid-template-columns: minmax(0, 1fr); max-width: 100%; }
       input { max-width: 100%; box-sizing: border-box; }
       dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
