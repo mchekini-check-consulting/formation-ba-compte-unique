@@ -25,6 +25,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.TaskScheduler;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -83,6 +84,10 @@ class TauxDuContratIT {
 
 	@MockitoSpyBean
 	private DateMetier dateMetier;
+
+	// Aucune tâche automatique : au démarrage, elles lisent la date pendant que le test la fixe (échec aléatoire).
+	@MockitoBean(name = "taskScheduler")
+	private TaskScheduler taches;
 
 	@Autowired
 	private MockMvc http;
