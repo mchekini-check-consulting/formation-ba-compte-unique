@@ -103,9 +103,12 @@ public class Fiscalite {
 			BigDecimal economieEstimee, Motif motif, String message, String information) {
 	}
 
-	/** Une valeur de la situation fiscale : saisie sur la page (SAISIE) ou reprise du questionnaire (QUESTIONNAIRE). */
+	/**
+	 * Une valeur de la situation fiscale : saisie sur la page (SAISIE) ou reprise du questionnaire (QUESTIONNAIRE). id : ligne
+	 * enregistrée, renvoyée par l'écran du profil (CU-570) ; vide pour le questionnaire.
+	 */
 	public record Situation(BigDecimal plafondEuros, Integer anneePlafond, Integer tmi, OffsetDateTime saisieLe,
-			String origine, String methode) {
+			String origine, String methode, Long id) {
 	}
 
 	public record VersementAnnee(LocalDate dateEncaissement, String numeroContrat, BigDecimal montant,
@@ -327,6 +330,7 @@ public class Fiscalite {
 		if (!erreurs.isEmpty()) {
 			throw new SaisieRefusee(erreurs);
 		}
+		versements.verrouillerCliente(compte.getCustomerId().toString()); // CU-570 : jamais en même temps que le profil
 		situations.save(new SituationFiscale(compte.getCustomerId(), montant(s.plafondEuros()), s.anneePlafond(),
 				s.tmi(), dateMetier.maintenant().toOffsetDateTime()));
 		return vue(compte.getCustomerId(), naissance(compte));
@@ -355,6 +359,7 @@ public class Fiscalite {
 		if (!erreurs.isEmpty()) {
 			throw new SaisieRefusee(erreurs);
 		}
+		versements.verrouillerCliente(compte.getCustomerId().toString()); // CU-570 : jamais en même temps que le profil
 		situations.save(new SituationFiscale(compte.getCustomerId(), montant(avis.plafondEuros()), avis.anneePlafond(),
 				avis.tmi(), dateMetier.maintenant().toOffsetDateTime(), AVIS_IMPOSITION, avis.methode()));
 		return vue(compte.getCustomerId(), naissance(compte));
@@ -434,17 +439,26 @@ public class Fiscalite {
 		return historique.isEmpty() ? null : historique.get(0);
 	}
 
+	/** CU-570 : le questionnaire n'est pas répété si une ligne enregistrée a déjà ses valeurs. */
 	private List<Situation> historique(UUID cliente) {
-		List<Situation> historique = new ArrayList<>(saisies(cliente));
-		profils.derniereVersion(cliente).map(Fiscalite::duQuestionnaire).ifPresent(historique::add);
+		List<Situation> saisies = saisies(cliente);
+		List<Situation> historique = new ArrayList<>(saisies);
+		profils.derniereVersion(cliente).map(Fiscalite::duQuestionnaire)
+				.filter(q -> saisies.stream().noneMatch(s -> memesValeurs(s, q))).ifPresent(historique::add);
 		return historique;
+	}
+
+	private static boolean memesValeurs(Situation saisie, Situation questionnaire) {
+		return SituationDepuisProfil.eurosEntiers(saisie.plafondEuros()) == questionnaire.plafondEuros().longValue()
+				&& Objects.equals(saisie.anneePlafond(), questionnaire.anneePlafond())
+				&& Objects.equals(saisie.tmi(), questionnaire.tmi());
 	}
 
 	/** Saisies et avis importés, du plus récent au plus ancien. */
 	private List<Situation> saisies(UUID cliente) {
 		return situations.findByCustomerIdOrderBySaisieLeDescIdDesc(cliente).stream()
 				.map(s -> new Situation(s.getPlafondEuros(), s.getAnneePlafond(), s.getTmi(), s.getSaisieLe(),
-						s.getOrigine(), s.getMethodeLecture()))
+						s.getOrigine(), s.getMethodeLecture(), s.getId()))
 				.toList();
 	}
 
@@ -454,7 +468,7 @@ public class Fiscalite {
 			return null;
 		}
 		return new Situation(Arrondi.euros(BigDecimal.valueOf(r.plafondRetraiteEuros())), r.plafondRetraiteAnnee(),
-				r.tmi(), profil.getValideLe(), QUESTIONNAIRE, null);
+				r.tmi(), profil.getValideLe(), QUESTIONNAIRE, null, null);
 	}
 
 	private Estimation calculer(UUID cliente, LocalDate naissance, Origine origine, String reference,

@@ -29,6 +29,8 @@ export interface Profil {
   reponses: Reponses;
   profilInvestisseur: string;
   scoreInvestisseur: number;
+  /** CU-570 : message à afficher après la validation (situation fiscale non mise à jour), null sinon. */
+  information?: string | null;
 }
 
 export interface EtatProfil {
@@ -105,8 +107,9 @@ export class ProfilService {
     return this.http.get<EtatProfil>(this.url, { withCredentials: true });
   }
 
-  valider(reponses: Reponses, consentement: boolean): Observable<Profil> {
-    return this.http.post<Profil>(this.url, { reponses, consentement }, { withCredentials: true });
+  /** CU-570 : situationFiscale = ligne affichée à l'écran (id null : aucune enregistrée), null si elle n'a pas pu être lue. */
+  valider(reponses: Reponses, consentement: boolean, situationFiscale: { id: number | null } | null): Observable<Profil> {
+    return this.http.post<Profil>(this.url, { reponses, consentement, situationFiscale }, { withCredentials: true });
   }
 
   versions(): Observable<Profil[]> {

@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
 import { lireMontant } from '../souscription/souscription-page';
 import { jourMois, montant } from '../suivi/suivi';
@@ -18,7 +18,7 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
 // (TMI en vigueur). Ouverte depuis le suivi d'un PER, l'invitation des récapitulatifs et la page « Mon profil ».
 @Component({
   selector: 'app-situation-fiscale-page',
-  imports: [ErreurChamp, ImportAvis],
+  imports: [ErreurChamp, ImportAvis, RouterLink],
   template: `
     <div class="page situation-fiscale">
       <h1>Ma situation fiscale</h1>
@@ -31,7 +31,11 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
         </section>
       } @else if (situation(); as s) {
         <!-- CU-545 (PER-26) : import de l'avis d'imposition, ouvert depuis « Mon profil » (?import=avis). -->
-        <app-import-avis [anneeEnCours]="s.annee" (enregistre)="afficher($event)" />
+        <app-import-avis [anneeEnCours]="s.annee" (enregistre)="afficher($event); avisEnregistre.set(true)" />
+        <!-- CU-570 : import lancé depuis le profil ; le produit de la souscription en cours est gardé. -->
+        @if (depuisProfil && avisEnregistre()) {
+          <a class="btn p retour-profil" routerLink="/profil" [queryParams]="{ produit }" data-test="retour-profil">Revenir à mon profil</a>
+        }
         <section class="carte" data-test="en-vigueur">
           <h2>Ma situation en vigueur</h2>
           @if (s.enVigueur; as v) {
@@ -139,6 +143,7 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
   `,
   styles: `
     .situation-fiscale { display: grid; gap: 16px; }
+    .retour-profil { justify-self: start; }
     .carte, form { display: grid; gap: 12px; justify-items: start; }
     label { display: grid; gap: 4px; font-weight: 700; }
     .aide { font-weight: 400; font-size: 13px; color: #475467; }
@@ -159,6 +164,9 @@ export class SituationFiscalePage implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly importAvis = viewChild(ImportAvis);
 
+  protected readonly depuisProfil = this.route.snapshot.queryParamMap.get('import') === 'avis';
+  protected readonly produit = ((p) => (p === 'PER' || p === 'AV' ? p : null))(this.route.snapshot.queryParamMap.get('produit'));
+  protected readonly avisEnregistre = signal(false);
   protected readonly taux = TMI;
   protected readonly chargement = signal(true);
   protected readonly echecChargement = signal(false);
@@ -193,7 +201,7 @@ export class SituationFiscalePage implements OnInit {
       next: (s) => {
         this.afficher(s);
         this.chargement.set(false);
-        if (this.route.snapshot.queryParamMap.get('import') === 'avis') {
+        if (this.depuisProfil) {
           setTimeout(() => this.importAvis()?.ouvrir());
         }
       },

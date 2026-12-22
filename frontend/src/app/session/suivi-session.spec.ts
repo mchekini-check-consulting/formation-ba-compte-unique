@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { BrouillonProfil } from '../profil/brouillon-profil';
 import { Router, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 import { CANAL_SESSION, SuiviSession, formaterRestant } from './suivi-session';
@@ -149,6 +150,8 @@ describe('SuiviSession', () => {
 
   it('« Me déconnecter » révoque la session, prévient les autres onglets et renvoie vers la connexion', () => {
     ouvrir();
+    const brouillon = TestBed.inject(BrouillonProfil);
+    brouillon.garder({ identifiant: 'ABC', valeurs: {}, situationId: null });
     suivi.deconnecter();
     const requete = http.expectOne({ method: 'POST', url: DECONNEXION });
     expect(requete.request.withCredentials).toBe(true);
@@ -156,6 +159,7 @@ describe('SuiviSession', () => {
     requete.flush(null, { status: 204, statusText: 'No Content' });
     expect(envoye.envoyes).toContainEqual({ type: 'deconnexion' });
     expect(navigation).toHaveBeenCalledWith(['/connexion'], {});
+    expect(brouillon.reprendre('ABC')).toBeNull(); // CU-570 : réponses commencées du profil effacées
   });
 
   it('« Me déconnecter » renvoie aussi vers la connexion si le serveur ne répond pas', () => {

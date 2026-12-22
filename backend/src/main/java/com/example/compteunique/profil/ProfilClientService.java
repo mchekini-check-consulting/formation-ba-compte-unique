@@ -18,6 +18,7 @@ import com.example.compteunique.dossier.DossierRepository;
 import com.example.compteunique.logging.Activite;
 import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
+import com.example.compteunique.profil.SituationFiscaleDuProfil.Affichee;
 
 /**
  * CU-10 (US-05) : profil client (KYC) rempli une fois, puis réutilisé pour toutes les souscriptions de PER et
@@ -68,15 +69,18 @@ public class ProfilClientService {
 	private final ConsentementRepository consentements;
 	private final PublicationStatutProfil publication;
 	private final DossierRepository dossiers;
+	private final SituationFiscaleDuProfil situation;
 
 	public ProfilClientService(CompteService comptes, DateMetier dateMetier, ProfilKycRepository profils,
-			ConsentementRepository consentements, PublicationStatutProfil publication, DossierRepository dossiers) {
+			ConsentementRepository consentements, PublicationStatutProfil publication, DossierRepository dossiers,
+			SituationFiscaleDuProfil situation) {
 		this.comptes = comptes;
 		this.dateMetier = dateMetier;
 		this.profils = profils;
 		this.consentements = consentements;
 		this.publication = publication;
 		this.dossiers = dossiers;
+		this.situation = situation;
 	}
 
 	/**
@@ -134,11 +138,26 @@ public class ProfilClientService {
 		return profils.findByCustomerIdOrderByVersionDesc(customerId(jetonSession));
 	}
 
-	/** Valide le questionnaire : nouvelle version et consentement tracé, ou refus listant les champs à corriger. */
+	/** CU-570 : version enregistrée ; situationAJour faux si la situation fiscale n'a pas pu suivre le profil. */
+	public record Validation(ProfilKyc profil, boolean situationAJour) {
+	}
+
+	/**
+	 * Valide le questionnaire : nouvelle version et consentement tracé, ou refus listant les champs à corriger. CU-570 : la
+	 * situation fiscale suit dans la même transaction (les deux, ou rien). Appelé par {@link ValidationProfil}.
+	 */
 	@Transactional
 	@LogMetier(message = "profil validé", messageEchec = "profil refusé")
-	public ProfilKyc valider(String jetonSession, Reponses reponses, Boolean consentement) {
-		return valider(customerId(jetonSession), reponses, consentement);
+	public Validation valider(String jetonSession, Reponses reponses, Boolean consentement, Affichee affichee,
+			SituationFiscaleDuProfil.Etat etatSituation) {
+		UUID cliente = customerId(jetonSession);
+		ProfilKyc profil = valider(cliente, reponses, consentement);
+		boolean aJour = switch (etatSituation) {
+			case DESACTIVEE -> true;
+			case ILLISIBLE -> false;
+			case LISIBLE -> situation.profilValide(cliente, reponses, affichee);
+		};
+		return new Validation(profil, aJour);
 	}
 
 	/** Même validation, pour une cliente désignée (cliente de test, sans session). */
@@ -201,7 +220,8 @@ public class ProfilClientService {
 		if (r.plafondRetraiteEuros() == null || r.plafondRetraiteEuros() < 0) {
 			erreurs.put("plafondRetraiteEuros", MESSAGE_PLAFOND);
 		}
-		if (r.plafondRetraiteAnnee() == null || Math.abs(r.plafondRetraiteAnnee() - annee) > 1) {
+		// CU-570 : même règle que « Ma situation fiscale » (année en cours ou précédente).
+		if (r.plafondRetraiteAnnee() == null || r.plafondRetraiteAnnee() > annee || r.plafondRetraiteAnnee() < annee - 1) {
 			erreurs.put("plafondRetraiteAnnee", MESSAGE_ANNEE_PLAFOND);
 		}
 		if (r.tmi() == null || !TMI.contains(r.tmi())) {

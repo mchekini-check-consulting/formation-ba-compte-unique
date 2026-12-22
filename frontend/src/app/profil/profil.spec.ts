@@ -20,7 +20,7 @@ describe('ProfilService (CU-10)', () => {
   it('appelle les routes /profil du backend avec le cookie de session', () => {
     const reponses = reponsesDe(new FormData());
     service.lire().subscribe();
-    service.valider(reponses, true).subscribe();
+    service.valider(reponses, true, { id: 7 }).subscribe();
     service.versions().subscribe();
 
     const lire = http.expectOne({ method: 'GET', url: URL });
@@ -30,7 +30,7 @@ describe('ProfilService (CU-10)', () => {
       expect(requete.request.withCredentials).toBe(true);
       requete.flush(null);
     }
-    expect(valider.request.body).toEqual({ reponses, consentement: true });
+    expect(valider.request.body).toEqual({ reponses, consentement: true, situationFiscale: { id: 7 } });
   });
 
   it('convertit les saisies : nombres pour montants, années et TMI, null si vide', () => {

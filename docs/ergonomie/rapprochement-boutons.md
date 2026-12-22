@@ -1,7 +1,7 @@
 # Rapprochement des boutons et des fonctionnalités
 
 Tableau produit à l'étape 0 du chantier « Amélioration de l'expérience client » (27/11/2026) et mis à jour à chaque lot.
-Dernière mise à jour : 22/12/2026 (bouton « Racheter » des lignes d'assurance vie, page `/rachat`).
+Dernière mise à jour : 22/12/2026 (bouton « Revenir à mon profil » après un import de l’avis lancé depuis le profil, CU-570).
 
 Un bouton est « Bientôt » tant que son interrupteur est désactivé. Interrupteur : propriété `app.fonctionnalites.<nom>`,
 variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
@@ -50,6 +50,7 @@ variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
 | Mode de gestion | `/gestion` | CU-314, CU-338 | Menu, lignes de contrat |
 | Ma gestion et mes supports avant de signer | `/souscrire`, étapes « Ma gestion » et « Mes supports » | SOU-02 (CU-528) | Tunnel PER et assurance vie, après « Mon versement » ; « Modifier » du récapitulatif |
 | Profil investisseur | `/profil` | CU-10 | Menu, « Mon profil et sécurité » ; tunnel |
+| Reprendre l’avis d’imposition dans mon profil | `/situation-fiscale?import=avis` | CU-545, CU-570 | « Importer mon avis d’imposition (PDF) » du profil ; « Revenir à mon profil » après l’enregistrement (garde le produit d’une souscription) |
 | Livret A | `/livret-a` | CU-27 à CU-33 | Menu, espace, page publique |
 | Découvrir, puis souscrire | `/decouvrir`, `/souscrire` | CU-311, CU-331, CU-312, CU-330 | Cartes PER et assurance vie |
 | Arbitrer | `/arbitrage?contrat=<numéro>` | PER-12 (CU-319), AV-08 (CU-339) | Bouton « Arbitrer » des lignes de contrat (gestion libre) ; « Mes arbitrages » dans « Suivre mon contrat » |

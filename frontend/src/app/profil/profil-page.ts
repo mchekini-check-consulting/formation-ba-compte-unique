@@ -1,16 +1,23 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
-import { Component, DestroyRef, inject, signal } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { Component, DestroyRef, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { catchError, forkJoin, of, timeout } from 'rxjs';
+import { FiscaliteService, Situation } from '../fiscalite/fiscalite';
 import { SuiviSession } from '../session/suivi-session';
 import { Tunnel, pageSuivante } from '../tunnel/tunnel';
 import { InfoBulle } from '../pedagogie/info-bulle';
 import { ErreurChamp } from '../pedagogie/erreur-champ';
+import { BrouillonProfil, SaisieProfil } from './brouillon-profil';
 import { EtatProfil, LIBELLES_PROFIL, LIBELLES_STATUT, Profil, ProfilService, QUESTIONS, Question, reponsesDe } from './profil';
 
 type Message = { texte: string; erreur: boolean };
 
 const INDISPONIBLE = 'Le service est momentanément indisponible. Veuillez réessayer plus tard.';
+/** CU-570 : réponses reprises de « Ma situation fiscale ». */
+const CHAMPS_FISCAUX = ['plafondRetraiteEuros', 'plafondRetraiteAnnee', 'tmi'];
+/** Au-delà, le profil s'affiche sans la situation fiscale. */
+const ATTENTE_SITUATION_MS = 5_000;
 const GROUPES = [...new Set(QUESTIONS.map((q) => q.groupe))].map((nom) => ({
   nom,
   questions: QUESTIONS.filter((q) => q.groupe === nom),
@@ -26,7 +33,7 @@ export function formaterJour(date: string): string {
 // des versions avec leur date.
 @Component({
   selector: 'app-profil-page',
-  imports: [Tunnel, InfoBulle, ErreurChamp, BoutonFonctionnalite],
+  imports: [Tunnel, InfoBulle, ErreurChamp, BoutonFonctionnalite, RouterLink],
   template: `
     <div class="page">
       <app-tunnel [produit]="produit ?? 'PER'" etape="profil" [actif]="produit !== null">
@@ -57,23 +64,32 @@ export function formaterJour(date: string): string {
                 }
               </p>
               <!-- PER-08 (CU-315, décision A) : plafond et TMI se mettent à jour sans revalider le questionnaire. -->
-              <p data-test="lien-situation-fiscale">
+              <p data-test="lien-situation-fiscale" (click)="garder()">
                 <app-bouton-fonctionnalite cle="situation-fiscale" classe="lien">Mettre à jour mon plafond d’épargne retraite et ma TMI</app-bouton-fonctionnalite>
               </p>
               <!-- CU-545 (PER-26) : l'avis est lu dans le navigateur, sur la page « Ma situation fiscale ». -->
-              <p data-test="importer-avis">
-                <app-bouton-fonctionnalite cle="situation-fiscale" classe="btn o sm" [parametres]="{ import: 'avis' }">Importer mon avis d'imposition (PDF)</app-bouton-fonctionnalite>
+              <p data-test="importer-avis" (click)="garder()">
+                <app-bouton-fonctionnalite cle="situation-fiscale" classe="btn o sm" [parametres]="parametresImport">Importer mon avis d'imposition (PDF)</app-bouton-fonctionnalite>
               </p>
 
               @if (message(); as m) {
                 <p class="message" [class.ko]="m.erreur" [attr.role]="m.erreur ? 'alert' : 'status'">{{ m.texte }}</p>
               }
+              @if (information()) {
+                <p class="information" role="status" data-test="information">{{ information() }}</p>
+                @if (produit) {
+                  <a class="btn p sm" [routerLink]="suite" [queryParams]="{ produit }" data-test="continuer">Continuer ma souscription</a>
+                }
+              }
 
-              <form (submit)="valider($event)" novalidate>
+              <form #formulaire (submit)="valider($event)" novalidate>
                 @for (groupe of groupes; track groupe.nom) {
                   <fieldset>
                     <legend>{{ groupe.nom }}</legend>
                     @for (q of groupe.questions; track q.id) {
+                      @if (q.id === 'plafondRetraiteEuros' && origineFiscale()) {
+                        <p data-test="origine-fiscale">{{ origineFiscale() }}</p>
+                      }
                       <div class="question">
                         <label [for]="q.id">{{ q.libelle }}</label>
                         @if (q.id === 'plafondRetraiteEuros') {
@@ -149,6 +165,8 @@ export function formaterJour(date: string): string {
     ul { color: #5d6887; line-height: 1.6; }
     .statut b { color: #0b2545; }
     .message { font-weight: 600; color: #0a7d63; }
+    .information { font-weight: 600; color: #8a4b00; }
+    a.btn { justify-self: start; }
     .ko { color: #b3261e; font-weight: 600; }
   `,
 })
@@ -171,21 +189,63 @@ export class ProfilPage {
   protected readonly erreurs = signal<Record<string, string>>({});
   protected readonly message = signal<Message | null>(null);
   protected readonly envoi = signal(false);
+  /** CU-570 : « Votre situation fiscale n'a pas été mise à jour. », vide sinon. */
+  protected readonly information = signal('');
+  protected readonly suite = pageSuivante('profil');
+  protected readonly parametresImport: Record<string, string> = { import: 'avis', ...(this.produit ? { produit: this.produit } : {}) };
+
+  private readonly fiscalite = inject(FiscaliteService);
+  private readonly brouillons = inject(BrouillonProfil);
+  private readonly formulaire = viewChild<ElementRef<HTMLFormElement>>('formulaire');
+  /** Situation fiscale lue (enVigueur null : aucune) ; null si elle n'a pas pu l'être (désactivée ou en erreur). */
+  private readonly situation = signal<{ enVigueur: Situation | null } | null>(null);
+  private readonly brouillon = signal<SaisieProfil | null>(null);
+  /** Ligne enregistrée en vigueur : le questionnaire seul n'en est pas une, le profil le relit déjà. */
+  private readonly enregistree = computed(() => {
+    const v = this.situation()?.enVigueur;
+    return v?.id ? v : null;
+  });
+  /** Situation à reprendre dans les trois champs ; après un import abandonné, la saisie de la cliente est gardée. */
+  private readonly aReprendre = computed(() => {
+    const v = this.enregistree();
+    return v && this.brouillon()?.situationId !== v.id ? v : null;
+  });
+  protected readonly origineFiscale = computed(() => {
+    const v = this.aReprendre();
+    return v?.saisieLe ? `Repris de votre ${v.origine === 'AVIS_IMPOSITION' ? "avis d'imposition" : 'situation fiscale'} du ${formaterJour(v.saisieLe)}` : '';
+  });
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.suivi.arreter());
     this.suivi.ouvrir().subscribe({
       next: (session) => {
         this.identifiant.set(session.identifiant);
+        this.brouillon.set(this.brouillons.reprendre(session.identifiant));
         this.charger();
       },
       error: () => undefined,
     });
   }
 
-  /** Réponse pré-remplie depuis la dernière version, vide sans profil. */
+  /** Réponse pré-remplie : situation fiscale (trois champs), saisie gardée pendant un import, sinon dernière version. */
   protected valeur(q: Question): string {
-    return String(this.etat()?.profil?.reponses[q.id] ?? '');
+    const v = this.aReprendre();
+    if (v && CHAMPS_FISCAUX.includes(q.id)) {
+      return this.valeurFiscale(q.id, v);
+    }
+    return this.brouillon()?.valeurs[q.id] ?? String(this.etat()?.profil?.reponses[q.id] ?? '');
+  }
+
+  /** Avant d'ouvrir « Ma situation fiscale » : les réponses commencées sont gardées en mémoire. */
+  protected garder(): void {
+    const donnees = new FormData(this.formulaire()!.nativeElement);
+    const valeurs = Object.fromEntries(QUESTIONS.map((q) => [q.id, String(donnees.get(q.id) ?? '')]));
+    this.brouillons.garder({ identifiant: this.identifiant(), valeurs, situationId: this.enregistree()?.id ?? null });
+  }
+
+  /** Plafond en euros entiers, arrondi à l'euro inférieur (même règle au serveur, SituationDepuisProfil). */
+  private valeurFiscale(id: string, v: Situation): string {
+    return String((id === 'tmi' ? v.tmi : id === 'plafondRetraiteAnnee' ? v.anneePlafond : Math.floor(v.plafondEuros)) ?? '');
   }
 
   protected libelle(q: Question, version: Profil): string {
@@ -197,7 +257,9 @@ export class ProfilPage {
     event.preventDefault();
     const formulaire = new FormData(event.target as HTMLFormElement);
     this.envoi.set(true);
-    this.service.valider(reponsesDe(formulaire), formulaire.has('consentement')).subscribe({
+    this.information.set('');
+    const affichee = this.situation() && { id: this.enregistree()?.id ?? null };
+    this.service.valider(reponsesDe(formulaire), formulaire.has('consentement'), affichee).subscribe({
       next: (profil) => {
         this.envoi.set(false);
         this.erreurs.set({});
@@ -205,24 +267,56 @@ export class ProfilPage {
           texte: `Profil validé : ${LIBELLES_PROFIL[profil.profilInvestisseur]}. À revalider avant le ${formaterJour(profil.revaliderLe)}.`,
           erreur: false,
         });
-        // Lot 5 : profil validé dans le tunnel : retour automatique à l'étape 2 (documents).
-        if (this.produit) {
+        this.information.set(profil.information ?? '');
+        this.brouillons.oublier();
+        // Lot 5 : profil validé dans le tunnel : retour automatique à l'étape 2 (documents). CU-570 : sauf s'il y a un
+        // message à lire ; la cliente continue alors avec le bouton.
+        if (this.produit && !profil.information) {
           void this.router.navigate([pageSuivante('profil')], { queryParams: { produit: this.produit } });
           return;
         }
+        this.brouillon.set(null);
         this.charger();
       },
       error: (erreur: HttpErrorResponse) => {
         this.envoi.set(false);
+        if (erreur.status === 409) {
+          this.erreurs.set({});
+          this.message.set({ texte: erreur.error?.message, erreur: true });
+          this.relireSituation();
+          return;
+        }
         this.erreurs.set(erreur.status === 400 ? (erreur.error?.champs ?? {}) : {});
         this.message.set({ texte: erreur.status === 400 ? erreur.error?.message : INDISPONIBLE, erreur: true });
       },
     });
   }
 
+  private lireSituation() {
+    return this.fiscalite.situation().pipe(timeout(ATTENTE_SITUATION_MS), catchError(() => of(null)));
+  }
+
+  /** CU-570 : situation changée depuis l'ouverture : seuls les trois champs prennent les nouvelles valeurs. */
+  private relireSituation(): void {
+    this.lireSituation().subscribe((situation) => {
+      const v = situation?.enVigueur;
+      if (!v) {
+        return;
+      }
+      this.situation.set(situation);
+      for (const id of CHAMPS_FISCAUX) {
+        // La cliente a pu modifier le champ : sa valeur affichée est remplacée même si la valeur pré-remplie est la même.
+        (this.formulaire()!.nativeElement.elements.namedItem(id) as HTMLInputElement | HTMLSelectElement).value = this.valeurFiscale(id, v);
+      }
+    });
+  }
+
   private charger(): void {
-    this.service.lire().subscribe({
-      next: (etat) => this.etat.set(etat),
+    forkJoin([this.service.lire(), this.lireSituation()]).subscribe({
+      next: ([etat, situation]) => {
+        this.situation.set(situation);
+        this.etat.set(etat);
+      },
       // 401 : retour à la connexion par l'intercepteur sessionFermee (CU-169).
       error: (erreur: HttpErrorResponse) => erreur.status !== 401 && this.indisponible.set(INDISPONIBLE),
     });

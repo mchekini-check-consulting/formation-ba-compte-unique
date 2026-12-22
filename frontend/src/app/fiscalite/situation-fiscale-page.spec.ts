@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 import { ImportAvis } from './import-avis';
@@ -37,7 +38,7 @@ async function ouvrir() {
     await fixture.whenStable();
   };
   await rafraichir();
-  return { http, page, rafraichir };
+  return { http, page, rafraichir, fixture };
 }
 
 async function chargee(s: SituationFiscale = situation()) {
@@ -204,6 +205,16 @@ describe('SituationFiscalePage (PER-08, CU-315)', () => {
     await new Promise((r) => setTimeout(r));
     expect(ouvrirImport).toHaveBeenCalledTimes(1);
     ouvrirImport.mockRestore();
+  });
+
+  it.each([[{ import: 'avis' }, '/profil'], [{ import: 'avis', produit: 'PER' }, '/profil?produit=PER'], [{ import: 'avis', produit: 'AV' }, '/profil?produit=AV'],
+    [{ import: 'avis', produit: 'AUTRE' }, '/profil'], [{}, null]])('CU-570 : « Revenir à mon profil » après un import lancé depuis le profil (%o)', async (parametres, lien) => {
+    TestBed.overrideProvider(ActivatedRoute, { useValue: { snapshot: { queryParamMap: convertToParamMap(parametres) } } });
+    const { page, fixture, rafraichir } = await chargee();
+    expect(element(page, 'retour-profil')).toBeNull();
+    fixture.debugElement.query(By.directive(ImportAvis)).componentInstance.enregistre.emit(situation());
+    await rafraichir();
+    expect(element(page, 'retour-profil')?.getAttribute('href') ?? null).toBe(lien);
   });
 
   it('CU-545 : carte d’import en haut de la page ; origine « avis d’imposition » (texte ou image) dans l’historique', async () => {
