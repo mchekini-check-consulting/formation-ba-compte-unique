@@ -3,6 +3,7 @@ package com.example.compteunique.souscription;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -10,7 +11,10 @@ import java.util.stream.IntStream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.datemetier.DateMetier;
+import com.example.compteunique.fiscalite.Fiscalite.Origine;
+import com.example.compteunique.fiscalite.Fiscalite.VersementSigne;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.ordres.OrdresService;
 
@@ -68,6 +72,16 @@ public class ContratsSouscrits {
 		return souscriptions.findByNumeroContrat(numeroContrat).filter(s -> s.getSigneeLe() != null)
 				.filter(s -> estDuPremierVersement(numeroContrat, ordreId))
 				.map(s -> DateMetier.heureDeParis(s.getSigneeLe()).toLocalDate());
+	}
+
+	/** CU-564 : premiers versements PER signés, encaissés le jour de la signature (heure de Paris). */
+	@Transactional(readOnly = true)
+	public List<VersementSigne> premiersVersementsPer() {
+		return souscriptions.findByProduitAndSigneeLeNotNull(Produit.PER).stream()
+				.map(s -> new VersementSigne(s.getCustomerId(), Origine.SOUSCRIPTION, s.getId().toString(),
+						s.getNumeroContrat(), s.getMontant(), DateMetier.heureDeParis(s.getSigneeLe()).toLocalDate(),
+						s.getSigneeLe()))
+				.toList();
 	}
 
 	/** Vrai si ce contrat vient d'une souscription signée par une cliente. */

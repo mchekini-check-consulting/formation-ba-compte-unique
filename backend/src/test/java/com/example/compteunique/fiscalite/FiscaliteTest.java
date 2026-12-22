@@ -41,6 +41,7 @@ import com.example.compteunique.fiscalite.Fiscalite.Origine;
 import com.example.compteunique.fiscalite.Fiscalite.Saisie;
 import com.example.compteunique.fiscalite.Fiscalite.SaisieRefusee;
 import com.example.compteunique.fiscalite.Fiscalite.Situation;
+import com.example.compteunique.fiscalite.Fiscalite.VersementSigne;
 import com.example.compteunique.fiscalite.Fiscalite.Vue;
 import com.example.compteunique.fonctionnalites.Fonctionnalites;
 import com.example.compteunique.logging.CaptureLogs;
@@ -319,6 +320,84 @@ class FiscaliteTest {
 			when(reponses.tmi()).thenReturn(tmi);
 			when(profil.getReponses()).thenReturn(reponses);
 			when(profils.derniereVersion(CLIENTE)).thenReturn(Optional.of(profil));
+		}
+
+		private ProfilKyc version(Long plafond, Integer annee, Integer tmi, ZonedDateTime valideLe) {
+			ProfilKyc profil = mock(ProfilKyc.class);
+			Reponses reponses = mock(Reponses.class);
+			when(reponses.plafondRetraiteEuros()).thenReturn(plafond);
+			when(reponses.plafondRetraiteAnnee()).thenReturn(annee);
+			when(reponses.tmi()).thenReturn(tmi);
+			when(profil.getReponses()).thenReturn(reponses);
+			when(profil.getValideLe()).thenReturn(valideLe.toOffsetDateTime());
+			return profil;
+		}
+
+		private VersementPer reprendre(String reference, String montant, ZonedDateTime signeLe, LocalDate naissance) {
+			assertThat(service.reprendre(new VersementSigne(CLIENTE, Origine.SOUSCRIPTION, reference, "PER-ANCIEN",
+					euros(montant), signeLe.toLocalDate(), signeLe.toOffsetDateTime()), naissance)).isTrue();
+			return fiches.get("SOUSCRIPTION/" + reference);
+		}
+
+		private static final ZonedDateTime LE_29_11 = ZonedDateTime.of(2026, 11, 29, 10, 0, 0, 0, DateMetier.PARIS);
+
+		@Test
+		@DisplayName("CU-564 : 150 € signés le 29/11/2026, plafond 5 000 €, TMI 30 % → 150 € déductibles, 4 850 € restants, 45 €")
+		void ancienVersementRepris() {
+			saisir("5000", 2026, 30);
+
+			reprendre("1", "150", LE_29_11, NEE_EN_1980);
+
+			Vue vue = service.situation("jeton");
+			assertThat(vue.versements()).singleElement().satisfies(v -> {
+				assertThat(v.dateEncaissement()).isEqualTo(LocalDate.of(2026, 11, 29));
+				assertThat(v.numeroContrat()).isEqualTo("PER-ANCIEN");
+			});
+			assertThat(vue.totalDeductible()).isEqualByComparingTo("150");
+			assertThat(vue.plafondRestant()).isEqualByComparingTo("4850");
+			assertThat(vue.economieEstimee()).isEqualByComparingTo("45");
+			// Relancée : ligne signée jamais modifiée.
+			assertThat(service.reprendre(new VersementSigne(CLIENTE, Origine.SOUSCRIPTION, "1", "AUTRE", euros("999"),
+					AUJOURDHUI, MAINTENANT.toOffsetDateTime()), NEE_EN_1980)).isFalse();
+			assertThat(fiches.get("SOUSCRIPTION/1").getMontant()).isEqualByComparingTo("150");
+		}
+
+		@Test
+		@DisplayName("CU-564 : situation de la date de signature : saisie avant questionnaire, puis la plus ancienne ; incomplètes ignorées")
+		void situationDeLaDateDeSignature() {
+			ProfilKyc incomplet = version(null, null, null, LE_29_11.minusDays(20));
+			ProfilKyc sansTmi = version(9_000L, 2026, null, LE_29_11.minusDays(15));
+			ProfilKyc avant = version(2_000L, 2026, 11, LE_29_11.minusDays(10));
+			ProfilKyc apres = version(3_000L, 2026, 41, LE_29_11.plusDays(1));
+			when(profils.versionsDe(CLIENTE)).thenReturn(List.of(apres, avant, sansTmi, incomplet));
+			assertThat(reprendre("avant", "10", LE_29_11, NEE_EN_1980).getPlafondEuros()).isEqualByComparingTo("2000");
+
+			// Aucune valeur complète avant la signature : la plus ancienne connue.
+			when(profils.versionsDe(CLIENTE)).thenReturn(List.of(apres, sansTmi, incomplet));
+			saisir("5000", 2026, 30);
+			assertThat(reprendre("ancienne", "10", LE_29_11, NEE_EN_1980).getPlafondEuros()).isEqualByComparingTo("3000");
+
+			// Saisie faite avant la signature : elle passe devant le questionnaire, même plus récent.
+			ProfilKyc plusRecent = version(7_000L, 2026, 41, maintenant.get().plusHours(1));
+			when(profils.versionsDe(CLIENTE)).thenReturn(List.of(plusRecent));
+			assertThat(reprendre("saisie", "10", maintenant.get().plusHours(2), NEE_EN_1980).getPlafondEuros())
+					.isEqualByComparingTo("5000");
+		}
+
+		@Test
+		@DisplayName("CU-564 : 70 ans ou plafond jamais saisi → part déductible nulle ; interrupteur désactivé → rien")
+		void repriseSansPartDeductible() {
+			assertThat(reprendre("vide", "100", LE_29_11, NEE_EN_1980).getMotif()).isEqualTo("PLAFOND_NON_SAISI");
+			saisir("5000", 2026, 30);
+			VersementPer apres70 = reprendre("70", "100", LE_29_11, LocalDate.of(1956, 11, 29));
+			assertThat(apres70.getMotif()).isEqualTo("APRES_70_ANS");
+			assertThat(apres70.getPartDeductible()).isEqualByComparingTo("0");
+			assertThat(apres70.getPartNonDeductible()).isEqualByComparingTo("100");
+
+			when(fonctionnalites.etats()).thenReturn(Map.of(Fiscalite.INTERRUPTEUR, false));
+			assertThat(service.reprendre(new VersementSigne(CLIENTE, Origine.SOUSCRIPTION, "off", "PER", euros("1"),
+					AUJOURDHUI, MAINTENANT.toOffsetDateTime()), NEE_EN_1980)).isFalse();
+			assertThat(fiches).doesNotContainKey("SOUSCRIPTION/off");
 		}
 
 		private Vue saisir(String plafond, Integer annee, Integer tmi) {
