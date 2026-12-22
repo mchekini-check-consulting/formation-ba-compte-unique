@@ -1,8 +1,11 @@
 package com.example.compteunique.execution;
 
+import java.time.LocalDate;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BinaryOperator;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
@@ -32,6 +35,19 @@ public class OrdresExecutes {
 		}
 		return executions.findByEvenementIdIn(evenements).stream()
 				.collect(Collectors.toMap(ExecutionOrdre::getEvenementId, ExecutionOrdre::getOrdreId, (a, b) -> a));
+	}
+
+	/**
+	 * AV-08 / PER-12 (suivi des arbitrages) : date de valeur de chaque ordre exécuté, la plus récente de ses exécutions
+	 * (l'achat d'un arbitrage entre deux UC suit la vente) ; un ordre pas encore exécuté est absent de la réponse.
+	 */
+	@Transactional(readOnly = true)
+	public Map<UUID, LocalDate> datesDeValeur(Collection<UUID> ordres) {
+		if (ordres.isEmpty()) {
+			return Map.of();
+		}
+		return executions.findByOrdreIdIn(ordres).stream().collect(Collectors.toMap(ExecutionOrdre::getOrdreId,
+				ExecutionOrdre::getDateValeur, BinaryOperator.maxBy(Comparator.naturalOrder())));
 	}
 
 }

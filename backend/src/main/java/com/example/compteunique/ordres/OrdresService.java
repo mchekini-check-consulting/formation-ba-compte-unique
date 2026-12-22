@@ -9,6 +9,7 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -226,14 +227,23 @@ public class OrdresService {
 
 	/**
 	 * CU-544 (règle 6) : date de demande du plus ancien ordre d'arbitrage du contrat pas encore exécuté (« demandé » ou
-	 * « en cours ») ; vide si aucun (lecture seule, aucune nouvelle donnée).
+	 * « en cours ») ; vide si aucun (lecture seule, aucune nouvelle donnée). AV-08 / PER-12 : sans les arbitrages
+	 * demandés par la cliente (exclus), qui ne sont pas un rééquilibrage.
 	 */
 	@Transactional(readOnly = true)
-	public Optional<OffsetDateTime> arbitrageEnAttenteDepuis(String numeroContrat) {
+	public Optional<OffsetDateTime> arbitrageEnAttenteDepuis(String numeroContrat, Set<UUID> exclus) {
 		return ordres.findByNumeroContrat(numeroContrat).stream()
 				.filter(o -> o.getType() == TypeOrdre.ARBITRAGE
-						&& StatutOrdre.EN_COURS_D_EXECUTION.contains(o.getStatut()))
+						&& StatutOrdre.EN_COURS_D_EXECUTION.contains(o.getStatut()) && !exclus.contains(o.getId()))
 				.map(Ordre::getDemandeLe).min(Comparator.naturalOrder());
+	}
+
+	/** AV-08 / PER-12 : ordres de ces identifiants, par identifiant (lecture seule, suivi des arbitrages). */
+	@Transactional(readOnly = true)
+	public Map<UUID, Ordre> ordres(Collection<UUID> ids) {
+		Map<UUID, Ordre> parId = new LinkedHashMap<>();
+		ordres.findAllById(ids).forEach(o -> parId.put(o.getId(), o));
+		return parId;
 	}
 
 	/**

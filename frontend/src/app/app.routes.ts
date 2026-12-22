@@ -175,6 +175,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     loadComponent: () => import('./versement-libre/versement-libre-page').then((m) => m.VersementLibrePage),
     data: ariane({ rubrique: 'Épargne et placements', page: 'Verser sur mon contrat', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }),
   },
+  // AV-08 (CU-339) / PER-12 (CU-319) : arbitrer sur son contrat (?contrat=<numéro>), bouton « Arbitrer » de l'espace.
+  {
+    path: 'arbitrage',
+    loadComponent: () => import('./arbitrage/arbitrage-page').then((m) => m.ArbitragePage),
+    data: ariane({ rubrique: 'Épargne et placements', page: 'Arbitrer', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }),
+  },
   // CU-34 : copie d'un document signé, bouton « Consulter » de « Mes documents ».
   {
     path: 'documents/:reference',

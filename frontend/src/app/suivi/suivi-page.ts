@@ -112,9 +112,30 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
             </ul>
           }
 
+          @if (d.arbitrages?.length) {
+            <!-- AV-08 (CU-339) / PER-12 (CU-319) : arbitrages demandés par la cliente (pas ceux d'un rééquilibrage). -->
+            <h2>Mes arbitrages</h2>
+            <div class="defilement">
+            <table class="versements" data-test="arbitrages">
+              <thead><tr><th scope="col">Supports</th><th scope="col">Montant</th><th scope="col">Statut</th><th scope="col">Dates</th></tr></thead>
+              <tbody>
+                @for (a of d.arbitrages; track a.id) {
+                  <tr [attr.data-arbitrage]="a.id">
+                    <td>{{ a.nomDepart }} → {{ a.nomArrivee }}</td>
+                    <td><span class="montant">{{ montant(a.montant) }}</span>@if (a.estimation) {{{ " " }}<span class="motif">estimation</span>}</td>
+                    <td data-test="statut-arbitrage">{{ statutArbitrage(a.statut) }}@if (a.motif) {<span class="motif" data-test="motif-arbitrage">{{ a.motif }}. Le montant est de nouveau disponible sur le support de départ.</span>}@if (a.achatAVenir) {<span class="motif" data-test="achat-a-venir">Vente effectuée, achat à venir. Ce montant n'est pas compté dans la valeur de l'épargne en attendant.</span>}</td>
+                    <td>Exécution prévue {{ a.aPartirDu ? 'à partir du' : 'le' }} {{ jourMois(a.dateExecutionPrevue) }}@if (a.dateValeur) { · date de valeur le {{ jourMois(a.dateValeur) }}}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+            </div>
+          }
+
           <h2>Mes versements</h2>
           @if (d.versementsEnCours.length) {
             <h3>En cours</h3>
+            <div class="defilement">
             <table class="versements" data-test="versements-en-cours">
               <thead><tr><th scope="col">Support</th><th scope="col">Montant</th><th scope="col">Dates</th></tr></thead>
               <tbody>
@@ -123,11 +144,13 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
                 }
               </tbody>
             </table>
+            </div>
             <p class="detail">Les versements en cours ne sont comptés ni dans la valeur de l'épargne ni dans la somme investie.</p>
           }
           @if (d.versementsRejetes.length) {
             <!-- PO 02/12/2026 (V9) : versement rejeté à l'exécution, remboursé sur le compte courant. -->
             <h3>Rejetés</h3>
+            <div class="defilement">
             <table class="versements" data-test="versements-rejetes">
               <thead><tr><th scope="col">Support</th><th scope="col">Montant</th><th scope="col">Exécution prévue le</th><th scope="col">Statut</th></tr></thead>
               <tbody>
@@ -137,8 +160,10 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
                 }
               </tbody>
             </table>
+            </div>
           }
           @if (d.versements.length) {
+            <div class="defilement">
             <table class="versements" data-test="versements">
               <thead><tr><th scope="col">Dates</th><th scope="col">Support</th><th scope="col">Montant</th></tr></thead>
               <tbody>
@@ -148,6 +173,7 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
                 }
               </tbody>
             </table>
+            </div>
           } @else if (d.versementsEnCours.length || d.versementsRejetes.length) {
             <!-- PO 02/12/2026 : versement en cours (ou rejeté), aucun exécuté. -->
             <p class="detail" data-test="versements-a-venir">Vos versements apparaîtront ici une fois investis.</p>
@@ -233,6 +259,11 @@ export class SuiviPage {
 
   protected taux(valeur: number): string {
     return `${valeur.toFixed(2).replace('.', ',')} %`;
+  }
+
+  /** « Demandé », « En cours », « Exécuté », « Rejeté ». */
+  protected statutArbitrage(statut: string): string {
+    return statut.charAt(0).toUpperCase() + statut.slice(1);
   }
 
   /** Date d'une demande, à Paris : « 02/12/2026 ». */

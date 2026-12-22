@@ -20,8 +20,12 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import com.example.compteunique.arbitrage.Arbitrages;
+import com.example.compteunique.arbitrage.Arbitrages.ArbitrageSuivi;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.catalogue.FondsEuros;
 import com.example.compteunique.execution.OrdresExecutes;
@@ -64,8 +68,9 @@ class SuiviEpargneTest {
 	private final EncaissementsVersementsLibres libres = mock(EncaissementsVersementsLibres.class);
 	private final DatesDeVersement dates = new DatesDeVersement(executions, libres, ordres.contratsSouscrits,
 			ordres.service);
+	private final Arbitrages arbitrages = mock(Arbitrages.class);
 	private final SuiviEpargne suivi = new SuiviEpargne(gestion, ordres.registre, ordres.catalogue, ordres.service, taux,
-			ordres.dateMetier, remboursements, dates);
+			ordres.dateMetier, remboursements, dates, arbitrages);
 
 	@BeforeEach
 	void cliente() {
@@ -468,6 +473,28 @@ class SuiviEpargneTest {
 		ReflectionTestUtils.setField(vente, "statut", StatutOrdre.EXECUTE);
 		ReflectionTestUtils.setField(autre, "statut", StatutOrdre.REJETE);
 		assertThat(detail().reequilibrageDemandeLe()).isNull();
+	}
+
+	@ParameterizedTest
+	@EnumSource(Produit.class)
+	@DisplayName("AV-08 / PER-12 critère 14 : un arbitrage demandé par la cliente n'affiche pas « Rééquilibrage en "
+			+ "cours » ; il apparaît dans « Mes arbitrages » ; un arbitrage du rééquilibrage reste signalé")
+	void arbitrageDeLaClientePasUnReequilibrage(Produit produit) {
+		contrat(produit, ModeGestion.LIBRE);
+		versement(UC, "40", "25.00", "1000.00", VEILLE);
+		ordres.vl(UC, VEILLE, "25.00");
+		Ordre cliente = ordres.passer(CONTRAT, TypeOrdre.ARBITRAGE, UC, FE, "500");
+		ArbitrageSuivi ligne = new ArbitrageSuivi(cliente.getId(), UC, "Support " + UC, FE, "Fonds en euros",
+				new BigDecimal("500.00"), true, "demandé", cliente.getDemandeLe(), cliente.getDateExecutionPrevue(), null,
+				null, false, false);
+		when(arbitrages.idsDuContrat(CONTRAT)).thenReturn(Set.of(cliente.getId()));
+		when(arbitrages.duContrat(CONTRAT)).thenReturn(List.of(ligne));
+
+		assertThat(detail().reequilibrageDemandeLe()).isNull();
+		assertThat(detail().arbitrages()).containsExactly(ligne);
+
+		Ordre reequilibrage = ordres.passer(CONTRAT, TypeOrdre.ARBITRAGE, UC, FE, "100");
+		assertThat(detail().reequilibrageDemandeLe()).isAtSameInstantAs(reequilibrage.getDemandeLe());
 	}
 
 	@Test

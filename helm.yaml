@@ -242,9 +242,10 @@ applications:
       # PER-08 (CU-315) : part déductible des versements PER et page « Ma situation fiscale ».
       - key: FONCTIONNALITE_SITUATION_FISCALE
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
-      # PER-12 (CU-319) et AV-08 (CU-339) : boutons « Arbitrer » d'un contrat.
+      # PER-12 (CU-319) et AV-08 (CU-339) : boutons « Arbitrer » d'un contrat, page /arbitrage, en dev seulement
+      # (en qualif, EXECUTION_ACTIVE vaut false : les arbitrages y resteraient « demandé »).
       - key: FONCTIONNALITE_ARBITRAGE
-        value: "false"
+        value: {dev: "true", qualif: "false", preprod: "false", prod: "false"}
       # CU-354 (vue 360, lot V1) : page /patrimoine et résumé « Mon patrimoine » de l'espace, en dev et qualif.
       - key: FONCTIONNALITE_PATRIMOINE
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}

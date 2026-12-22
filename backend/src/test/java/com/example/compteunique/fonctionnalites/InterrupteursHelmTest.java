@@ -37,7 +37,9 @@ class InterrupteursHelmTest {
 			// CU-555 à CU-557 : simulateur PER (BA, 17/12/2026), activé en dev et qualif.
 			"FONCTIONNALITE_SIMULATEUR_PER",
 			// CU-354 : page /patrimoine (vue 360, lot V1, BA 18/12/2026), activée en dev et qualif.
-			"FONCTIONNALITE_PATRIMOINE");
+			"FONCTIONNALITE_PATRIMOINE",
+			// AV-08 (CU-339) / PER-12 (CU-319) : page /arbitrage (BA, 21/12/2026), activée en dev seulement.
+			"FONCTIONNALITE_ARBITRAGE");
 
 	private static final Pattern INTERRUPTEUR = Pattern
 			.compile("- key: (FONCTIONNALITE_[A-Z_]+)\\s*\\n\\s*value: ([^\\n]+)");
@@ -64,6 +66,13 @@ class InterrupteursHelmTest {
 						.doesNotContain("true");
 			}
 		});
+	}
+
+	@Test
+	@DisplayName("AV-08 / PER-12 : arbitrage activé en dev seulement (en qualif, l'exécution des ordres est suspendue)")
+	void arbitrageEnDevSeulement() throws IOException {
+		assertThat(interrupteurs().get("FONCTIONNALITE_ARBITRAGE"))
+				.isEqualTo("{dev: \"true\", qualif: \"false\", preprod: \"false\", prod: \"false\"}");
 	}
 
 	@Test

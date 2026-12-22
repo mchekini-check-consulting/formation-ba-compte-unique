@@ -45,6 +45,8 @@ public final class OrdresEnMemoire {
 	private final List<Ordre> base = new ArrayList<>();
 	private final Map<String, TreeMap<LocalDate, BigDecimal>> vl = new HashMap<>();
 	private final List<String> retires = new ArrayList<>();
+	/** Périodicité de la VL par support (quotidienne si absent) : AV-08 / PER-12, délai de l'arbitrage. */
+	public final Map<String, String> periodicites = new HashMap<>();
 
 	public final CatalogueService catalogue = mock(CatalogueService.class);
 	public final DateMetier dateMetier = mock(DateMetier.class);
@@ -90,6 +92,11 @@ public final class OrdresEnMemoire {
 			return trouvee == null ? Optional.empty()
 					: Optional.of(new ValeurLiquidative(trouvee.getKey(), trouvee.getValue(), "test"));
 		});
+		when(depot.findTop50ByOrderByDemandeLeDesc()).thenAnswer(appel -> base.reversed());
+		when(depot.findAllById(any())).thenAnswer(appel -> {
+			Collection<UUID> ids = appel.getArgument(0);
+			return base.stream().filter(o -> ids.contains(o.getId())).toList();
+		});
 		when(depot.findByNumeroContrat(anyString())).thenAnswer(
 				appel -> base.stream().filter(o -> o.getNumeroContrat().equals(appel.getArgument(0))).toList());
 	}
@@ -106,7 +113,8 @@ public final class OrdresEnMemoire {
 		TreeMap<LocalDate, BigDecimal> valeurs = vl.get(isin);
 		return new SupportUc(isin, "Support " + isin, "Actions", "Actions monde", "PER|AV", 4, true,
 				new BigDecimal("0.80"), retires.contains(isin), valeurs == null ? null : valeurs.lastEntry().getValue(),
-				valeurs == null ? null : valeurs.lastKey(), "EUR", "quotidienne", "aucun", "Société de gestion");
+				valeurs == null ? null : valeurs.lastKey(), "EUR", periodicites.getOrDefault(isin, "quotidienne"),
+				"aucun", "Société de gestion");
 	}
 
 	/** Règle la date et l'heure métier (Paris). */
