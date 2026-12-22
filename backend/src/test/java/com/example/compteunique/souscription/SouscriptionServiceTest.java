@@ -10,6 +10,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -32,28 +33,37 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import com.example.compteunique.beneficiaire.CodesSms;
 import com.example.compteunique.beneficiaire.DemandeRefusee;
+import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.compte.Compte;
 import com.example.compteunique.compte.CompteRepository;
 import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.compte.Mouvement;
 import com.example.compteunique.compte.MouvementRepository;
+import com.example.compteunique.conformite.Controle;
 import com.example.compteunique.conformite.ControleConformite;
+import com.example.compteunique.conformite.ControleConformite.Verdict;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.decouverte.DocumentsProduits;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
 import com.example.compteunique.fiscalite.Fiscalite;
 import com.example.compteunique.gestion.ModeDeGestion;
+import com.example.compteunique.gestion.ModeDeGestion.ChoixRefuse;
+import com.example.compteunique.gestion.ModeDeGestion.LigneVersementLibre;
+import com.example.compteunique.gestion.ModeGestion;
 import com.example.compteunique.gestion.ProfilGestion;
+import com.example.compteunique.gestion.RepartitionGestionLibre;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilClientService.Statut;
 import com.example.compteunique.profil.ProfilKyc;
 import com.example.compteunique.profil.Reponses;
+import com.example.compteunique.souscription.GestionAvantSignature.DemandeGestion;
 import com.example.compteunique.souscription.SouscriptionService.Beneficiaire;
 import com.example.compteunique.souscription.SouscriptionService.DemandeVersement;
 import com.example.compteunique.souscription.SouscriptionService.Etape;
 import com.example.compteunique.souscription.SouscriptionService.Etat;
+import com.example.compteunique.souscription.SouscriptionService.VersionsVues;
 import com.example.compteunique.tarifs.TauxDuContrat;
 import com.example.compteunique.tarifs.TauxDuContrat.FraisAffiche;
 import com.example.compteunique.tarifs.TypeFrais;
@@ -94,8 +104,15 @@ class SouscriptionServiceTest {
 	/** PER-08 (CU-315) : estimation fiscale ; ses règles sont testées dans FiscaliteTest. */
 	private final Fiscalite fiscalite = mock(Fiscalite.class);
 
+	/** CU-528 : règles testées dans GestionAvantSignatureTest ; ici, une répartition de 100 % sur le fonds en euros. */
+	private final RepartitionGestionLibre libre = mock(RepartitionGestionLibre.class);
+	private final RepartitionChoisieRepository repartitions = mock(RepartitionChoisieRepository.class);
+	private final AtomicReference<String> support = new AtomicReference<>("FONDS_EUROS");
+	private final GestionAvantSignature gestionChoisie = new GestionAvantSignature(gestion, libre, repartitions,
+			conformite, mock(CatalogueService.class), dateMetier);
+
 	private final SouscriptionService service = new SouscriptionService(comptes, comptesVerrouilles, mouvements,
-			dossiers, profils, gestion, codes, dateMetier, souscriptions, clauses, documents, conformite, tarifs,
+			dossiers, profils, gestion, gestionChoisie, codes, dateMetier, souscriptions, clauses, documents, conformite, tarifs,
 			fiscalite);
 
 	@BeforeEach
@@ -116,6 +133,8 @@ class SouscriptionServiceTest {
 		when(gestion.numeroContrat(any(), any())).thenReturn(Optional.empty());
 		when(gestion.profilParDefaut("EQUILIBRE")).thenReturn(ProfilGestion.EQUILIBRE);
 		when(codes.envoyer(eq(compte), any())).thenAnswer(appel -> CodesSms.hacher(BON_CODE));
+		when(gestion.repartirAvantContrat(any(), any(), any(), any(), any())).thenAnswer(appel -> List.of(
+				new LigneVersementLibre(support.get(), appel.getArgument(4), false, new BigDecimal("100.00"))));
 		// Comme la base : refuse une souscription sans montant ni origine (CU-521), attribue l'identifiant.
 		when(souscriptions.saveAndFlush(any())).thenAnswer(appel -> {
 			Souscription s = appel.getArgument(0);
@@ -180,7 +199,13 @@ class SouscriptionServiceTest {
 	private Etat souscrire(Produit produit, DemandeVersement demande) {
 		verser(produit, demande);
 		service.envoyerCode(JETON, produit);
-		return service.signer(JETON, produit, BON_CODE, VERSION);
+		return signer(produit, BON_CODE, VERSION);
+	}
+
+	/** Signe en renvoyant la version de la gestion affichée au récapitulatif, comme l'écran. */
+	private Etat signer(Produit produit, String code, String conditions) {
+		GestionAvantSignature.Vue vue = service.etat(JETON, produit).gestion();
+		return service.signer(JETON, produit, code, new VersionsVues(conditions, vue == null ? null : vue.version()));
 	}
 
 	private static DemandeRefusee refus(Runnable action) {
@@ -190,6 +215,12 @@ class SouscriptionServiceTest {
 			return refus;
 		}
 		throw new AssertionError("refus attendu");
+	}
+
+	private void verifierPremierVersement(Etat signe) {
+		verify(gestion).passerVersementLibre(signe.numeroContrat(),
+				ContratsSouscrits.idPremierVersement(signe.numeroContrat()), List.of(new LigneVersementLibre("FONDS_EUROS",
+						new BigDecimal("500.00"), false, new BigDecimal("100.00"))));
 	}
 
 	@Test
@@ -204,10 +235,10 @@ class SouscriptionServiceTest {
 		assertThat(service.etat(JETON, AV).documentsLus()).isFalse();
 		assertThat(refus(() -> verser(AV, versement("500", "REVENUS", null))).getMessage())
 				.isEqualTo(SouscriptionService.DOCUMENTS_REQUIS);
-		assertThat(refus(() -> service.signer(JETON, AV, BON_CODE, VERSION)).getMessage())
+		assertThat(refus(() -> signer(AV, BON_CODE, VERSION)).getMessage())
 				.isEqualTo(SouscriptionService.DOCUMENTS_REQUIS);
 		verify(compte, never()).debiter(anyLong(), any());
-		verify(gestion, never()).initialiser(any(), any(), any(), anyInt(), any());
+		verify(gestion, never()).initialiser(any(), any(), any(), anyInt(), any(), any(), any());
 	}
 
 	@Test
@@ -222,7 +253,7 @@ class SouscriptionServiceTest {
 		Etat envoye = service.envoyerCode(JETON, PER);
 		assertThat(envoye.codeEnvoyeLe()).isNotNull();
 
-		Etat signe = service.signer(JETON, PER, BON_CODE, VERSION);
+		Etat signe = signer(PER, BON_CODE, VERSION);
 
 		assertThat(signe.etape()).isEqualTo(Etape.SIGNEE);
 		assertThat(signe.numeroContrat()).startsWith("PER-");
@@ -231,8 +262,9 @@ class SouscriptionServiceTest {
 		verify(mouvements).save(mouvement.capture());
 		assertThat(mouvement.getValue().isSortant()).isTrue();
 		assertThat(mouvement.getValue().getBeneficiaire()).isEqualTo("PER Hi-Tech Bank " + signe.numeroContrat());
-		verify(gestion).initialiser(signe.numeroContrat(), CLIENTE, PER, 2041, "EQUILIBRE");
-		verify(gestion).verser(eq(JETON), eq(PER), any(), eq(new BigDecimal("500.00")));
+		verify(gestion).initialiser(signe.numeroContrat(), CLIENTE, PER, 2041, "EQUILIBRE", ModeGestion.PILOTEE,
+				ProfilGestion.EQUILIBRE);
+		verifierPremierVersement(signe);
 		Souscription enBase = base.get(0);
 		assertThat(enBase.getCompartiment()).isEqualTo((short) 1);
 		assertThat(enBase.getAgeTitulaire()).isNull();
@@ -253,8 +285,9 @@ class SouscriptionServiceTest {
 		// Née le 28/11/1980, signature le 27/11/2026 : 45 ans (anniversaire le lendemain).
 		assertThat(enBase.getAgeTitulaire()).isEqualTo((short) 45);
 		assertThat(enBase.getCompartiment()).isNull();
-		verify(gestion).initialiser(signe.numeroContrat(), CLIENTE, AV, 2041, "EQUILIBRE");
-		verify(gestion).verser(eq(JETON), eq(AV), any(), eq(new BigDecimal("500.00")));
+		verify(gestion).initialiser(signe.numeroContrat(), CLIENTE, AV, 2041, "EQUILIBRE", ModeGestion.PILOTEE,
+				ProfilGestion.EQUILIBRE);
+		verifierPremierVersement(signe);
 		ArgumentCaptor<Mouvement> mouvement = ArgumentCaptor.forClass(Mouvement.class);
 		verify(mouvements).save(mouvement.capture());
 		assertThat(mouvement.getValue().getBeneficiaire()).startsWith("Assurance vie Hi-Tech Bank AV-");
@@ -293,7 +326,7 @@ class SouscriptionServiceTest {
 
 		assertThat(etat.beneficiaires()).isEmpty();
 		service.envoyerCode(JETON, AV);
-		assertThat(service.signer(JETON, AV, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
+		assertThat(signer(AV, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
 		assertThat(baseClauses).isEmpty();
 	}
 
@@ -312,13 +345,13 @@ class SouscriptionServiceTest {
 		service.envoyerCode(JETON, AV);
 		profilValide(false);
 
-		assertThat(refus(() -> service.signer(JETON, AV, BON_CODE, VERSION)).getMessage())
+		assertThat(refus(() -> signer(AV, BON_CODE, VERSION)).getMessage())
 				.isEqualTo(SouscriptionService.PROFIL_REQUIS);
 		DemandeRefusee refus = refus(() -> verser(PER, versement("500", "REVENUS", null)));
 		assertThat(refus.getStatut()).isEqualTo(HttpStatus.CONFLICT);
 		assertThat(refus.getMessage()).isEqualTo(SouscriptionService.PROFIL_REQUIS);
 		verify(compte, never()).debiter(anyLong(), any());
-		verify(gestion, never()).initialiser(any(), any(), any(), any(), any());
+		verify(gestion, never()).initialiser(any(), any(), any(), any(), any(), any(), any());
 		assertThat(service.etat(JETON, AV).etape()).isEqualTo(Etape.SIGNATURE);
 		assertThat(service.etat(JETON, AV).profil()).isEqualTo(Statut.A_REVALIDER);
 	}
@@ -360,12 +393,12 @@ class SouscriptionServiceTest {
 		verser(PER, versement("500", "REVENUS", null));
 		service.envoyerCode(JETON, PER);
 
-		assertThat(refus(() -> service.signer(JETON, PER, MAUVAIS_CODE, VERSION)).getMessage())
+		assertThat(refus(() -> signer(PER, MAUVAIS_CODE, VERSION)).getMessage())
 				.isEqualTo(SouscriptionService.CODE_INCORRECT);
 
 		assertThat(base.get(0).getCodesFaux()).isEqualTo(1);
 		service.envoyerCode(JETON, PER);
-		assertThat(service.signer(JETON, PER, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
+		assertThat(signer(PER, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
 	}
 
 	@Test
@@ -375,13 +408,13 @@ class SouscriptionServiceTest {
 		service.envoyerCode(JETON, AV);
 		avancer(6);
 
-		DemandeRefusee refus = refus(() -> service.signer(JETON, AV, BON_CODE, VERSION));
+		DemandeRefusee refus = refus(() -> signer(AV, BON_CODE, VERSION));
 
 		assertThat(refus.getStatut()).isEqualTo(HttpStatus.GONE);
-		assertThat(refus(() -> service.signer(JETON, AV, BON_CODE, VERSION)).getMessage())
+		assertThat(refus(() -> signer(AV, BON_CODE, VERSION)).getMessage())
 				.isEqualTo(SouscriptionService.CODE_REQUIS);
 		service.envoyerCode(JETON, AV);
-		assertThat(service.signer(JETON, AV, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
+		assertThat(signer(AV, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
 	}
 
 	@Test
@@ -389,20 +422,20 @@ class SouscriptionServiceTest {
 	void blocage() {
 		verser(PER, versement("500", "REVENUS", null));
 		service.envoyerCode(JETON, PER);
-		refus(() -> service.signer(JETON, PER, MAUVAIS_CODE, VERSION));
-		refus(() -> service.signer(JETON, PER, MAUVAIS_CODE, VERSION));
+		refus(() -> signer(PER, MAUVAIS_CODE, VERSION));
+		refus(() -> signer(PER, MAUVAIS_CODE, VERSION));
 
-		DemandeRefusee troisieme = refus(() -> service.signer(JETON, PER, MAUVAIS_CODE, VERSION));
+		DemandeRefusee troisieme = refus(() -> signer(PER, MAUVAIS_CODE, VERSION));
 
 		assertThat(troisieme.getStatut()).isEqualTo(HttpStatus.LOCKED);
 		assertThat(troisieme.getMessage()).isEqualTo("Trois codes erronés : la signature est bloquée jusqu'à 10 h 30.");
 		avancer(29);
 		assertThat(refus(() -> service.envoyerCode(JETON, PER)).getStatut()).isEqualTo(HttpStatus.LOCKED);
-		assertThat(refus(() -> service.signer(JETON, PER, BON_CODE, VERSION)).getStatut()).isEqualTo(HttpStatus.LOCKED);
+		assertThat(refus(() -> signer(PER, BON_CODE, VERSION)).getStatut()).isEqualTo(HttpStatus.LOCKED);
 		avancer(1);
 		service.envoyerCode(JETON, PER);
 		assertThat(base.get(0).getCodesFaux()).isZero();
-		assertThat(service.signer(JETON, PER, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
+		assertThat(signer(PER, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
 	}
 
 	@Test
@@ -415,7 +448,7 @@ class SouscriptionServiceTest {
 
 		verser(PER, versement("300", "REVENUS", null));
 
-		assertThat(refus(() -> service.signer(JETON, PER, BON_CODE, VERSION)).getMessage())
+		assertThat(refus(() -> signer(PER, BON_CODE, VERSION)).getMessage())
 				.isEqualTo(SouscriptionService.CODE_REQUIS);
 		assertThat(base).hasSize(1);
 	}
@@ -427,7 +460,7 @@ class SouscriptionServiceTest {
 		service.envoyerCode(JETON, PER);
 		when(compte.getSoldeCentimes()).thenReturn(10_000L);
 
-		assertThat(refus(() -> service.signer(JETON, PER, BON_CODE, VERSION)).getMessage())
+		assertThat(refus(() -> signer(PER, BON_CODE, VERSION)).getMessage())
 				.isEqualTo(SouscriptionService.SOLDE_INSUFFISANT);
 		verify(compte, never()).debiter(anyLong(), any());
 	}
@@ -462,7 +495,7 @@ class SouscriptionServiceTest {
 	void fraisAuRecapitulatif() {
 		List<FraisAffiche> frais = List.of(new FraisAffiche(TypeFrais.UNITES_DE_COMPTE, new BigDecimal("0.65")),
 				new FraisAffiche(TypeFrais.GESTION_PILOTEE, new BigDecimal("0.20")));
-		when(tarifs.fraisASouscrire(AV)).thenReturn(frais);
+		when(tarifs.fraisASouscrire(AV, SouscriptionService.typesDeFrais(null))).thenReturn(frais);
 		verser(AV, versement("500", "REVENUS", null));
 
 		Etat etat = service.etat(JETON, AV);
@@ -482,21 +515,21 @@ class SouscriptionServiceTest {
 		service.envoyerCode(JETON, AV);
 		version.set("AV-2026-12-04");
 
-		DemandeRefusee refus = refus(() -> service.signer(JETON, AV, BON_CODE, vue));
+		DemandeRefusee refus = refus(() -> signer(AV, BON_CODE, vue));
 
 		assertThat(refus.getStatut()).isEqualTo(HttpStatus.CONFLICT);
 		assertThat(refus.getMessage())
 				.isEqualTo("Les frais de votre contrat ont été mis à jour. Vérifiez-les avant de signer.");
 		verify(compte, never()).debiter(anyLong(), any());
-		verify(gestion, never()).initialiser(any(), any(), any(), any(), any());
+		verify(gestion, never()).initialiser(any(), any(), any(), any(), any(), any(), any());
 		assertThat(base.getFirst().estSignee()).isFalse();
 		assertThat(base.getFirst().getCodesFaux()).isZero();
-		assertThat(refus(() -> service.signer(JETON, AV, BON_CODE, null)).getMessage())
+		assertThat(refus(() -> signer(AV, BON_CODE, null)).getMessage())
 				.isEqualTo(SouscriptionService.FRAIS_MIS_A_JOUR);
 
 		Etat nouvelAffichage = service.etat(JETON, AV);
 		assertThat(nouvelAffichage.versionConditions()).isEqualTo("AV-2026-12-04");
-		assertThat(service.signer(JETON, AV, BON_CODE, nouvelAffichage.versionConditions()).etape())
+		assertThat(signer(AV, BON_CODE, nouvelAffichage.versionConditions()).etape())
 				.isEqualTo(Etape.SIGNEE);
 	}
 
@@ -510,7 +543,7 @@ class SouscriptionServiceTest {
 
 		Etat recap = verser(PER, versement("500", "REVENUS", null));
 		service.envoyerCode(JETON, PER);
-		Etat signe = service.signer(JETON, PER, BON_CODE, VERSION);
+		Etat signe = signer(PER, BON_CODE, VERSION);
 
 		String reference = base.getFirst().getId().toString();
 		LocalDate jour = maintenant.get().toLocalDate();
@@ -531,12 +564,12 @@ class SouscriptionServiceTest {
 		service.envoyerCode(JETON, PER);
 		when(fiscalite.confirmer(any(), any(), any(), any(), any(), any(), any())).thenReturn(false);
 
-		DemandeRefusee refus = refus(() -> service.signer(JETON, PER, BON_CODE, VERSION));
+		DemandeRefusee refus = refus(() -> signer(PER, BON_CODE, VERSION));
 
 		assertThat(refus.getStatut()).isEqualTo(HttpStatus.CONFLICT);
 		assertThat(refus.getMessage()).isEqualTo(SouscriptionService.ESTIMATION_CHANGEE);
 		verify(compte, never()).debiter(anyLong(), any());
-		verify(gestion, never()).initialiser(any(), any(), any(), any(), any());
+		verify(gestion, never()).initialiser(any(), any(), any(), any(), any(), any(), any());
 		verify(fiscalite, never()).signer(any(), any(), any());
 		assertThat(base.getFirst().estSignee()).isFalse();
 		assertThat(base.getFirst().getCodesFaux()).isZero();
@@ -554,7 +587,7 @@ class SouscriptionServiceTest {
 		service.envoyerCode(JETON, PER);
 		when(conformite.utiliser(any())).thenReturn(false);
 
-		assertThat(refus(() -> service.signer(JETON, PER, BON_CODE, VERSION)).getMessage())
+		assertThat(refus(() -> signer(PER, BON_CODE, VERSION)).getMessage())
 				.isEqualTo(SouscriptionService.CODE_REQUIS);
 		assertThat(base.getFirst().estSignee()).isFalse();
 		assertThat(service.etat(JETON, PER).codeEnvoyeLe()).isNull();
@@ -573,6 +606,110 @@ class SouscriptionServiceTest {
 		org.mockito.Mockito.doThrow(new DemandeRefusee(org.springframework.http.HttpStatus.CONFLICT, "m"))
 				.when(conformite).nouvelleSaisie(1L);
 		assertThat(refus(() -> verser(PER, versement("600", "REVENUS", null))).getMessage()).isEqualTo("m");
+	}
+
+	private Etat choisir(Produit produit, ModeGestion mode, ProfilGestion profil) {
+		return service.choisirGestion(JETON, produit, new DemandeGestion(mode, profil, null));
+	}
+
+	@Test
+	@DisplayName("CU-528 règles 3 et 8 : mode choisi enregistré avec sa date ; un changement de gestion ou de montant "
+			+ "annule le code et l'accord d'un responsable ; la même saisie renvoyée ne change rien")
+	void choixDeGestionEtCode() {
+		verser(AV, versement("500", "REVENUS", null, beneficiaire("Martin", "100")));
+		service.envoyerCode(JETON, AV);
+
+		Etat choisi = choisir(AV, ModeGestion.PILOTEE, ProfilGestion.PRUDENT);
+
+		assertThat(choisi.codeEnvoyeLe()).isNull();
+		assertThat(choisi.gestion().profil()).isEqualTo(ProfilGestion.PRUDENT);
+		assertThat(choisi.gestion().choisieLe()).isEqualTo(DEBUT.toOffsetDateTime());
+		verify(conformite).nouvelleSaisie(1L);
+
+		service.envoyerCode(JETON, AV);
+		assertThat(choisir(AV, ModeGestion.PILOTEE, ProfilGestion.PRUDENT).codeEnvoyeLe()).isNotNull();
+		assertThat(verser(AV, versement("500.0", "REVENUS", null, beneficiaire("Martin", "100"))).codeEnvoyeLe())
+				.isNotNull();
+		verify(conformite).nouvelleSaisie(1L);
+
+		assertThat(verser(AV, versement("600", "REVENUS", null, beneficiaire("Martin", "100"))).codeEnvoyeLe()).isNull();
+		verify(conformite, times(2)).nouvelleSaisie(1L);
+		assertThat(base.getFirst().getModeGestion()).isEqualTo(ModeGestion.PILOTEE);
+	}
+
+	@Test
+	@DisplayName("CU-528 règle 11 : souscription commencée sans mode : confirmer la gestion pilotée par défaut garde le code "
+			+ "et l'accord d'un responsable")
+	void confirmerLeDefaut() {
+		verser(PER, versement("500", "REVENUS", null));
+		service.envoyerCode(JETON, PER);
+		assertThat(service.etat(JETON, PER).gestion().choisieLe()).isNull();
+
+		Etat confirme = choisir(PER, ModeGestion.PILOTEE, null);
+
+		assertThat(confirme.codeEnvoyeLe()).isNotNull();
+		assertThat(confirme.gestion().choisieLe()).isNotNull();
+		verify(conformite, never()).nouvelleSaisie(any());
+		assertThat(signer(PER, BON_CODE, VERSION).gestion().mode()).isEqualTo(ModeGestion.PILOTEE);
+	}
+
+	@Test
+	@DisplayName("CU-528 règle 12 : demande en attente ou refusée par un responsable : la même saisie passe par le contrôle, "
+			+ "qui refuse pendant l'attente et rouvre une demande refusée")
+	void demandeArretee() {
+		verser(PER, versement("500", "REVENUS", null));
+		when(conformite.etatSouscription(1L)).thenReturn(Optional.of(new Verdict(Controle.Statut.REFUSE, "refusée")));
+
+		verser(PER, versement("500", "REVENUS", null));
+		choisir(PER, ModeGestion.PILOTEE, null);
+		service.verifierAvantGestion(JETON, PER);
+
+		verify(conformite, times(2)).nouvelleSaisie(1L);
+		verify(conformite).refuserPendantAttente(1L);
+	}
+
+	@Test
+	@DisplayName("CU-528 : mandat choisi puis montant trop faible : montant accepté, étape à corriger, ni code ni signature")
+	void choixQuiNeConvientPlus() {
+		verser(PER, versement("500", "REVENUS", null));
+		choisir(PER, ModeGestion.MANDAT, ProfilGestion.EQUILIBRE);
+		service.envoyerCode(JETON, PER);
+		when(gestion.repartirAvantContrat(any(), any(), any(), any(), any())).thenThrow(new ChoixRefuse("minimum"));
+
+		Etat etat = service.etat(JETON, PER);
+		assertThat(etat.gestion().refus()).isEqualTo("minimum");
+		assertThat(etat.gestion().etapeACorriger()).isEqualTo(GestionRefusee.EtapeACorriger.GESTION);
+		assertThat(refus(() -> service.verifierAvantCode(JETON, PER)).getMessage()).isEqualTo("minimum");
+		assertThat(refus(() -> signer(PER, BON_CODE, VERSION))).isInstanceOf(GestionRefusee.class)
+				.hasMessage("minimum");
+		assertThat(base.getFirst().getCodeHache()).isNull();
+		verify(compte, never()).debiter(anyLong(), any());
+	}
+
+	@Test
+	@DisplayName("CU-528 : répartition changée par le catalogue ou la grille : refus, nouveau code, accord conservé")
+	void repartitionChangeeDepuisLeRecapitulatif() {
+		verser(AV, versement("500", "REVENUS", null));
+		String vue = service.etat(JETON, AV).gestion().version();
+		service.envoyerCode(JETON, AV);
+		support.set("QZ0000000215");
+
+		assertThat(refus(() -> service.signer(JETON, AV, BON_CODE, new VersionsVues(VERSION, vue))).getMessage())
+				.isEqualTo(SouscriptionService.GESTION_CHANGEE);
+
+		assertThat(refus(() -> signer(AV, BON_CODE, VERSION)).getMessage()).isEqualTo(SouscriptionService.CODE_REQUIS);
+		verify(conformite, never()).nouvelleSaisie(any());
+		verify(compte, never()).debiter(anyLong(), any());
+		service.envoyerCode(JETON, AV);
+		assertThat(signer(AV, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
+	}
+
+	@Test
+	@DisplayName("CU-528 règle 7 : frais du mode choisi")
+	void fraisDuMode() {
+		assertThat(SouscriptionService.typesDeFrais(ModeGestion.MANDAT)).containsExactly(TypeFrais.MANDAT);
+		assertThat(SouscriptionService.typesDeFrais(ModeGestion.LIBRE)).doesNotContain(TypeFrais.GESTION_PILOTEE);
+		assertThat(SouscriptionService.typesDeFrais(null)).isEqualTo(SouscriptionService.typesDeFrais(ModeGestion.PILOTEE));
 	}
 
 }

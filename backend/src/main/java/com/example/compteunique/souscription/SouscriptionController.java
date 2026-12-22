@@ -19,14 +19,20 @@ import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.compte.ClienteNonConnecteeException;
 import com.example.compteunique.compte.CompteInaccessibleException;
 import com.example.compteunique.connexion.ConnexionController;
+import com.example.compteunique.gestion.Allocation.AllocationImpossible;
+import com.example.compteunique.gestion.ModeDeGestion.ChoixRefuse;
+import com.example.compteunique.gestion.RepartitionGestionLibre.RepartitionRefusee;
+import com.example.compteunique.souscription.GestionAvantSignature.DemandeGestion;
+import com.example.compteunique.souscription.GestionRefusee.EtapeACorriger;
 import com.example.compteunique.souscription.SouscriptionService.DemandeVersement;
 import com.example.compteunique.souscription.SouscriptionService.Etat;
+import com.example.compteunique.souscription.SouscriptionService.VersionsVues;
 
 // CU-312 (PER-04) et CU-330 (AV-01) : parcours de souscription de la cliente connectée (session obligatoire), produit
 // « per » ou « av ». GET /souscriptions/{produit} : état ; POST /versement {montant, origineFonds, originePrecision,
-// beneficiaires} ; POST /code : envoi du code SMS ; POST /signature {code, versionConditions} : contrat créé et premier
-// versement placé, si les conditions affichées sont toujours en vigueur (CU-539).
-// Refus : {message}.
+// beneficiaires} ; POST /gestion {mode, profil, repartition} : choix avant signature (CU-528) ; POST /code : envoi du code SMS ; POST /signature {code, versionConditions} : contrat créé et premier
+// versement placé, si les conditions (CU-539) et la répartition (CU-528) affichées sont toujours les mêmes.
+// Refus : {message, etape} ; etape : GESTION ou SUPPORTS, l'étape du tunnel à corriger, sinon vide.
 @RestController
 @RequestMapping("/souscriptions/{produit}")
 public class SouscriptionController {
@@ -42,11 +48,11 @@ public class SouscriptionController {
 		this.controlee = controlee;
 	}
 
-	/** CU-539 : versionConditions = version des conditions affichée au récapitulatif. */
-	public record DemandeSignature(String code, String versionConditions) {
+	/** CU-539, CU-528 : versions des conditions et de la gestion affichées au récapitulatif. */
+	public record DemandeSignature(String code, String versionConditions, String versionGestion) {
 	}
 
-	public record Refus(String message) {
+	public record Refus(String message, EtapeACorriger etape) {
 	}
 
 	@GetMapping
@@ -62,6 +68,13 @@ public class SouscriptionController {
 				demande != null ? demande : new DemandeVersement(null, null, null, null));
 	}
 
+	@PostMapping("/gestion")
+	public Etat gestion(@CookieValue(name = COOKIE, required = false) String jetonSession,
+			@PathVariable("produit") String produit, @RequestBody(required = false) DemandeGestion demande) {
+		return controlee.choisirGestion(jetonSession, produit(produit),
+				demande != null ? demande : new DemandeGestion(null, null, null));
+	}
+
 	@PostMapping("/code")
 	public Etat code(@CookieValue(name = COOKIE, required = false) String jetonSession,
 			@PathVariable("produit") String produit) {
@@ -72,7 +85,8 @@ public class SouscriptionController {
 	public Etat signature(@CookieValue(name = COOKIE, required = false) String jetonSession,
 			@PathVariable("produit") String produit, @RequestBody(required = false) DemandeSignature demande) {
 		return service.signer(jetonSession, produit(produit), demande == null ? null : demande.code(),
-				demande == null ? null : demande.versionConditions());
+				demande == null ? new VersionsVues(null, null)
+						: new VersionsVues(demande.versionConditions(), demande.versionGestion()));
 	}
 
 	private static Produit produit(String produit) {
@@ -85,13 +99,17 @@ public class SouscriptionController {
 
 	@ExceptionHandler(DemandeRefusee.class)
 	public ResponseEntity<Refus> refus(DemandeRefusee refus) {
-		return ResponseEntity.status(refus.getStatut()).body(new Refus(refus.getMessage()));
+		return ResponseEntity.status(refus.getStatut()).body(new Refus(refus.getMessage(),
+				refus instanceof GestionRefusee gestion ? gestion.getEtape() : null));
 	}
 
-	/** CU-349 : un support de l'allocation ne correspond plus au profil ; rien n'est débité ni créé. */
-	@ExceptionHandler(SupportInadapte.class)
-	public ResponseEntity<Refus> inadapte(SupportInadapte refus) {
-		return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(new Refus(refus.getMessage()));
+	/**
+	 * CU-349, CU-528 : refus du module Gestion qui n'auraient pas été traduits par la souscription : toujours leur
+	 * message, jamais une erreur technique ; rien n'est débité ni créé.
+	 */
+	@ExceptionHandler({ SupportInadapte.class, ChoixRefuse.class, AllocationImpossible.class, RepartitionRefusee.class })
+	public ResponseEntity<Refus> inadapte(RuntimeException refus) {
+		return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(new Refus(refus.getMessage(), null));
 	}
 
 	@ExceptionHandler(ClienteNonConnecteeException.class)
@@ -101,7 +119,7 @@ public class SouscriptionController {
 
 	@ExceptionHandler(CompteInaccessibleException.class)
 	public ResponseEntity<Refus> sansCompte() {
-		return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new Refus("Aucun compte courant"));
+		return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new Refus("Aucun compte courant", null));
 	}
 
 }

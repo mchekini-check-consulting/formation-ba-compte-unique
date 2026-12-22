@@ -1,5 +1,7 @@
 package com.example.compteunique.souscription;
 
+import java.util.Optional;
+
 import org.springframework.stereotype.Service;
 
 import com.example.compteunique.catalogue.CatalogueService.Produit;
@@ -8,6 +10,7 @@ import com.example.compteunique.conformite.ControleConformite.Verdict;
 import com.example.compteunique.logging.Activite;
 import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
+import com.example.compteunique.souscription.GestionAvantSignature.DemandeGestion;
 import com.example.compteunique.souscription.SouscriptionService.DemandeSignature;
 import com.example.compteunique.souscription.SouscriptionService.Etat;
 
@@ -33,6 +36,29 @@ public class SouscriptionControlee {
 	public Etat envoyerCode(String jetonSession, Produit produit) {
 		try {
 			return envoyerCodeControle(jetonSession, produit);
+		} catch (RuntimeException refus) {
+			Activite.motifSiAbsent(SouscriptionService.motif(refus));
+			throw refus;
+		}
+	}
+
+	/**
+	 * CU-528 : choix de la gestion et des supports avant la signature. Avec des unités de compte, le contrôle des supports
+	 * (CU-348 : PPE, gel des avoirs) est refait par le serveur ; sans résultat favorable, seul le fonds en euros est
+	 * accepté. Comme pour le versement, un choix accepté n'a pas de ligne, un refus a la sienne.
+	 */
+	@LogMetier(message = "gestion choisie", messageEchec = "souscription refusée")
+	public Etat choisirGestion(String jetonSession, Produit produit, DemandeGestion demande) {
+		Activite.sansLigne();
+		Activite.produit(produit);
+		try {
+			DemandeSignature enCours = souscriptions.verifierAvantGestion(jetonSession, produit);
+			Activite.cliente(enCours.cliente());
+			if (GestionAvantSignature.avecUnitesDeCompte(demande)) {
+				GestionAvantSignature.exigerSupportsAccordes(
+						Optional.of(conformite.controlerProposition(enCours.cliente(), produit)));
+			}
+			return souscriptions.choisirGestion(jetonSession, produit, demande);
 		} catch (RuntimeException refus) {
 			Activite.motifSiAbsent(SouscriptionService.motif(refus));
 			throw refus;

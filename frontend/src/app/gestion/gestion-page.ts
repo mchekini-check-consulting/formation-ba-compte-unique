@@ -1,22 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { Tunnel } from '../tunnel/tunnel';
 import { EtiquetteFondsEuros } from '../pedagogie/etiquette-fonds-euros';
-import { InfoBulle, Terme } from '../pedagogie/info-bulle';
 import { Observable } from 'rxjs';
 import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { afficherDate } from '../date-metier-test/date-metier';
 import { euros, eurosAuCentime } from '../livret-a/parametres';
+import { CartesGestion } from './cartes-gestion';
 import { EtatGestion, GestionService, ModeGestion, Produit, ProfilGestion, LIBELLE_MODE, PROFILS } from './gestion';
 
 type Etat = 'chargement' | 'affiche' | 'indisponible';
-
-export const MODES: { code: ModeGestion; titre: string; texte: string; terme?: Terme }[] = [
-  { code: 'PILOTEE', titre: 'Gestion pilotée', texte: 'Nous répartissons votre épargne selon votre profil de gestion.', terme: 'gestion-pilotee' },
-  { code: 'LIBRE', titre: 'Gestion libre', texte: 'Vous choisissez vous-même vos supports.', terme: 'gestion-libre' },
-  { code: 'MANDAT', titre: 'Gestion sous mandat', texte: 'Un gérant décide pour vous, dans le cadre de votre profil.' },
-];
 
 export { PROFILS } from './gestion';
 
@@ -33,10 +26,9 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
 // mandat est sélectionné, avant validation ; les refus viennent du backend avec leur message.
 @Component({
   selector: 'app-gestion-page',
-  imports: [RouterLink, Tunnel, InfoBulle, EtiquetteFondsEuros, BoutonFonctionnalite],
+  imports: [RouterLink, CartesGestion, EtiquetteFondsEuros, BoutonFonctionnalite],
   template: `
     <div class="page gestion">
-      <app-tunnel [produit]="produit" etape="gestion" [actif]="dansLeTunnel">
       <h1>Choisir mon mode de gestion</h1>
       <p class="lead">{{ produit === 'PER' ? 'Plan d’épargne retraite' : 'Assurance vie' }} : changer de mode ou de profil est gratuit.</p>
 
@@ -78,42 +70,12 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
 
             <form class="carte" data-test="choix" (submit)="valider($event)">
               <h2>Mon choix</h2>
-              <fieldset>
-                <legend>Mode de gestion</legend>
-                <!-- Lot 5 : trois cartes côte à côte (pilotée, libre, sous mandat). -->
-                <div class="cartes-modes">
-                  @for (m of modes; track m.code) {
-                    <label class="option carte-mode" [class.choisie]="mode() === m.code">
-                      <input type="radio" name="mode" [value]="m.code" [checked]="mode() === m.code" (change)="mode.set(m.code)" />
-                      <span><strong>{{ m.titre }}</strong>@if (m.terme) {<app-info [terme]="m.terme" />}<br />{{ m.texte }}</span>
-                    </label>
-                  }
-                </div>
-              </fieldset>
-              @if (mode() === 'LIBRE') {
-                <!-- Lot 5 : en gestion libre, la cliente choisit ses supports (lot 6). -->
-                <p data-test="vers-supports"><a routerLink="/supports" [queryParams]="dansLeTunnel ? { produit, tunnel: 1 } : { produit }">Choisir mes supports</a></p>
-              }
-              @if (mode() !== 'LIBRE') {
-                <label class="profil">
-                  Profil de gestion
-                  <select name="profil" (change)="profil.set(profilDe($event))">
-                    @for (p of profils; track p) {
-                      <option [value]="p" [selected]="profil() === p">{{ libelleProfil(p) }}</option>
-                    }
-                  </select>
-                </label>
-                @if (donnees()!.profilInvestisseur) {
-                  <p class="detail">Votre profil investisseur : {{ libelleProfil(donnees()!.profilInvestisseur!) }}. Votre profil de gestion ne peut pas le dépasser.</p>
+              <app-cartes-gestion [(mode)]="mode" [(profil)]="profil" [profilInvestisseur]="donnees()!.profilInvestisseur" [mandat]="donnees()!.mandat">
+                @if (mode() === 'LIBRE') {
+                  <!-- Lot 5 : en gestion libre, la cliente choisit ses supports (lot 6). -->
+                  <p data-test="vers-supports"><a routerLink="/supports" [queryParams]="{ produit }">Choisir mes supports</a></p>
                 }
-              }
-              @if (mode() === 'MANDAT') {
-                <div class="mandat" data-test="conditions-mandat">
-                  <p><strong>Taux de frais tout compris : {{ pourcent(donnees()!.mandat.tauxToutComprisPct) }} par an.</strong> Il couvre les frais de mandat et les frais de gestion des supports.</p>
-                  <p><strong>Montant minimum du mandat : {{ euros(donnees()!.mandat.montantMinimum) }}.</strong></p>
-                  <p>Vous pouvez sortir du mandat à tout moment, sans préavis.</p>
-                </div>
-              }
+              </app-cartes-gestion>
               @if (produit === 'AV' && mode() === 'PILOTEE' && contrat.mode !== 'PILOTEE' && contrat.encoursNonCote > 0) {
                 <p class="mandat" data-test="non-cotes">Vos supports non cotés ({{ euros(contrat.encoursNonCote) }}) restent dans votre contrat et ne sont pas gérés par la gestion pilotée.</p>
               }
@@ -179,23 +141,17 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
             </section>
           } @else {
             <section class="carte" data-test="sans-contrat">
-              <p>Vous n’avez pas encore de contrat {{ nomCourt }}. Votre contrat démarrera en gestion pilotée ; vous pourrez ensuite choisir votre mode de gestion ici.</p>
+              <p>Vous n’avez pas encore de contrat {{ nomCourt }}. Vous choisirez votre mode de gestion pendant la souscription ; vous pourrez ensuite en changer ici.</p>
               <a class="btn p" data-test="souscrire" routerLink="/produit" [queryParams]="{ produit }">{{ produit === 'PER' ? 'Souscrire mon PER' : 'Souscrire mon assurance vie' }}</a>
             </section>
           }
         }
       }
-      </app-tunnel>
     </div>
   `,
   styles: `
-    .cartes-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-    .carte-mode { display: flex; gap: 8px; align-items: flex-start; padding: 14px; border: 1px solid #d9dee6; border-radius: 14px; background: #fff; cursor: pointer; }
-    .carte-mode.choisie { border-color: #0b2545; box-shadow: 0 0 0 2px #0b2545 inset; }
     h2 { margin: 0 0 8px; font-size: 18px; }
     .lead, .detail { line-height: 1.6; color: #5d6887; }
-    .option { display: flex; gap: 8px; align-items: baseline; }
-    .profil { display: grid; gap: 4px; font-weight: 700; max-width: 260px; }
     .mandat { padding: 12px; border-radius: 10px; background: #f4f6fa; }
     .mandat p { margin: 0 0 4px; }
     .badge { margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: #fff4e5; color: #8a4b00; font-size: 12px; font-weight: 700; white-space: nowrap; }
@@ -205,14 +161,10 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
 })
 export class GestionPage {
   private readonly service = inject(GestionService);
-  /** Lot 5 : étape 6 (facultative) du tunnel quand la page est ouverte depuis la confirmation (?tunnel=1). */
-  protected readonly dansLeTunnel = inject(ActivatedRoute).snapshot.queryParamMap.get('tunnel') === '1';
   protected readonly produit: Produit =
     inject(ActivatedRoute).snapshot.queryParamMap.get('produit') === 'PER' ? 'PER' : 'AV';
   protected readonly nomProduit = this.produit === 'PER' ? 'le PER' : 'l’assurance vie';
   protected readonly nomCourt = this.produit === 'PER' ? 'PER' : 'd’assurance vie';
-  protected readonly modes = MODES;
-  protected readonly profils = Object.keys(PROFILS) as ProfilGestion[];
   protected readonly etat = signal<Etat>('chargement');
   protected readonly donnees = signal<EtatGestion | null>(null);
   protected readonly mode = signal<ModeGestion>('PILOTEE');
@@ -246,15 +198,6 @@ export class GestionPage {
 
   protected libelleProfil(profil: ProfilGestion): string {
     return PROFILS[profil];
-  }
-
-  protected profilDe(event: Event): ProfilGestion {
-    const valeur = this.valeur(event) as ProfilGestion;
-    return valeur in PROFILS ? valeur : 'EQUILIBRE';
-  }
-
-  protected valeur(event: Event): string {
-    return (event.target as HTMLInputElement | HTMLSelectElement).value;
   }
 
   protected valider(event: Event): void {

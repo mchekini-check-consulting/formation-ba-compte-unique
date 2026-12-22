@@ -28,8 +28,8 @@ import { ErreurChamp } from '../pedagogie/erreur-champ';
     }
   `,
   styles: `
-    :host { display: grid; gap: 12px; justify-items: start; }
-    label { display: grid; gap: 4px; font-weight: 700; }
+    :host { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: start; }
+    label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; font-weight: 700; }
     .code { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
   `,
 })

@@ -4,7 +4,7 @@ import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 import { EstimationFiscale } from '../fiscalite/fiscalite';
-import { DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EtatSouscription, Produit } from './souscription';
+import { DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EtatSouscription, GESTION_CHANGEE, GestionChoisie, Produit } from './souscription';
 import { SouscriptionPage, lireMontant } from './souscription-page';
 import { effacerSimulation, garderSimulation, lireSimulation } from '../simulateur-av/simulateur-av';
 import { effacerSimulationPer, garderSimulationPer, lireSimulationPer } from '../simulateur-per/simulateur-per';
@@ -240,15 +240,15 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
     await rafraichir();
     page.querySelector<HTMLFormElement>('[data-test="formulaire-code"]')!.dispatchEvent(new Event('submit'));
     const signature = http.expectOne(`${base}/signature`);
-    expect(signature.request.body).toEqual({ code: '123456', versionConditions: undefined });
+    expect(signature.request.body).toEqual({ code: '123456', versionConditions: undefined, versionGestion: undefined });
     signature.flush(etat({ produit: 'AV', etape: 'SIGNEE', numeroContrat: 'AV-1A2B3C4D' }));
     await rafraichir();
     expect(page.querySelector('[data-test="signee"]')?.textContent).toContain('AV-1A2B3C4D');
-    // Lot 5, étape 5 : confirmation, puis « Choisir mon mode de gestion » (étape 6) et « Voir mon contrat ».
-    expect(page.querySelector('[data-test="choisir-gestion"]')?.getAttribute('href')).toBe('/gestion?produit=AV&tunnel=1');
+    // CU-528 : la gestion est choisie avant la signature, plus d'étape après la confirmation.
+    expect(page.querySelector('[data-test="choisir-gestion"]')).toBeNull();
     // CU-540 : « Voir mon contrat » ouvre le suivi du contrat souscrit.
     expect(page.querySelector('[data-test="voir-contrat"]')?.getAttribute('href')).toBe('/suivi?contrat=AV-1A2B3C4D');
-    expect(page.querySelector('[data-test="etape"]')?.textContent).toContain('Étape 5 sur 6 : Confirmation');
+    expect(page.querySelector('[data-test="etape"]')?.textContent).toContain('Étape 6 sur 6 : Confirmation');
   });
 
   describe('PER-08 (CU-315) : estimation fiscale du versement initial PER', () => {
@@ -301,7 +301,7 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
     await rafraichir();
     page.querySelector<HTMLFormElement>('[data-test="formulaire-code"]')!.dispatchEvent(new Event('submit'));
     const refus = http.expectOne(`${base}/signature`);
-    expect(refus.request.body).toEqual({ code: '123456', versionConditions: 'AV-2026-12-03-2' });
+    expect(refus.request.body).toEqual({ code: '123456', versionConditions: 'AV-2026-12-03-2', versionGestion: undefined });
     refus.flush({ message: 'Les frais de votre contrat ont été mis à jour. Vérifiez-les avant de signer.' }, { status: 409, statusText: 'Conflict' });
     http.expectOne(base).flush(enSignature({ ...affichee, versionConditions: 'AV-2026-12-04',
       frais: [{ type: 'UNITES_DE_COMPTE', tauxPct: 0.7 }, { type: 'GESTION_PILOTEE', tauxPct: 0.2 }] }));
@@ -314,7 +314,7 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
     saisir(page.querySelector<HTMLInputElement>('[data-test="formulaire-code"] input')!, '123456');
     await rafraichir();
     page.querySelector<HTMLFormElement>('[data-test="formulaire-code"]')!.dispatchEvent(new Event('submit'));
-    expect(http.expectOne(`${base}/signature`).request.body).toEqual({ code: '123456', versionConditions: 'AV-2026-12-04' });
+    expect(http.expectOne(`${base}/signature`).request.body).toEqual({ code: '123456', versionConditions: 'AV-2026-12-04', versionGestion: undefined });
     await rafraichir();
     expect(page.querySelector('[data-test="frais-mis-a-jour"]')).toBeNull();
   });
@@ -453,5 +453,194 @@ describe('SouscriptionPage : simulation PER gardée dans le navigateur (CU-555)'
     garderSimulationPer({ versementInitial: 5000, versementMensuel: 0, ageDepart: 64, capital: 7000 });
     await ouvrirPage(etat({ etape: 'SIGNEE', numeroContrat: 'PER-1A2B3C4D', montant: 5000 }));
     expect(lireSimulationPer()).toBeNull();
+  });
+});
+
+// SOU-02 (CU-528) : mode de gestion et supports choisis avant la signature.
+describe('SouscriptionPage : ma gestion et mes supports avant de signer (CU-528)', () => {
+  const FE = { codeSupport: 'FONDS_EUROS', nom: 'Fonds en euros', nonCote: false, partPct: 60, montant: 300 };
+  const UC = { codeSupport: 'QZ0000000215', nom: 'Crédit Euro ISR', nonCote: false, partPct: 40, montant: 200 };
+  const SUPPORT = { codeIsin: UC.codeSupport, nom: UC.nom, categorie: 'Obligations', niveauRisque: 2, fraisSupportPct: 0.5, valeurLiquidative: 100,
+    dateVl: '2026-12-03', nonCote: false, label: null, periodiciteVl: 'quotidienne' };
+  const CHOISIE = '2026-12-22T10:00:00+01:00';
+  const gestion = (modif: Partial<GestionChoisie> = {}): GestionChoisie => ({
+    mode: 'PILOTEE', profil: 'EQUILIBRE', choisieLe: null, repartitionChoisie: null, repartition: [FE, UC], version: 'v1', refus: null, etapeACorriger: null,
+    regles: { profilInvestisseur: 'EQUILIBRE', mandat: { tauxToutComprisPct: 1.6, montantMinimum: 50000 }, repartitionActive: true, minimumParSupport: 50 },
+    ...modif,
+  });
+  const libre = (modif: Partial<GestionChoisie> = {}) => gestion({ mode: 'LIBRE', profil: null, choisieLe: CHOISIE,
+    repartitionChoisie: { choix: 'FONDS_EUROS', saisie: null, lignes: null }, repartition: [{ ...FE, partPct: 100, montant: 500 }], ...modif });
+  const choisirMode = (page: HTMLElement, mode: string) => page.querySelector<HTMLInputElement>(`input[name="mode"][value="${mode}"]`)!.click();
+  const envoyer = (page: HTMLElement, test: string) => page.querySelector<HTMLFormElement>(`[data-test="${test}"]`)!.dispatchEvent(new Event('submit'));
+  const texte = (page: HTMLElement, test: string) => page.querySelector(`[data-test="${test}"]`)?.textContent?.replace(/\s+/g, ' ').trim();
+  const supports = (http: HttpTestingController, message: string | null = null) => http.expectOne((r) => r.url.endsWith('/catalogue/supports')).flush({
+    produit: 'PER', profilValide: true, profilInvestisseur: 'EQUILIBRE', fraisContratPct: 0.5, supports: message ? [] : [SUPPORT], message });
+
+  it('sans mode enregistré : « Ma gestion », pilotée présélectionnée ; continuer sans rien changer mène au récapitulatif, avec un « Modifier » par rubrique', async () => {
+    const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ gestion: gestion() }));
+    expect(texte(page, 'etape')).toBe('Étape 4 sur 6 : Ma gestion');
+    expect(page.querySelector<HTMLInputElement>('input[name="mode"][value="PILOTEE"]')!.checked).toBe(true);
+    envoyer(page, 'gestion');
+    const envoi = http.expectOne(`${base}/gestion`);
+    expect(envoi.request.body).toEqual({ mode: 'PILOTEE', profil: 'EQUILIBRE', repartition: null });
+    envoi.flush(enSignature({ gestion: gestion({ choisieLe: CHOISIE }) }));
+    await rafraichir();
+    expect(texte(page, 'etape')).toBe('Étape 5 sur 6 : Récapitulatif et signature');
+    expect(texte(page, 'recap-gestion')).toContain('Gestion pilotée, profil Équilibré.');
+    expect(texte(page, 'recap-repartition')).toContain('Crédit Euro ISR40,00 %200,00 €');
+    expect(texte(page, 'ma-souscription')).toContain('Ma gestionPilotée, profil Équilibré');
+    bouton(page, 'modifier-repartition').click();
+    await rafraichir();
+    expect(page.querySelector('[data-test="gestion"]')).not.toBeNull();
+    bouton(page, 'retour-versement').click();
+    await rafraichir();
+    expect(page.querySelector('[data-test="versement"]')).not.toBeNull();
+  });
+
+  it('gestion libre : enregistrée, puis « Mes supports » (7 étapes) ; 60/40 envoyé, récapitulatif sans profil, version renvoyée à la signature', async () => {
+    const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ gestion: gestion() }));
+    choisirMode(page, 'LIBRE');
+    await rafraichir();
+    envoyer(page, 'gestion');
+    const choix = http.expectOne(`${base}/gestion`);
+    expect(choix.request.body).toEqual({ mode: 'LIBRE', profil: null, repartition: null });
+    choix.flush(enSignature({ gestion: libre() }));
+    await rafraichir();
+    supports(http);
+    await rafraichir();
+    expect(texte(page, 'etape')).toBe('Étape 5 sur 7 : Mes supports');
+    expect(page.querySelector('[data-test="choix-ACTUELLE"]')).toBeNull();
+    expect(page.querySelector('[data-test="liste-supports"]')).not.toBeNull();
+
+    champ(page, 'choix-NOUVELLE').click();
+    await rafraichir();
+    bouton(page, 'ajouter-ligne').click();
+    await rafraichir();
+    const support = page.querySelector<HTMLSelectElement>('[data-test="support-1"]')!;
+    support.value = UC.codeSupport;
+    support.dispatchEvent(new Event('change'));
+    saisir(champ(page, 'valeur-0'), '60');
+    saisir(champ(page, 'valeur-1'), '30');
+    await rafraichir();
+    expect(texte(page, 'erreur-repartition')).toBe('La répartition doit totaliser 100 %');
+    expect(bouton(page, 'continuer-supports').disabled).toBe(true);
+    saisir(champ(page, 'valeur-1'), '40');
+    await rafraichir();
+    envoyer(page, 'supports');
+    const lignes = [{ codeSupport: 'FONDS_EUROS', valeur: 60 }, { codeSupport: UC.codeSupport, valeur: 40 }];
+    const envoi = http.expectOne(`${base}/gestion`);
+    expect(envoi.request.body).toEqual({ mode: 'LIBRE', profil: null, repartition: { choix: 'NOUVELLE', saisie: 'POURCENTAGE', lignes } });
+    envoi.flush(enSignature({ codeEnvoyeLe: CHOISIE, gestion: libre({ repartitionChoisie: { choix: 'NOUVELLE', saisie: 'POURCENTAGE', lignes }, repartition: [FE, UC], version: 'v2' }) }));
+    await rafraichir();
+    expect(texte(page, 'recap-gestion')).toContain('Gestion libre.');
+    expect(texte(page, 'recap-gestion')).not.toContain('profil');
+
+    saisir(page.querySelector<HTMLInputElement>('[data-test="formulaire-code"] input')!, '123456');
+    await rafraichir();
+    envoyer(page, 'formulaire-code');
+    const signature = http.expectOne(`${base}/signature`);
+    expect(signature.request.body.versionGestion).toBe('v2');
+    // Support retiré entre le récapitulatif et la signature : retour à « Mes supports », avec le message du serveur.
+    const message = 'Un support de votre répartition n\'est plus disponible.';
+    signature.flush({ message, etape: 'SUPPORTS' }, { status: 422, statusText: 'Refus' });
+    http.expectOne(base).flush(enSignature({ gestion: libre({ repartitionChoisie: { choix: 'NOUVELLE', saisie: 'POURCENTAGE', lignes }, repartition: [], version: null, refus: message, etapeACorriger: 'SUPPORTS' }) }));
+    await rafraichir();
+    supports(http);
+    await rafraichir();
+    expect(texte(page, 'erreur-supports')).toContain(message);
+    expect(champ(page, 'valeur-1').value).toBe('40,00');
+    // Déjà en gestion libre : « Continuer » garde la répartition saisie, sans nouvel envoi.
+    bouton(page, 'retour-gestion').click();
+    await rafraichir();
+    envoyer(page, 'gestion');
+    await rafraichir();
+    http.expectNone(`${base}/gestion`);
+    expect(page.querySelector('[data-test="supports"]')).not.toBeNull();
+  });
+
+  it('cliente PPE sans accord pour les supports : message d’attente, fonds en euros seulement', async () => {
+    const { http, page, rafraichir } = await ouvrirPage(enSignature({ gestion: libre({ refus: 'En cours', etapeACorriger: 'SUPPORTS' }) }));
+    supports(http, 'Votre demande est en cours de validation.');
+    await rafraichir();
+    expect(texte(page, 'message-supports')).toBe('Votre demande est en cours de validation.');
+    expect(page.querySelector('[data-test="choix-NOUVELLE"]')).toBeNull();
+    expect(bouton(page, 'continuer-supports').disabled).toBe(false);
+  });
+
+  it('liste des supports en échec : message, fonds en euros seulement', async () => {
+    const { http, page, rafraichir } = await ouvrirPage(enSignature({ gestion: libre({ refus: 'x', etapeACorriger: 'SUPPORTS' }) }));
+    http.expectOne((r) => r.url.endsWith('/catalogue/supports')).flush(null, { status: 503, statusText: 'Indisponible' });
+    await rafraichir();
+    expect(texte(page, 'message-supports')).toContain('seul le fonds en euros est proposé');
+    expect(page.querySelector('[data-test="choix-NOUVELLE"]')).toBeNull();
+  });
+
+  it('mandat : conditions affichées ; refus du serveur mot pour mot ; montant devenu trop faible : retour à « Ma gestion »', async () => {
+    const minimum = 'La gestion sous mandat demande un versement d’au moins 50 000,00 €';
+    const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ gestion: gestion() }));
+    choisirMode(page, 'MANDAT');
+    await rafraichir();
+    expect(texte(page, 'conditions-mandat')).toContain('Taux de frais tout compris : 1,6 % par an.');
+    envoyer(page, 'gestion');
+    http.expectOne(`${base}/gestion`).flush({ message: minimum, etape: 'GESTION' }, { status: 422, statusText: 'Refus' });
+    await rafraichir();
+    expect(texte(page, 'erreur-gestion')).toContain(minimum);
+    TestBed.resetTestingModule();
+
+    const { page: rouverte } = await ouvrirPage(enSignature({ gestion: gestion({ mode: 'MANDAT', choisieLe: CHOISIE, repartition: [], refus: minimum, etapeACorriger: 'GESTION' }) }));
+    expect(texte(rouverte, 'erreur-gestion')).toContain(minimum);
+    expect(rouverte.querySelector('[data-test="code"]')).toBeNull();
+  });
+
+  it('refus du mandat (envoi ou choix enregistré) : le message disparaît dès que la cliente change de mode ou de profil', async () => {
+    const refus = 'La gestion sous mandat demande un versement d’au moins 50 000,00 €';
+    const changerProfil = (page: HTMLElement, profil: string) => {
+      const liste = page.querySelector<HTMLSelectElement>('select[name="profil"]')!;
+      liste.value = profil;
+      liste.dispatchEvent(new Event('change'));
+    };
+    const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ gestion: gestion() }));
+    const refuser = async () => {
+      choisirMode(page, 'MANDAT');
+      await rafraichir();
+      envoyer(page, 'gestion');
+      http.expectOne(`${base}/gestion`).flush({ message: refus, etape: 'GESTION' }, { status: 422, statusText: 'Refus' });
+      await rafraichir();
+      expect(texte(page, 'erreur-gestion')).toContain(refus);
+    };
+    await refuser();
+    choisirMode(page, 'PILOTEE');
+    await rafraichir();
+    expect(page.querySelector('[data-test="erreur-gestion"]')).toBeNull();
+    await refuser();
+    changerProfil(page, 'PRUDENT');
+    await rafraichir();
+    expect(page.querySelector('[data-test="erreur-gestion"]')).toBeNull();
+    TestBed.resetTestingModule();
+
+    const enregistre = await ouvrirPage(enSignature({ gestion: gestion({ mode: 'MANDAT', choisieLe: CHOISIE, repartition: [], refus, etapeACorriger: 'GESTION' }) }));
+    expect(texte(enregistre.page, 'erreur-gestion')).toContain(refus);
+    changerProfil(enregistre.page, 'PRUDENT');
+    await enregistre.rafraichir();
+    expect(enregistre.page.querySelector('[data-test="erreur-gestion"]')).toBeNull();
+  });
+
+  it('répartition changée par le catalogue : nouveau récapitulatif et message, code à redemander', async () => {
+    const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ codeEnvoyeLe: CHOISIE, gestion: gestion({ choisieLe: CHOISIE }) }));
+    saisir(page.querySelector<HTMLInputElement>('[data-test="formulaire-code"] input')!, '123456');
+    await rafraichir();
+    envoyer(page, 'formulaire-code');
+    http.expectOne(`${base}/signature`).flush({ message: GESTION_CHANGEE }, { status: 409, statusText: 'Conflit' });
+    http.expectOne(base).flush(enSignature({ gestion: gestion({ choisieLe: CHOISIE, version: 'v3', repartition: [{ ...FE, partPct: 100, montant: 500 }] }) }));
+    await rafraichir();
+    expect(texte(page, 'erreur-code')).toBe(GESTION_CHANGEE);
+    expect(texte(page, 'recap-repartition')).toContain('500,00 €');
+    expect(page.querySelector('[data-test="formulaire-code"]')).toBeNull();
+  });
+
+  it('demande en attente : écran d’attente, même sans mode enregistré', async () => {
+    const { page } = await ouvrirPage(enSignature({ gestion: gestion(), statutControle: 'ATTENTE_RESPONSABLE', messageControle: 'En cours de validation.' }));
+    expect(texte(page, 'controle')).toContain('En cours de validation.');
+    expect(page.querySelector('[data-test="gestion"]')).toBeNull();
   });
 });

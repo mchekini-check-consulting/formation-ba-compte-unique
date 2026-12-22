@@ -131,13 +131,13 @@ export function formaterJour(date: string): string {
     </div>
   `,
   styles: `
-    .profil { background: #fff; border: 1px solid #e5eaf3; border-radius: 20px; padding: 24px; display: grid; gap: 16px; }
+    .profil { background: #fff; border: 1px solid #e5eaf3; border-radius: 20px; padding: 24px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
     p { color: #5d6887; line-height: 1.6; margin: 0; }
     h2 { color: #0b2545; font-size: 18px; margin: 12px 0 0; }
-    form { display: grid; gap: 16px; }
+    form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
     fieldset { border: 1px solid #e5eaf3; border-radius: 14px; padding: 12px 16px; display: grid; gap: 12px; min-width: 0; }
     legend { color: #0b2545; font-weight: 700; padding: 0 6px; }
-    .question { display: grid; gap: 4px; }
+    .question { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
     label { font-size: 14px; color: #0f1b33; font-weight: 600; }
     small { color: #5d6887; }
     select, input[type='number'] { padding: 8px 10px; border: 1px solid #b7c3d9; border-radius: 8px; font: inherit; min-width: 0; max-width: 460px; }

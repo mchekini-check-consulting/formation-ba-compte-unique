@@ -1,12 +1,15 @@
 package com.example.compteunique.souscription;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.DisplayName;
@@ -16,6 +19,12 @@ import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.conformite.Controle.Statut;
 import com.example.compteunique.conformite.ControleConformite;
 import com.example.compteunique.conformite.ControleConformite.Verdict;
+import com.example.compteunique.gestion.ModeGestion;
+import com.example.compteunique.gestion.RepartitionGestionLibre.Choix;
+import com.example.compteunique.gestion.RepartitionGestionLibre.Demande;
+import com.example.compteunique.gestion.RepartitionGestionLibre.LigneChoisie;
+import com.example.compteunique.gestion.RepartitionGestionLibre.Saisie;
+import com.example.compteunique.souscription.GestionAvantSignature.DemandeGestion;
 import com.example.compteunique.souscription.SouscriptionService.DemandeSignature;
 import com.example.compteunique.souscription.SouscriptionService.Etat;
 
@@ -42,6 +51,31 @@ class SouscriptionControleeTest {
 			when(souscriptions.envoyerCode("jeton", Produit.PER)).thenReturn(etat);
 			assertThat(controlee.envoyerCode("jeton", Produit.PER)).isSameAs(etat);
 		}
+	}
+
+	private static DemandeGestion libre(String support) {
+		return new DemandeGestion(ModeGestion.LIBRE, null, new Demande(Choix.NOUVELLE, Saisie.POURCENTAGE,
+				List.of(new LigneChoisie(support, new BigDecimal("100")))));
+	}
+
+	@Test
+	@DisplayName("CU-528 (CU-348) : unités de compte refusées sans contrôle favorable des supports, fonds en euros accepté "
+			+ "sans contrôle")
+	void supportsSansAccord() {
+		when(souscriptions.verifierAvantGestion("jeton", Produit.PER)).thenReturn(new DemandeSignature(CLIENTE, 7L));
+		DemandeGestion uc = libre("QZ0000000215");
+		for (Statut statut : new Statut[] { Statut.ATTENTE_RESPONSABLE, Statut.BLOQUE, Statut.EN_ATTENTE, Statut.REFUSE }) {
+			when(conformite.controlerProposition(CLIENTE, Produit.PER)).thenReturn(new Verdict(statut, "m"));
+			assertThatThrownBy(() -> controlee.choisirGestion("jeton", Produit.PER, uc)).isInstanceOf(GestionRefusee.class)
+					.hasMessage("m");
+		}
+		verify(souscriptions, never()).choisirGestion(any(), any(), any());
+
+		controlee.choisirGestion("jeton", Produit.PER, libre("FONDS_EUROS"));
+		when(conformite.controlerProposition(CLIENTE, Produit.PER)).thenReturn(new Verdict(Statut.ACCORDE, null));
+		controlee.choisirGestion("jeton", Produit.PER, uc);
+		verify(souscriptions).choisirGestion("jeton", Produit.PER, uc);
+		verify(souscriptions).choisirGestion("jeton", Produit.PER, libre("FONDS_EUROS"));
 	}
 
 	@Test

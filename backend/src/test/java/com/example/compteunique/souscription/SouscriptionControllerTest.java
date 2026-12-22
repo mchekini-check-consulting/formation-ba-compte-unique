@@ -17,7 +17,10 @@ import com.example.compteunique.catalogue.Adequation.SupportInadapte;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.souscription.SouscriptionController.DemandeSignature;
 import com.example.compteunique.souscription.SouscriptionService.DemandeVersement;
+import com.example.compteunique.gestion.ModeDeGestion.ChoixRefuse;
+import com.example.compteunique.souscription.GestionAvantSignature.DemandeGestion;
 import com.example.compteunique.souscription.SouscriptionService.Etat;
+import com.example.compteunique.souscription.SouscriptionService.VersionsVues;
 
 // CU-312 et CU-330 : routes /souscriptions/{per|av} (session obligatoire) et forme des refus.
 class SouscriptionControllerTest {
@@ -34,22 +37,24 @@ class SouscriptionControllerTest {
 		when(service.etat("j", Produit.AV)).thenReturn(etat);
 		when(service.choisirVersement("j", Produit.PER, demande)).thenReturn(etat);
 		when(controlee.envoyerCode("j", Produit.AV)).thenReturn(etat);
-		when(service.signer("j", Produit.PER, "123456", "PER-V")).thenReturn(etat);
+		when(service.signer("j", Produit.PER, "123456", new VersionsVues("PER-V", "G"))).thenReturn(etat);
 
 		assertThat(routes.etat("j", "av")).isSameAs(etat);
 		assertThat(routes.versement("j", "per", demande)).isSameAs(etat);
 		assertThat(routes.code("j", "av")).isSameAs(etat);
-		assertThat(routes.signature("j", "per", new DemandeSignature("123456", "PER-V"))).isSameAs(etat);
+		assertThat(routes.signature("j", "per", new DemandeSignature("123456", "PER-V", "G"))).isSameAs(etat);
 	}
 
 	@Test
 	@DisplayName("Corps absent : le service reçoit des valeurs vides et refuse lui-même ; produit inconnu : 404")
 	void corpsAbsentEtProduitInconnu() {
 		routes.versement("j", "av", null);
+		routes.gestion("j", "av", null);
+		verify(controlee).choisirGestion("j", Produit.AV, new DemandeGestion(null, null, null));
 		routes.signature("j", "per", null);
 
 		verify(service).choisirVersement("j", Produit.AV, new DemandeVersement(null, null, null, null));
-		verify(service).signer("j", Produit.PER, null, null);
+		verify(service).signer("j", Produit.PER, null, new VersionsVues(null, null));
 		try {
 			routes.etat("j", "livret");
 		} catch (DemandeRefusee refus) {
@@ -65,6 +70,11 @@ class SouscriptionControllerTest {
 		var refus = routes.refus(new DemandeRefusee(HttpStatus.LOCKED, "bloquée"));
 		assertThat(refus.getStatusCode()).isEqualTo(HttpStatus.LOCKED);
 		assertThat(refus.getBody().message()).isEqualTo("bloquée");
+
+		assertThat(refus.getBody().etape()).isNull();
+		assertThat(routes.refus(new GestionRefusee(HttpStatus.CONFLICT, "retiré", GestionRefusee.EtapeACorriger.SUPPORTS,
+				"M")).getBody().etape()).isEqualTo(GestionRefusee.EtapeACorriger.SUPPORTS);
+		assertThat(routes.inadapte(new ChoixRefuse("mandat")).getBody().message()).isEqualTo("mandat");
 
 		assertThat(routes.inadapte(new SupportInadapte()).getStatusCode())
 				.isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);

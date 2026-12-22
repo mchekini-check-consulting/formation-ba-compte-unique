@@ -2,20 +2,26 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
-import { PROFILS } from '../gestion/gestion';
+import { CartesGestion, MODES } from '../gestion/cartes-gestion';
+import { ModeGestion, PROFILS, ProfilGestion } from '../gestion/gestion';
 import { BrouillonSouscription } from '../tunnel/brouillon';
-import { CleEtape, Tunnel, lienEtape, pageSuivante } from '../tunnel/tunnel';
+import { CleEtape, Tunnel, lienEtape } from '../tunnel/tunnel';
 import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { EstimationFiscaleBloc } from '../fiscalite/estimation-fiscale';
 import { SignatureSms } from '../signature/signature-sms';
 import { Observable } from 'rxjs';
 import { euros, eurosAuCentime } from '../livret-a/parametres';
 import { LIBELLES_FRAIS } from '../suivi/suivi';
+import { ListeSupports } from '../supports/liste-supports';
+import { SupportsDisponibles, SupportsService } from '../supports/supports';
+import { Repartition, SaisieRepartition } from '../versement-libre/saisie-repartition';
 import { effacerSimulation, lireSimulation } from '../simulateur-av/simulateur-av';
 import { effacerSimulationPer, lireSimulationPer } from '../simulateur-per/simulateur-per';
-import { Beneficiaire, DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EtatSouscription, FRAIS_MIS_A_JOUR, ORIGINES, OrigineFonds, Produit, SouscriptionService } from './souscription';
+import { Beneficiaire, DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EtapeACorriger, EtatSouscription, FRAIS_MIS_A_JOUR, GESTION_CHANGEE, ORIGINES, OrigineFonds, Produit, SouscriptionService, lireMontant } from './souscription';
 
-type ZoneErreur = 'page' | 'versement' | 'code';
+type ZoneErreur = 'page' | 'versement' | 'gestion' | 'code';
+/** Étapes du tunnel saisies sur cette page. */
+type EtapeSaisie = 'versement' | 'gestion' | 'supports';
 type Etat = 'chargement' | 'affiche' | 'indisponible';
 
 const TEXTES: Record<Produit, { titre: string; nom: string; versement: string; minimum: string; compartiment: string }> = {
@@ -45,11 +51,7 @@ interface Ligne {
   quotePart: string;
 }
 
-/** Montant ou pourcentage saisi (virgule ou point, espaces acceptés) ; NaN si la saisie n'est pas un nombre. */
-export function lireMontant(saisie: string): number {
-  const texte = saisie.replace(/\s/g, '').replace(',', '.');
-  return /^\d+(\.\d{1,2})?$/.test(texte) ? Number(texte) : Number.NaN;
-}
+export { lireMontant };
 
 const ligneComplete = (l: Ligne) =>
   l.nom.trim() !== '' && l.prenom.trim() !== '' && l.dateNaissance !== '' && lireMontant(l.quotePart) > 0;
@@ -60,7 +62,7 @@ const ligneComplete = (l: Ligne) =>
 // puis signature par code SMS (valable 5 minutes ; 3 codes erronés : 30 minutes de blocage). Refus : message du backend.
 @Component({
   selector: 'app-souscription-page',
-  imports: [BoutonFonctionnalite, RouterLink, Tunnel, ErreurChamp, SignatureSms, EstimationFiscaleBloc],
+  imports: [BoutonFonctionnalite, RouterLink, Tunnel, ErreurChamp, SignatureSms, EstimationFiscaleBloc, CartesGestion, SaisieRepartition, ListeSupports],
   template: `
     <div class="page souscription">
       <app-tunnel [produit]="produit" [etape]="etapeTunnel()" [etat]="donnees()" [autonome]="false">
@@ -93,9 +95,8 @@ const ligneComplete = (l: Ligne) =>
               <app-estimation-fiscale [estimation]="donnees()!.estimationFiscale" />
               <p>Vos documents : <a routerLink="/decouvrir" [queryParams]="{ produit }">document d’informations clés et fiche produit</a>.</p>
               <p class="boutons">
-                <a class="btn p" data-test="choisir-gestion" [routerLink]="apresConfirmation" [queryParams]="{ produit, tunnel: 1 }">Choisir mon mode de gestion</a>
                 <!-- CU-540 : ouvre le suivi du contrat souscrit. -->
-                <a class="btn o" data-test="voir-contrat" routerLink="/suivi" [queryParams]="{ contrat: donnees()!.numeroContrat }">Voir mon contrat</a>
+                <a class="btn p" data-test="voir-contrat" routerLink="/suivi" [queryParams]="{ contrat: donnees()!.numeroContrat }">Voir mon contrat</a>
               </p>
             </section>
           } @else if (donnees()!.profil !== 'VALIDE') {
@@ -103,15 +104,15 @@ const ligneComplete = (l: Ligne) =>
               Votre profil investisseur doit être complété ou revalidé avant de souscrire.
               <a routerLink="/profil">Compléter mon profil</a>
             </p>
-          } @else if (donnees()!.messageControle && !modification()) {
+          } @else if (donnees()!.messageControle && !ouverte()) {
             <!-- CU-10 : PPE en attente, gel des avoirs (sans la raison), service sans réponse ou refus du responsable. -->
             <section class="carte" data-test="controle">
               <p role="status">{{ donnees()!.messageControle }}</p>
               @if (donnees()!.statutControle === 'REFUSE') {
-                <p>Aucun contrat n’a été créé. <button class="lien" type="button" data-test="nouvelle-demande" (click)="modifier()">Faire une nouvelle demande</button></p>
+                <p>Aucun contrat n’a été créé. <button class="lien" type="button" data-test="nouvelle-demande" (click)="ouvrir('versement')">Faire une nouvelle demande</button></p>
               }
             </section>
-          } @else if (donnees()!.etape === 'VERSEMENT' || modification()) {
+          } @else if (etapeTunnel() === 'versement') {
             @if (simulation; as s) {
               <!-- CU-548 scénario 6 : simulation gardée dans ce navigateur, versement initial pré-rempli. -->
               <section class="info" data-test="votre-simulation">
@@ -183,10 +184,6 @@ const ligneComplete = (l: Ligne) =>
                   }
                 </fieldset>
               }
-              @if (donnees()!.profilGestionParDefaut; as profil) {
-                <!-- Lot 5 (D5) : le contrat naît à la signature, en gestion pilotée ; le mode se choisit juste après. -->
-                <p class="info" data-test="gestion-par-defaut">Votre contrat démarrera en gestion pilotée, profil {{ libelleProfil(profil) }}. Vous pourrez choisir un autre mode de gestion juste après l’ouverture.</p>
-              }
               <p>
                 <app-bouton-fonctionnalite cle="versements-programmes" classe="lien">Programmer des versements</app-bouton-fonctionnalite>
               </p>
@@ -196,14 +193,74 @@ const ligneComplete = (l: Ligne) =>
               <button class="btn p" type="submit" data-test="continuer" [disabled]="!peutContinuer() || envoi()"
                 [attr.aria-describedby]="erreur() && zoneErreur() === 'versement' ? 'versement-erreur' : null">Continuer</button>
             </form>
+          } @else if (etapeTunnel() === 'gestion') {
+            @if (donnees()!.gestion?.regles; as regles) {
+              <!-- CU-528 : mode de gestion choisi avant la signature, pilotée présélectionnée. -->
+              <form class="carte" data-test="gestion" (submit)="continuerGestion($event)">
+                <h2>Ma gestion</h2>
+                <p>Votre versement de <strong class="montant">{{ eurosAuCentime(donnees()!.montant!) }}</strong> sera investi selon votre choix.
+                  <button class="lien" type="button" data-test="retour-versement" (click)="ouvrir('versement')">Modifier mon versement</button></p>
+                <app-cartes-gestion [mode]="mode()" (modeChange)="changerGestion($event, profil())" [profil]="profil()" (profilChange)="changerGestion(mode(), $event)" [profilInvestisseur]="regles.profilInvestisseur" [mandat]="regles.mandat" />
+                @if (mode() === 'LIBRE') {
+                  <p class="info" data-test="libre-suite">Vous choisirez vos supports à l’étape suivante.</p>
+                }
+                @if (erreurGestion('GESTION')) {
+                  <app-erreur-champ pour="gestion" data-test="erreur-gestion" [message]="erreurGestion('GESTION')" />
+                }
+                <button class="btn p" type="submit" data-test="continuer-gestion" [disabled]="envoi()">Continuer</button>
+              </form>
+            }
+          } @else if (etapeTunnel() === 'supports') {
+            <form class="carte" data-test="supports" (submit)="continuerSupports($event)">
+              <h2>Mes supports</h2>
+              <p>Répartissez votre versement de <strong class="montant">{{ eurosAuCentime(donnees()!.montant!) }}</strong>.
+                <button class="lien" type="button" data-test="retour-gestion" (click)="ouvrir('gestion')">Modifier ma gestion</button></p>
+              @if (supports() === undefined) {
+                <p>Chargement…</p>
+              } @else {
+                @if (messageSupports()) {
+                  <p class="info" role="status" data-test="message-supports">{{ messageSupports() }}</p>
+                }
+                <fieldset>
+                  <legend>Répartition de votre versement</legend>
+                  <app-saisie-repartition [etat]="repartition" [supports]="supportsProposes()" />
+                </fieldset>
+              }
+              @if (erreurGestion('SUPPORTS')) {
+                <app-erreur-champ pour="supports" data-test="erreur-supports" [message]="erreurGestion('SUPPORTS')" />
+              }
+              <button class="btn p" type="submit" data-test="continuer-supports" [disabled]="!repartition.valide() || supports() === undefined || envoi()">Continuer</button>
+            </form>
+            @if (supportsProposes().length > 0) {
+              <section class="carte" data-test="liste-supports">
+                <h2>Supports disponibles</h2>
+                <app-liste-supports [supports]="supportsProposes()" [fraisContratPct]="supports()!.fraisContratPct" />
+              </section>
+            }
           } @else {
             <section class="carte" data-test="signature">
               <h2>Signer mon contrat</h2>
-              <p>{{ textes.versement }} : <strong>{{ eurosAuCentime(donnees()!.montant!) }}</strong>, {{ libelleOrigine() }}.
-                <button class="lien" type="button" data-test="modifier" (click)="modifier()">Modifier</button></p>
+              <p>{{ textes.versement }} : <strong class="montant">{{ eurosAuCentime(donnees()!.montant!) }}</strong>, {{ libelleOrigine() }}.
+                <button class="lien" type="button" data-test="modifier" (click)="ouvrir('versement')">Modifier</button></p>
               @if (produit === 'AV') {
                 <p data-test="recap-clause">{{ resumeClause() }}
-                  <button class="lien" type="button" data-test="modifier-clause" (click)="modifier()">Modifier</button></p>
+                  <button class="lien" type="button" data-test="modifier-clause" (click)="ouvrir('versement')">Modifier</button></p>
+              }
+              @if (donnees()!.gestion; as g) {
+                <!-- CU-528 : ce qui sera appliqué à la signature. -->
+                <p data-test="recap-gestion">Mode de gestion : <strong>{{ libelleMode(g.mode) }}</strong>@if (g.profil) {, profil {{ libelleProfil(g.profil) }}}.
+                  <button class="lien" type="button" data-test="modifier-gestion" (click)="ouvrir('gestion')">Modifier<span class="sr-only"> ma gestion</span></button></p>
+                <!-- Rôles explicites : sur téléphone, les lignes sont empilées (CSS) et resteraient sinon muettes. -->
+                <table role="table" data-test="recap-repartition">
+                  <caption>Répartition de votre versement
+                    <button class="lien" type="button" data-test="modifier-repartition" (click)="ouvrir(g.mode === 'LIBRE' ? 'supports' : 'gestion')">Modifier<span class="sr-only"> ma répartition</span></button></caption>
+                  <thead><tr role="row"><th role="columnheader" scope="col">Support</th><th role="columnheader" scope="col">Part</th><th role="columnheader" scope="col">Montant</th></tr></thead>
+                  <tbody>
+                    @for (l of g.repartition; track l.codeSupport) {
+                      <tr role="row"><td role="cell">{{ l.nom }}@if (l.nonCote) {{{ ' ' }}<span class="etiquette">non coté</span>}</td><td role="cell" class="montant">{{ taux(l.partPct) }}</td><td role="cell" class="montant">{{ eurosAuCentime(l.montant) }}</td></tr>
+                    }
+                  </tbody>
+                </table>
               }
               @if (donnees()!.frais?.length) {
                 <!-- CU-539 : frais lus dans les conditions en vigueur, celles copiées dans le contrat à la signature. -->
@@ -234,16 +291,30 @@ const ligneComplete = (l: Ligne) =>
   styles: `
     .info { padding: 12px 14px; border-radius: 12px; background: #eef6ff; border: 1px solid #c7defa; }
     .boutons { display: flex; flex-wrap: wrap; gap: 12px; }
-    label { display: grid; gap: 4px; font-weight: 700; }
+    label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; font-weight: 700; }
     .choix { display: flex; gap: 8px; align-items: center; font-weight: 400; }
-    .beneficiaire { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; align-items: end;
+    .beneficiaire { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 8px; align-items: end;
       padding: 8px; border: 1px solid #eef1f5; border-radius: 8px; }
+    fieldset { min-width: 0; }
+    table { border-collapse: collapse; }
+    caption { text-align: left; font-weight: 700; padding-bottom: 6px; }
+    th, td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid #eef1f5; }
+    .montant { white-space: nowrap; }
+    @media (max-width: 560px) {
+      thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      table, caption, tbody { display: block; }
+      tbody tr { display: flex; flex-wrap: wrap; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #eef1f5; }
+      tbody tr td { padding: 0; border: 0; }
+      tbody tr td:first-child { flex: 0 0 100%; }
+    }
+    .etiquette { font-size: 12px; padding: 1px 6px; border-radius: 6px; background: #f2f4f7; }
   `,
 })
 export class SouscriptionPage {
   private readonly service = inject(SouscriptionService);
   private readonly brouillons = inject(BrouillonSouscription);
   private readonly router = inject(Router);
+  private readonly catalogue = inject(SupportsService);
   protected readonly produit: Produit =
     inject(ActivatedRoute).snapshot.queryParamMap.get('produit') === 'AV' ? 'AV' : 'PER';
   protected readonly textes = TEXTES[this.produit];
@@ -262,22 +333,59 @@ export class SouscriptionPage {
   protected taux(valeur: number): string {
     return `${valeur.toFixed(2).replace('.', ',')} %`;
   }
-  /** Lot 5 : étape du tunnel : versement (ou modification), récapitulatif et signature, confirmation. */
+  /** Étape rouverte par la cliente (« Modifier ») ; vide : l'étape se déduit de l'état du serveur. */
+  protected readonly ouverte = signal<EtapeSaisie | null>(null);
+  /**
+   * Lot 5, CU-528 : étape du tunnel. Un choix de gestion qui ne convient plus (montant, profil, support) ramène à
+   * l'étape à corriger ; une souscription sans mode enregistré passe par « Ma gestion ».
+   */
   protected readonly etapeTunnel = computed<CleEtape>(() => {
-    const etape = this.donnees()?.etape;
-    return etape === 'SIGNEE' ? 'confirmation' : etape === 'SIGNATURE' && !this.modification() ? 'signature' : 'versement';
+    const d = this.donnees();
+    if (d?.etape === 'SIGNEE') {
+      return 'confirmation';
+    }
+    if (d?.etape !== 'SIGNATURE') {
+      return 'versement';
+    }
+    const ouverte = this.ouverte();
+    if (ouverte || d.messageControle || !d.gestion) {
+      return ouverte ?? 'signature';
+    }
+    if (!d.gestion.choisieLe || d.gestion.etapeACorriger === 'GESTION') {
+      return 'gestion';
+    }
+    return d.gestion.etapeACorriger === 'SUPPORTS' ? 'supports' : 'signature';
   });
-  /** Page de l'étape qui suit la confirmation (aujourd'hui « Ma gestion »), selon l'ordre du tunnel. */
-  protected readonly apresConfirmation = pageSuivante('confirmation');
   protected readonly etat = signal<Etat>('chargement');
   protected readonly donnees = signal<EtatSouscription | null>(null);
-  protected readonly modification = signal(false);
   /** Lot 7 : où afficher le refus du serveur : à côté du formulaire du versement, du code SMS, ou en haut. */
   protected readonly zoneErreur = signal<ZoneErreur>('page');
   protected readonly montant = signal('');
   protected readonly origineFonds = signal<OrigineFonds | null>(null);
   protected readonly precision = signal('');
   protected readonly lignes = signal<Ligne[]>([]);
+  protected readonly mode = signal<ModeGestion>('PILOTEE');
+  protected readonly profil = signal<ProfilGestion>('EQUILIBRE');
+  /** CAT-01B : supports éligibles, lus à l'étape « Mes supports » ; undefined : lecture en cours, null : en échec. */
+  protected readonly supports = signal<SupportsDisponibles | null | undefined>(undefined);
+  private readonly aEtapeSupports = computed(() => this.etapeTunnel() === 'supports');
+  /** CU-348 : aucun support proposé (PPE en attente, gel des avoirs) ou répartition désactivée. */
+  protected readonly supportsProposes = computed(() => {
+    const s = this.supports();
+    return s && !s.message && this.donnees()?.gestion?.regles?.repartitionActive ? s.supports : [];
+  });
+  protected readonly messageSupports = computed(() => {
+    const s = this.supports();
+    return s === null ? 'La liste des supports est momentanément indisponible : seul le fonds en euros est proposé.' : (s?.message ?? '');
+  });
+  /** Répartition saisie en gestion libre, mêmes règles que le versement libre (GL-01, CU-525). */
+  protected readonly repartition = new Repartition(
+    computed(() => this.donnees()?.montant ?? null),
+    computed(() => ({
+      active: true, profilValide: this.supportsProposes().length > 0, minimumParSupport: this.donnees()?.gestion?.regles?.minimumParSupport ?? 0,
+      actuelle: [], actuelleIndisponible: null,
+    })),
+  );
   protected readonly envoi = signal(false);
   protected readonly message = signal('');
   protected readonly erreur = signal('');
@@ -308,8 +416,14 @@ export class SouscriptionPage {
 
   constructor() {
     effect(() => {
-      if (this.donnees()?.etape === 'VERSEMENT' || this.modification()) {
+      if (this.donnees()?.etape === 'VERSEMENT' || this.ouverte() === 'versement') {
         this.brouillons.garder(this.produit, { montant: this.montant(), origineFonds: this.origineFonds(), precision: this.precision(), lignes: this.lignes() });
+      }
+    });
+    effect(() => {
+      if (this.aEtapeSupports()) {
+        this.supports.set(undefined);
+        this.catalogue.lister(this.produit).subscribe({ next: (s) => this.supports.set(s), error: () => this.supports.set(null) });
       }
     });
     this.service.etat(this.produit).subscribe({
@@ -343,8 +457,26 @@ export class SouscriptionPage {
     return false;
   }
 
-  protected libelleProfil(profil: keyof typeof PROFILS): string {
+  protected libelleProfil(profil: ProfilGestion): string {
     return PROFILS[profil];
+  }
+
+  protected libelleMode(mode: ModeGestion): string {
+    return MODES.find((m) => m.code === mode)!.titre;
+  }
+
+  /** Refus à afficher à cette étape : celui de l'envoi, sinon celui du choix enregistré, tant qu'il est à l'écran. */
+  protected erreurGestion(etape: EtapeACorriger): string {
+    const g = this.donnees()?.gestion;
+    const affiche = g?.etapeACorriger === etape && g.mode === this.mode() && (g.profil === null || g.profil === this.profil());
+    return this.erreur() || (affiche ? (g.refus ?? '') : '');
+  }
+
+  /** Nouveau mode ou nouveau profil : le refus affiché ne le concerne plus. */
+  protected changerGestion(mode: ModeGestion, profil: ProfilGestion): void {
+    this.mode.set(mode);
+    this.profil.set(profil);
+    this.erreur.set('');
   }
 
   protected valeur(event: Event): string {
@@ -364,8 +496,8 @@ export class SouscriptionPage {
     this.lignes.update((l) => l.map((ligne, i) => (i === index ? { ...ligne, [champ]: valeur } : ligne)));
   }
 
-  protected modifier(): void {
-    this.modification.set(true);
+  protected ouvrir(etape: EtapeSaisie): void {
+    this.ouverte.set(etape);
     this.message.set('');
     this.erreur.set('');
   }
@@ -384,18 +516,39 @@ export class SouscriptionPage {
     }), '', 'versement');
   }
 
+  /** Gestion libre : le choix est enregistré, puis ses supports ; déjà libre, la répartition saisie est gardée. */
+  protected continuerGestion(event: Event): void {
+    event.preventDefault();
+    const mode = this.mode();
+    const enregistree = this.donnees()?.gestion;
+    if (mode === 'LIBRE' && enregistree?.choisieLe && enregistree.mode === 'LIBRE') {
+      this.ouvrir('supports');
+      return;
+    }
+    this.appeler(this.service.gestion(this.produit, { mode, profil: mode === 'LIBRE' ? null : this.profil(), repartition: null }), '', 'gestion',
+      mode === 'LIBRE' ? 'supports' : null);
+  }
+
+  protected continuerSupports(event: Event): void {
+    event.preventDefault();
+    if (this.repartition.valide()) {
+      this.appeler(this.service.gestion(this.produit, { mode: 'LIBRE', profil: null, repartition: this.repartition.demande() }), '', 'gestion');
+    }
+  }
+
   protected envoyerCode(): void {
     this.appeler(this.service.envoyerCode(this.produit), (d) => (d.messageControle ? '' : 'Un code vous a été envoyé par SMS.'), 'code');
   }
 
   protected signer(code: string): void {
     this.fraisMisAJour.set('');
-    this.appeler(this.service.signer(this.produit, code, this.donnees()?.versionConditions),
+    this.appeler(this.service.signer(this.produit, code, this.donnees()?.versionConditions, this.donnees()?.gestion?.version),
       'Votre contrat est souscrit et votre premier versement est enregistré.', 'code');
   }
 
   /** Lot 7 : le refus du serveur s'affiche à côté de ce qui a été envoyé (versement ou code SMS), mot pour mot. */
-  private appeler(appel: Observable<EtatSouscription>, texte: string | ((d: EtatSouscription) => string), zone: ZoneErreur): void {
+  private appeler(appel: Observable<EtatSouscription>, texte: string | ((d: EtatSouscription) => string), zone: ZoneErreur,
+    suivante: EtapeSaisie | null = null): void {
     this.zoneErreur.set(zone);
     this.envoi.set(true);
     this.erreur.set('');
@@ -403,6 +556,7 @@ export class SouscriptionPage {
     appel.subscribe({
       next: (donnees) => {
         this.afficher(donnees);
+        this.ouverte.set(suivante);
         this.envoi.set(false);
         this.message.set(typeof texte === 'string' ? texte : texte(donnees));
       },
@@ -420,13 +574,14 @@ export class SouscriptionPage {
           return;
         }
         this.erreur.set(refus.error?.message ?? 'Votre demande n’a pas pu être enregistrée. Réessayez.');
-        if (refus.error?.message === ESTIMATION_CHANGEE) {
-          // PER-08 (décision F) : nouveau récapitulatif avec la nouvelle estimation ; le code reçu reste valable.
+        const etape: EtapeACorriger | null = refus.error?.etape ?? null;
+        if (zone === 'code' && (etape || [ESTIMATION_CHANGEE, GESTION_CHANGEE].includes(refus.error?.message))) {
+          // PER-08 (décision F) : nouvelle estimation, le code reçu reste valable. CU-528 : répartition changée, ou choix
+          // qui ne convient plus : retour à l'étape à corriger, avec le message du serveur.
           this.service.etat(this.produit).subscribe({
             next: (donnees) => {
               this.afficher(donnees);
-              this.zoneErreur.set('code');
-              this.erreur.set(ESTIMATION_CHANGEE);
+              this.ouverte.set(etape === 'GESTION' ? 'gestion' : etape === 'SUPPORTS' ? 'supports' : null);
             },
           });
         }
@@ -434,9 +589,18 @@ export class SouscriptionPage {
     });
   }
 
+  private afficherGestion({ gestion, profilGestionParDefaut }: EtatSouscription): void {
+    this.mode.set(gestion?.mode ?? 'PILOTEE');
+    this.profil.set(gestion?.profil ?? profilGestionParDefaut ?? 'EQUILIBRE');
+    if (gestion?.repartitionChoisie) {
+      this.repartition.reprendre(gestion.repartitionChoisie);
+    }
+  }
+
   private afficher(donnees: EtatSouscription): void {
     this.donnees.set(donnees);
-    this.modification.set(false);
+    this.ouverte.set(null);
+    this.afficherGestion(donnees);
     const brouillon = this.brouillons.lire(this.produit);
     if (donnees.etape === 'VERSEMENT' && donnees.montant === null && brouillon) {
       // D6 : saisie reprise après un retour arrière, tant que la session est ouverte.

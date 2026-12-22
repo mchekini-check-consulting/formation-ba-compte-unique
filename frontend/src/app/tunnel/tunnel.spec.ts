@@ -27,6 +27,10 @@ const ETAT: EtatSouscription = {
   numeroContrat: null,
   documentsLus: true,
   profilGestionParDefaut: 'EQUILIBRE',
+  gestion: {
+    mode: 'LIBRE', profil: null, choisieLe: '2026-12-22T10:00:00+01:00', repartitionChoisie: null, version: 'v', refus: null, etapeACorriger: null, regles: null,
+    repartition: [{ codeSupport: 'FONDS_EUROS', nom: 'Fonds en euros', nonCote: false, partPct: 100, montant: 500 }],
+  },
 };
 
 @Component({
@@ -61,8 +65,8 @@ describe('Tunnel', () => {
 
   it('« Étape X sur N » toujours visible, étapes faites et courante, contenu de l’étape, « Contacter mon conseiller » en « Bientôt »', async () => {
     const page = await afficher();
-    expect(page.querySelector('[data-test="etape"]')?.textContent).toBe('Étape 3 sur 6 : Mon versement');
-    expect(page.querySelector('[data-test="ma-souscription"] [data-test="etape-colonne"]')?.textContent).toBe('Étape 3 sur 6');
+    expect(page.querySelector('[data-test="etape"]')?.textContent).toBe('Étape 3 sur 7 : Mon versement');
+    expect(page.querySelector('[data-test="ma-souscription"] [data-test="etape-colonne"]')?.textContent).toBe('Étape 3 sur 7');
     expect(page.querySelectorAll('.tunnel-etapes li.faite')).toHaveLength(2);
     expect(page.querySelector('.tunnel-etapes [aria-current="step"]')?.textContent).toBe('Mon versement');
     expect(page.querySelector('.contenu')).not.toBeNull();
@@ -81,7 +85,8 @@ describe('Tunnel', () => {
       'Mes documents Lus',
       'Mon versement 500,00 € · Salaire ou revenus',
       'Bénéficiaires Aucun (succession)',
-      'Gestion au démarrage Pilotée, profil Équilibré',
+      'Ma gestion Libre',
+      'Mes supports Fonds en euros',
     ]);
   });
 
@@ -197,7 +202,7 @@ describe('ProfilPage dans le tunnel (étape 1)', () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
-    expect(page.querySelector('[data-test="etape"]')?.textContent).toBe('Étape 1 sur 6 : Mon profil');
+    expect(page.querySelector('[data-test="etape"]')?.textContent).toBe('Étape 1 sur 7 : Mon profil');
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     page.querySelector('form')!.dispatchEvent(new Event('submit'));
     await fixture.whenStable();
@@ -205,10 +210,9 @@ describe('ProfilPage dans le tunnel (étape 1)', () => {
   });
 
   it('PO 28/11 : l’ordre des étapes vient de la liste ETAPES, la page suivante s’en déduit', () => {
-    expect(ETAPES.map((e) => e.cle)).toEqual(['profil', 'documents', 'versement', 'signature', 'confirmation', 'gestion']);
+    expect(ETAPES.map((e) => e.cle)).toEqual(['profil', 'documents', 'versement', 'gestion', 'supports', 'signature', 'confirmation']);
     expect(pageSuivante('profil')).toBe('/decouvrir');
     expect(pageSuivante('documents')).toBe('/souscrire');
-    expect(pageSuivante('confirmation')).toBe('/gestion');
-    expect(pageSuivante('gestion')).toBeNull();
+    expect(pageSuivante('confirmation')).toBeNull();
   });
 });

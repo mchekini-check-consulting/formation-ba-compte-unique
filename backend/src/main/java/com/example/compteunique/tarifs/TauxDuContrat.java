@@ -47,12 +47,12 @@ public class TauxDuContrat {
 	/**
 	 * CU-539 : frais affichés au récapitulatif avant signature, lus dans les conditions en vigueur maintenant, celles
 	 * qu'une souscription signée maintenant copierait dans le contrat : unités de compte, fonds en euros seulement s'il
-	 * est renseigné, surcoût de gestion pilotée.
+	 * est renseigné, surcoût de gestion pilotée. CU-528 : seulement les types de frais du mode de gestion choisi.
 	 */
 	@Transactional(readOnly = true)
-	public List<FraisAffiche> fraisASouscrire(Produit produit) {
+	public List<FraisAffiche> fraisASouscrire(Produit produit, List<TypeFrais> types) {
 		VersionTarifaire conditions = produits.enVigueur(produit, dateMetier.maintenant().toOffsetDateTime());
-		return List.of(TypeFrais.UNITES_DE_COMPTE, TypeFrais.FONDS_EUROS, TypeFrais.GESTION_PILOTEE).stream()
+		return types.stream()
 				.filter(t -> conditions.taux(t) != null).map(t -> new FraisAffiche(t, conditions.taux(t))).toList();
 	}
 

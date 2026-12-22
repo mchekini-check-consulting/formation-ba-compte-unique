@@ -3,6 +3,7 @@ package com.example.compteunique.souscription;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.Objects;
 import java.util.UUID;
 
 import jakarta.persistence.Entity;
@@ -14,6 +15,10 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 import com.example.compteunique.catalogue.CatalogueService.Produit;
+import com.example.compteunique.gestion.ModeGestion;
+import com.example.compteunique.gestion.ProfilGestion;
+import com.example.compteunique.gestion.RepartitionGestionLibre.Choix;
+import com.example.compteunique.gestion.RepartitionGestionLibre.Saisie;
 
 // CU-312 (PER-04) : souscription d'une cliente (premier versement, signature par code SMS, contrat créé).
 @Entity
@@ -61,6 +66,23 @@ public class Souscription {
 
 	private OffsetDateTime signeeLe;
 
+	/** CU-528 : gestion choisie avant la signature ; vide : gestion pilotée par défaut. */
+	@Enumerated(EnumType.STRING)
+	private ModeGestion modeGestion;
+
+	/** Vide en gestion libre. */
+	@Enumerated(EnumType.STRING)
+	private ProfilGestion profilGestion;
+
+	private OffsetDateTime gestionChoisieLe;
+
+	/** Gestion libre : fonds en euros ou nouvelle répartition (lignes dans {@link RepartitionChoisie}). */
+	@Enumerated(EnumType.STRING)
+	private Choix choixRepartition;
+
+	@Enumerated(EnumType.STRING)
+	private Saisie saisieRepartition;
+
 	protected Souscription() {
 	}
 
@@ -84,13 +106,26 @@ public class Souscription {
 		return ageTitulaire;
 	}
 
-	/** Premier versement saisi ou modifié : un code déjà envoyé ne vaut plus pour ce nouveau montant. */
+	/** Premier versement saisi ou modifié. */
 	void versement(BigDecimal montant, String origineFonds, String originePrecision) {
 		this.montant = montant;
 		this.origineFonds = origineFonds;
 		this.originePrecision = originePrecision;
-		this.codeHache = null;
-		this.codeEnvoyeLe = null;
+	}
+
+	/** Vrai si cette saisie est déjà celle de la souscription. */
+	boolean memeVersement(BigDecimal montant, String origineFonds, String originePrecision) {
+		return this.montant.compareTo(montant) == 0 && this.origineFonds.equals(origineFonds)
+				&& Objects.equals(this.originePrecision, originePrecision);
+	}
+
+	/** CU-528 : mode de gestion choisi avant la signature, avec la date du choix. */
+	void choisirGestion(ModeGestion mode, ProfilGestion profil, Choix repartition, Saisie saisie, OffsetDateTime le) {
+		this.modeGestion = mode;
+		this.profilGestion = profil;
+		this.choixRepartition = repartition;
+		this.saisieRepartition = saisie;
+		this.gestionChoisieLe = le;
 	}
 
 	/** Vrai pendant le blocage de 30 minutes qui suit le 3e code erroné. */
@@ -184,6 +219,26 @@ public class Souscription {
 
 	public OffsetDateTime getSigneeLe() {
 		return signeeLe;
+	}
+
+	public ModeGestion getModeGestion() {
+		return modeGestion;
+	}
+
+	public ProfilGestion getProfilGestion() {
+		return profilGestion;
+	}
+
+	public OffsetDateTime getGestionChoisieLe() {
+		return gestionChoisieLe;
+	}
+
+	public Choix getChoixRepartition() {
+		return choixRepartition;
+	}
+
+	public Saisie getSaisieRepartition() {
+		return saisieRepartition;
 	}
 
 }
