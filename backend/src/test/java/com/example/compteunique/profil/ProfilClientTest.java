@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
+import com.example.compteunique.beneficiaire.DemandeRefusee;
 import com.example.compteunique.compte.ClienteNonConnecteeException;
 import com.example.compteunique.compte.Compte;
 import com.example.compteunique.compte.CompteService;
@@ -31,6 +32,8 @@ import com.example.compteunique.profil.ProfilClientController.Questionnaire;
 import com.example.compteunique.profil.ProfilClientController.Refus;
 import com.example.compteunique.profil.ProfilClientService.ProfilIncomplet;
 import com.example.compteunique.profil.ProfilClientService.Statut;
+import com.example.compteunique.profil.SituationFiscaleDuProfil.Affichee;
+import com.example.compteunique.profil.SituationFiscaleDuProfil.Etat;
 
 // CU-10 (US-05) : critères d'acceptation du profil client. Non couverts ici (décision BA du 24/11/2026, périmètre
 // « profil seul ») : contrôle gel des avoirs/PPE, validation par un responsable et opérations sur un contrat existant,
@@ -39,6 +42,7 @@ class ProfilClientTest {
 
 	private static final ZonedDateTime AUJOURDHUI = ZonedDateTime.of(2026, 11, 24, 10, 0, 0, 0, DateMetier.PARIS);
 	private static final UUID CLIENTE = UUID.randomUUID();
+	private static final Affichee AFFICHEE = new Affichee(null);
 
 	private final CompteService comptes = mock(CompteService.class);
 	private final DateMetier dateMetier = mock(DateMetier.class);
@@ -46,9 +50,11 @@ class ProfilClientTest {
 	private final ConsentementRepository consentements = mock(ConsentementRepository.class);
 	private final PublicationStatutProfil publication = mock(PublicationStatutProfil.class);
 	private final DossierRepository dossiers = mock(DossierRepository.class);
+	private final SituationFiscaleDuProfil situation = mock(SituationFiscaleDuProfil.class);
 	private final ProfilClientService service = new ProfilClientService(comptes, dateMetier, profils, consentements,
-			publication, dossiers);
-	private final ProfilClientController controller = new ProfilClientController(service);
+			publication, dossiers, situation);
+	private final ProfilClientController controller = new ProfilClientController(service,
+			new ValidationProfil(comptes, situation, service));
 	private final List<ProfilKyc> base = new ArrayList<>();
 	private ZonedDateTime maintenant = AUJOURDHUI;
 
@@ -57,6 +63,7 @@ class ProfilClientTest {
 		Compte compte = mock(Compte.class);
 		when(compte.getCustomerId()).thenReturn(CLIENTE);
 		when(comptes.compteCourant("jeton")).thenReturn(compte);
+		when(situation.etat(CLIENTE)).thenReturn(Etat.DESACTIVEE);
 		when(dateMetier.maintenant()).thenAnswer(appel -> maintenant);
 		when(profils.save(any())).thenAnswer(appel -> {
 			base.add(appel.getArgument(0));
@@ -74,7 +81,7 @@ class ProfilClientTest {
 	}
 
 	private ResponseEntity<ProfilVue> valider(Reponses reponses, Boolean consentement) {
-		return controller.valider("jeton", new Questionnaire(reponses, consentement));
+		return controller.valider("jeton", new Questionnaire(reponses, consentement, AFFICHEE));
 	}
 
 	private Refus refus(Reponses reponses, Boolean consentement) {
@@ -168,6 +175,45 @@ class ProfilClientTest {
 		assertThat(refus(r, false).champs()).containsOnlyKeys("plafondRetraiteAnnee", "tmi", "anneeDepartRetraite",
 				"consentement");
 		assertThat(refus(r, false).champs().get("anneeDepartRetraite")).isEqualTo("Saisissez une année entre 2026 et 2076.");
+	}
+
+	@Test
+	void cu570PlafondDeLAnneeEnCoursOuPrecedenteSeulement() {
+		for (int annee : new int[] { 2025, 2026 }) {
+			assertThat(valider(plafondDe(annee), true).getStatusCode()).isEqualTo(HttpStatus.CREATED);
+		}
+		for (int annee : new int[] { 2024, 2027 }) {
+			assertThat(refus(plafondDe(annee), true).champs()).containsOnlyKeys("plafondRetraiteAnnee");
+		}
+	}
+
+	private static Reponses plafondDe(int annee) {
+		return new Reponses("MARIE", "SALARIE", "PLUS_100K", "AUCUN", "AUTRE", "MOINS_3_ANS", "INVESTIR", "AUCUNE",
+				"AUCUNE", 10L, annee, 11, 2050);
+	}
+
+	@Test
+	void cu570LaSituationFiscaleSuitLeProfilEtLaClienteEstPrevenueSinon() {
+		Reponses reponses = completes(4_710L, "MARIE", "ATTENDRE");
+		assertThat(valider(reponses, true).getBody().information()).isNull(); // interrupteur désactivé
+		verify(situation, never()).profilValide(any(), any(), any());
+
+		when(situation.etat(CLIENTE)).thenReturn(Etat.LISIBLE);
+		when(situation.profilValide(CLIENTE, reponses, AFFICHEE)).thenReturn(true, false);
+		assertThat(valider(reponses, true).getBody().information()).isNull();
+		String message = "Votre situation fiscale n'a pas été mise à jour.";
+		assertThat(valider(reponses, true).getBody().information()).isEqualTo(message);
+
+		when(situation.etat(CLIENTE)).thenReturn(Etat.ILLISIBLE);
+		assertThat(valider(reponses, true).getBody().information()).isEqualTo(message);
+		assertThat(base).hasSize(4);
+	}
+
+	@Test
+	void cu570SituationChangeeRefusAvecSonMessage() {
+		var refus = controller.refus(new DemandeRefusee(HttpStatus.CONFLICT, "changée"));
+		assertThat(refus.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+		assertThat(refus.getBody().message()).isEqualTo("changée");
 	}
 
 	@Test

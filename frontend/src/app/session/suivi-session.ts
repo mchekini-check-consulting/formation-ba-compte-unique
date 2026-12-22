@@ -4,6 +4,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { Observable, tap } from 'rxjs';
 import { ConnexionService, SessionEnCours } from '../connexion';
+import { BrouillonProfil } from '../profil/brouillon-profil';
 import { MOTIF_EXPIREE, motifDeFermeture } from './motifs';
 
 export { MOTIF_EXPIREE, MOTIF_SESSION_EXPIREE } from './motifs';
@@ -35,6 +36,7 @@ export class SuiviSession {
   private readonly api = inject(ConnexionService);
   private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
+  private readonly brouillonProfil = inject(BrouillonProfil);
 
   /** Secondes restantes avant la fermeture de la session, null hors de l'espace. */
   readonly restant = signal<number | null>(null);
@@ -194,6 +196,7 @@ export class SuiviSession {
 
   private fermer(motif: string | null): void {
     this.arreter();
+    this.brouillonProfil.oublier();
     void this.router.navigate(['/connexion'], motif ? { queryParams: { motif } } : {});
   }
 }

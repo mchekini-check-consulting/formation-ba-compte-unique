@@ -61,7 +61,7 @@ class FiscaliteTest {
 	private static final UUID CLIENTE = UUID.randomUUID();
 
 	private static Situation situation(long plafond, int annee, int tmi) {
-		return new Situation(BigDecimal.valueOf(plafond), annee, tmi, null, Fiscalite.SAISIE, null);
+		return new Situation(BigDecimal.valueOf(plafond), annee, tmi, null, Fiscalite.SAISIE, null, null);
 	}
 
 	@Test

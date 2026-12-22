@@ -46,7 +46,8 @@ class RevalidationProfilsTest {
 	private final CompteService comptes = mock(CompteService.class);
 	private final PublicationStatutProfil publication = new PublicationStatutProfil(publies, evenements, dateMetier);
 	private final ProfilClientService service = new ProfilClientService(comptes, dateMetier, profils,
-			mock(ConsentementRepository.class), publication, mock(DossierRepository.class));
+			mock(ConsentementRepository.class), publication, mock(DossierRepository.class),
+			mock(SituationFiscaleDuProfil.class));
 	private final Map<UUID, StatutPublie> base = new HashMap<>();
 	private ZonedDateTime maintenant = APRES_ECHEANCE;
 

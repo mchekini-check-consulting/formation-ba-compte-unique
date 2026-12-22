@@ -28,6 +28,8 @@ export interface EstimationFiscale {
 
 /** Une valeur de l'historique : saisie sur la page ou reprise du dernier questionnaire validé. */
 export interface Situation {
+  /** Ligne enregistrée (CU-570) ; vide pour le questionnaire. */
+  id?: number | null;
   plafondEuros: number;
   anneePlafond: number | null;
   tmi: number | null;
