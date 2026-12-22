@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
+import type { ArbitrageSuivi } from '../arbitrage/arbitrage';
 import { ModeGestion, Produit, ProfilGestion } from '../gestion/gestion';
 
 /** AV-09 / PER-10 : une ligne du détail ; les champs des unités de compte sont vides pour le fonds en euros. */
@@ -74,6 +75,8 @@ export interface DetailContrat {
   versementsRejetes: VersementRejete[];
   /** CU-544 règle 6 : date de demande du rééquilibrage dont les ordres d'arbitrage ne sont pas encore exécutés. */
   reequilibrageDemandeLe?: string | null;
+  /** AV-08 / PER-12 : arbitrages demandés par la cliente, du plus récent au plus ancien. */
+  arbitrages?: ArbitrageSuivi[];
 }
 
 export interface Valorisation {

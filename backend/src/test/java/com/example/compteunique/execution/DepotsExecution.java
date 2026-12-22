@@ -6,10 +6,12 @@ import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -55,6 +57,10 @@ final class DepotsExecution {
 		when(executions.findByExecutionIdOrderByNumeroContratAscCodeSupportAsc(any()))
 				.thenAnswer(appel -> List.copyOf(baseExecutions));
 		when(nonExecutes.findByExecutionIdOrderById(any())).thenAnswer(appel -> List.copyOf(baseNonExecutes));
+		when(executions.findByOrdreIdIn(any())).thenAnswer(appel -> {
+			Collection<UUID> ids = appel.getArgument(0);
+			return baseExecutions.stream().filter(e -> ids.contains(e.getOrdreId())).toList();
+		});
 		when(scenarios.findById(any())).thenAnswer(appel -> Optional.ofNullable(scenario));
 		when(scenarios.save(any())).thenAnswer(appel -> {
 			scenario = appel.getArgument(0);

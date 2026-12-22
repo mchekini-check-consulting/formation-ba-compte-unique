@@ -1,7 +1,7 @@
 # Rapprochement des boutons et des fonctionnalités
 
 Tableau produit à l'étape 0 du chantier « Amélioration de l'expérience client » (27/11/2026) et mis à jour à chaque lot.
-Dernière mise à jour : 30/11/2026 (bouton « Verser » de `/gestion`).
+Dernière mise à jour : 21/12/2026 (bouton « Arbitrer » des lignes de contrat, page `/arbitrage`).
 
 Un bouton est « Bientôt » tant que son interrupteur est désactivé. Interrupteur : propriété `app.fonctionnalites.<nom>`,
 variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
@@ -14,7 +14,7 @@ variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
 | Verser (contrat, action rapide) | Espace | `versement-libre` | PER-05 (CU-350), AV-03 (CU-332) |
 | Panneau « Ma répartition » | Supports, étape « Mes supports » | `repartition-gestion-libre` | GL-01 (CU-525) |
 | Changer mon mot de passe | Espace, sécurité | `changer-mot-de-passe` | SEC-01 (CU-526) |
-| Arbitrer | Lignes de contrat | `arbitrage` | PER-12 (CU-319), AV-08 (CU-339) |
+| Arbitrer | Lignes de contrat | `arbitrage` (actif en dev seulement : en qualif, l'exécution des ordres est suspendue) | PER-12 (CU-319), AV-08 (CU-339) |
 | Mes opérations | Lignes de contrat | `operations-contrat` | PER-10 (CU-317) |
 | Suivre mon contrat | Lignes de contrat | `suivi-contrat` | PER-09 (CU-316), AV-09 (CU-334) |
 | Programmer des versements | Tunnel, « Mon versement » | `versements-programmes` | PER-13 (CU-320), AV-04 (CU-333) |
@@ -50,4 +50,5 @@ variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
 | Profil investisseur | `/profil` | CU-10 | Menu, « Mon profil et sécurité » ; tunnel |
 | Livret A | `/livret-a` | CU-27 à CU-33 | Menu, espace, page publique |
 | Découvrir, puis souscrire | `/decouvrir`, `/souscrire` | CU-311, CU-331, CU-312, CU-330 | Cartes PER et assurance vie |
+| Arbitrer | `/arbitrage?contrat=<numéro>` | PER-12 (CU-319), AV-08 (CU-339) | Bouton « Arbitrer » des lignes de contrat (gestion libre) ; « Mes arbitrages » dans « Suivre mon contrat » |
 | Outils de recette | `/test` | outils | Page publique (lien en bas) et espace, si `outils-test` est activé (local, dev, qualif) |

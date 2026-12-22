@@ -18,6 +18,8 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.example.compteunique.arbitrage.Arbitrages;
+import com.example.compteunique.arbitrage.Arbitrages.ArbitrageSuivi;
 import com.example.compteunique.arrondi.Arrondi;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
@@ -95,7 +97,8 @@ public class SuiviEpargne {
 	public record Detail(String numeroContrat, Produit produit, ModeGestion mode, ProfilGestion profil,
 			LocalDate dateValorisation, BigDecimal total, BigDecimal sommeInvestie, List<LigneSupport> supports,
 			List<Versement> versements, List<VersementEnCours> versementsEnCours, List<Frais> frais,
-			List<VersementRejete> versementsRejetes, OffsetDateTime reequilibrageDemandeLe) {
+			List<VersementRejete> versementsRejetes, OffsetDateTime reequilibrageDemandeLe,
+			List<ArbitrageSuivi> arbitrages) {
 	}
 
 	/** Valeur d'un contrat, pour sa ligne dans l'espace. */
@@ -119,10 +122,13 @@ public class SuiviEpargne {
 	private final DateMetier dateMetier;
 	private final RemboursementVersements remboursements;
 	private final DatesDeVersement dates;
+	private final Arbitrages arbitrages;
 
+	@SuppressWarnings("java:S107") // un service de module qui appelle plusieurs fonctions publiques (ADR-001)
 	public SuiviEpargne(ModeDeGestion gestion, Registre registre, CatalogueService catalogue, OrdresService ordres,
 			TauxDuContrat taux, DateMetier dateMetier, RemboursementVersements remboursements,
-			DatesDeVersement dates) {
+			DatesDeVersement dates, Arbitrages arbitrages) {
+		this.arbitrages = arbitrages;
 		this.dates = dates;
 		this.remboursements = remboursements;
 		this.gestion = gestion;
@@ -159,7 +165,10 @@ public class SuiviEpargne {
 		return new Detail(contrat.numeroContrat(), contrat.produit(), contrat.mode(), contrat.profil(),
 				dateValorisation(lignes, jour), total(lignes), Arrondi.euros(sommeInvestie), lignes, versements, enCours,
 				frais(contrat.numeroContrat(), contrat.mode()), rejetes(contrat.numeroContrat()),
-				ordres.arbitrageEnAttenteDepuis(contrat.numeroContrat()).map(DateMetier::heureDeParis).orElse(null));
+				// AV-08 / PER-12 : un arbitrage demandé par la cliente n'est pas un rééquilibrage.
+				ordres.arbitrageEnAttenteDepuis(contrat.numeroContrat(), arbitrages.idsDuContrat(contrat.numeroContrat()))
+						.map(DateMetier::heureDeParis).orElse(null),
+				arbitrages.duContrat(contrat.numeroContrat()));
 	}
 
 	/** Versements investis, avec leur date d'encaissement : événement « ordre exécuté » → ordre → date de demande. */

@@ -104,6 +104,38 @@ describe('SuiviPage', () => {
     expect(mention!.compareDocumentPosition(page.querySelector('[data-support="FONDS_EUROS"]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('AV-08 / PER-12 : « Mes arbitrages » : supports, montant estimé puis réel, statut, dates, motif de rejet ; pas de « Rééquilibrage en cours »', async () => {
+    const page = await ouvrir('AV-1A2B3C4D', detail({
+      reequilibrageDemandeLe: null,
+      arbitrages: [
+        { id: 'a1', supportDepart: 'QZ0000000306', nomDepart: 'Patrimoine Dynamique', supportArrivee: 'FONDS_EUROS', nomArrivee: 'Fonds en euros',
+          montant: 2000, estimation: true, statut: 'demandé', demandeLe: '2026-12-01T10:00:00+01:00', dateExecutionPrevue: '2026-12-01', dateValeur: null, motif: null, achatAVenir: false, aPartirDu: false },
+        { id: 'a2', supportDepart: 'QZ0000000306', nomDepart: 'Patrimoine Dynamique', supportArrivee: 'QZ0000000314', nomArrivee: 'Multi-actifs Croissance',
+          montant: 1980, estimation: false, statut: 'exécuté', demandeLe: '2026-11-30T10:00:00+01:00', dateExecutionPrevue: '2026-11-30', dateValeur: '2026-12-01', motif: null, achatAVenir: false, aPartirDu: false },
+        { id: 'a3', supportDepart: 'FONDS_EUROS', nomDepart: 'Fonds en euros', supportArrivee: 'QZ0000000314', nomArrivee: 'Multi-actifs Croissance',
+          montant: 500, estimation: false, statut: 'rejeté', demandeLe: '2026-11-27T10:00:00+01:00', dateExecutionPrevue: '2026-11-27', dateValeur: null,
+          motif: 'Support d\'arrivée suspendu par la société de gestion', achatAVenir: false, aPartirDu: false },
+        { id: 'a4', supportDepart: 'QZ0000000306', nomDepart: 'Patrimoine Dynamique', supportArrivee: 'QZ0000000314', nomArrivee: 'Multi-actifs Croissance',
+          montant: 1980, estimation: false, statut: 'en cours', demandeLe: '2026-12-01T10:00:00+01:00', dateExecutionPrevue: '2026-12-01', dateValeur: null, motif: null, achatAVenir: true, aPartirDu: true },
+      ],
+    }));
+    expect(page.querySelector('[data-test="reequilibrage-en-cours"]')).toBeNull();
+    const ligne = (id: string) => [...page.querySelectorAll(`[data-arbitrage="${id}"] td`)].map((c) => c.textContent!.replace(/\s+/g, ' ').trim());
+    expect(ligne('a1')).toEqual(['Patrimoine Dynamique → Fonds en euros', '2 000,00 € estimation', 'Demandé', 'Exécution prévue le 01/12/2026']);
+    expect(ligne('a2')).toEqual(['Patrimoine Dynamique → Multi-actifs Croissance', '1 980,00 €', 'Exécuté', 'Exécution prévue le 30/11/2026 · date de valeur le 01/12/2026']);
+    expect(ligne('a3')[2]).toBe('RejetéSupport d\'arrivée suspendu par la société de gestion. Le montant est de nouveau disponible sur le support de départ.');
+    // Recette 7 : VL non quotidienne, date « à partir du ».
+    expect(ligne('a4')[3]).toBe('Exécution prévue à partir du 01/12/2026');
+    // Recette 3 : vendu, pas encore acheté.
+    expect(ligne('a4')[2]).toBe('En coursVente effectuée, achat à venir. Ce montant n\'est pas compté dans la valeur de l\'épargne en attendant.');
+    expect(page.querySelector('[data-test="arbitrages"]')!.parentElement!.classList).toContain('defilement');
+  });
+
+  it('AV-08 / PER-12 : sans arbitrage, pas de rubrique « Mes arbitrages »', async () => {
+    const page = await ouvrir('AV-1A2B3C4D', detail({ arbitrages: [] }));
+    expect(page.querySelector('[data-test="arbitrages"]')).toBeNull();
+  });
+
   it('CU-544 scénario 5 : ordres exécutés → plus de mention, nouvelle répartition avec la ligne « Fonds en euros »', async () => {
     const apres = await ouvrir('AV-1A2B3C4D', detail({ mode: 'PILOTEE', reequilibrageDemandeLe: null }));
     expect(apres.querySelector('[data-test="reequilibrage-en-cours"]')).toBeNull();

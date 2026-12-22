@@ -12,4 +12,6 @@ interface ExecutionOrdreRepository extends JpaRepository<ExecutionOrdre, UUID> {
 
 	List<ExecutionOrdre> findByEvenementIdIn(Collection<UUID> evenementIds);
 
+	List<ExecutionOrdre> findByOrdreIdIn(Collection<UUID> ordreIds);
+
 }
