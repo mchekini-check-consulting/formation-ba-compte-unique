@@ -128,6 +128,28 @@ test('page affichée à l’expiration : une seule redirection, puis la page rou
   await expect(page.locator('[data-test="montant"]')).toHaveValue('');
 });
 
+test('versement libre commencé, puis session expirée : la page se rouvre avec un formulaire vide', async ({ page }) => {
+  await page.clock.install();
+  const etat = await simuler(page);
+  const VERSEMENT = '/versement-libre?contrat=AV-12345678';
+  await page.route('**/api/backend/versements-libres?contrat=*', (route) => route.fulfill(etat.cliente ? { status: 200, json: {
+    numeroContrat: 'AV-12345678', produit: 'AV', mode: 'PILOTEE', profil: 'EQUILIBRE', minimum: 60, compte: 'FR76 **** 1234', soldeCentimes: 500_000,
+    nonDeductible: true, repartitionLibre: null } } : { status: 401, json: { motif: 'EXPIREE' } }));
+  await page.goto(VERSEMENT);
+  await seConnecter(page, CLIENTE1);
+  await page.locator('[data-test="montant"]').fill('777');
+  await expect(page.locator('[data-test="montant"]')).toHaveValue('777');
+
+  await Promise.all([page.waitForResponse('**/connexion/session/activite'), page.clock.fastForward(20_000)]); // saisie déjà signalée
+  etat.cliente = null;
+  await page.route('**/api/backend/versements-libres', (route) => route.fulfill({ status: 401, json: { motif: 'EXPIREE' } }));
+  await page.locator('[data-test="continuer"]').click();
+  await expect(page.getByText('Session expirée')).toBeVisible();
+  await seConnecter(page, CLIENTE1);
+  await expect(page).toHaveURL(/\/versement-libre\?contrat=AV-12345678$/);
+  await expect(page.locator('[data-test="montant"]')).toHaveValue('');
+});
+
 test('après « Me déconnecter », la même cliente arrive sur son accueil', async ({ page }) => {
   const etat = await simuler(page);
   await page.route('**/api/backend/connexion/deconnexion', (route) => {
