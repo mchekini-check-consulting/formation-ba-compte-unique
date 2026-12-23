@@ -15,6 +15,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.example.compteunique.dossier.Categories.MotifAnnulation;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.dossier.SignatureEnCours;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.messagerie.Messagerie;
 
@@ -24,7 +25,7 @@ import com.example.compteunique.messagerie.Messagerie;
 // statut du dossier) sont appliquées ici.
 @Service
 @Loggable
-public class SignatureService {
+public class SignatureService implements SignatureEnCours {
 
 	static final Duration VALIDITE_CODE = Duration.ofMinutes(5);
 	static final int CODES_FAUX_MAX = 3;
@@ -70,6 +71,13 @@ public class SignatureService {
 		return signatures.findByDossierId(dossier.getId())
 				.map(signature -> SignatureReponse.de(signature, dossier.getStatut()))
 				.orElseGet(() -> SignatureReponse.aSigner(dossier.getStatut()));
+	}
+
+	@Override
+	@Transactional(readOnly = true)
+	public boolean signatureEnCours(Long dossierId) {
+		return signatures.findByDossierId(dossierId).map(SignatureConvention::getStatutEnveloppe)
+				.filter(s -> s == StatutEnveloppe.ENVOYEE || s == StatutEnveloppe.EXPIREE).isPresent();
 	}
 
 	/** Enveloppe envoyée par Docusign (code SMS envoyé) : première demande ou nouveau code après expiration. */

@@ -302,31 +302,24 @@ describe('Landing', () => {
     ]);
   });
 
-  it("reprend la signature au même endroit après une fermeture de l'espace (CU-12)", async () => {
-    localStorage.setItem(CLE_DOSSIER_EN_SIGNATURE, 'd-repris');
+  it('CU-573 : une référence gardée avant la correction est effacée sans être utilisée', async () => {
+    localStorage.setItem(CLE_DOSSIER_EN_SIGNATURE, 'd-ancien');
+    TestBed.createComponent(Landing);
+    expect(localStorage.getItem(CLE_DOSSIER_EN_SIGNATURE)).toBeNull();
     await cliquer('.top .btn.p');
-    TestBed.inject(HttpTestingController)
-      .expectOne('/api/backend/dossiers/d-repris/signature')
-      .flush({ etat: 'ENVOYEE', enveloppeId: 'e', codesFaux: 1, essaisRestants: 2, convention: '', empreinteDocument: '' });
-    await fixture.whenStable();
-    expect(page.querySelector('#pstep')?.textContent).toContain('Étape 5 sur 6');
+    TestBed.inject(HttpTestingController).expectNone('/api/backend/dossiers/d-ancien/signature');
+    expect(page.querySelector('#pstep')?.textContent).toContain('Étape 1 sur 6');
   });
 
-  it('repart de zéro si la signature gardée est terminée ou introuvable', async () => {
-    localStorage.setItem(CLE_DOSSIER_EN_SIGNATURE, 'd-fini');
+  it('CU-573 : reprend un dossier en cours de signature directement à la signature', async () => {
     await cliquer('.top .btn.p');
-    TestBed.inject(HttpTestingController).expectOne('/api/backend/dossiers/d-fini/signature').flush({ etat: 'SIGNEE' });
-    await fixture.whenStable();
-    expect(page.querySelector('#pstep')?.textContent).toContain('Étape 1 sur 6');
-    expect(localStorage.getItem(CLE_DOSSIER_EN_SIGNATURE)).toBeNull();
-    await cliquer('.pbar a');
-    localStorage.setItem(CLE_DOSSIER_EN_SIGNATURE, 'd-inconnu');
-    await cliquer('.top .btn.p');
+    etapeIdentification().reprise.emit({ reference: 'dossier-en-signature', etape: 'SIGNATURE' });
+    fixture.detectChanges();
     TestBed.inject(HttpTestingController)
-      .expectOne('/api/backend/dossiers/d-inconnu/signature')
-      .flush('', { status: 404, statusText: 'Not Found' });
+      .expectOne('/api/backend/dossiers/dossier-en-signature/signature')
+      .flush({ etat: 'ENVOYEE', enveloppeId: 'e', codesFaux: 2, essaisRestants: 1, convention: '', empreinteDocument: '' });
     await fixture.whenStable();
-    expect(page.querySelector('#pstep')?.textContent).toContain('Étape 1 sur 6');
+    expect(page.querySelector('#pstep')?.textContent).toContain('Étape 5 sur 6');
   });
 
   it("repart de l'étape 1 à chaque ouverture", async () => {

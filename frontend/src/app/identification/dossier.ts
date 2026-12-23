@@ -43,8 +43,8 @@ export type CodeRefusOuverture = 'ESPACE_EXISTANT' | 'ACTIVATION_ATTENDUE' | 'OU
 
 export interface RepriseOuverture {
   reference: string;
-  /** IDENTITE : le dossier attend encore la cliente ; OUVERTURE : il attend la banque. */
-  etape: 'IDENTITE' | 'OUVERTURE';
+  /** IDENTITE : le dossier attend encore la cliente ; SIGNATURE : code déjà demandé (CU-573) ; OUVERTURE : il attend la banque. */
+  etape: 'IDENTITE' | 'SIGNATURE' | 'OUVERTURE';
 }
 
 export interface RefusOuverture {

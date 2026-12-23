@@ -13,7 +13,7 @@ import { Identite } from '../identification/regles';
 import { DETAIL_TAUX_LIVRET_A, LIVRET_A, TAUX_LIVRET_A, euros, pourcentage } from '../livret-a/parametres';
 import { EtapeCompteOuvert } from '../ouverture/etape-compte-ouvert';
 import { EtapeSignature } from '../ouverture/etape-signature';
-import { OuvertureService, dossierEnSignature, memoriserDossierEnSignature } from '../ouverture/ouverture';
+import { oublierDossierEnSignature } from '../ouverture/ouverture';
 import { SupportsService, TauxAffiche, tauxFondsEurosAv, tauxFondsEurosPer } from '../supports/supports';
 
 const DERNIERE_ETAPE = 6;
@@ -34,7 +34,6 @@ const ETAPE_SIGNATURE = 5;
 export class Landing {
   private readonly injector = inject(Injector);
   private readonly defilement = inject(ViewportScroller);
-  private readonly ouvertures = inject(OuvertureService);
   private readonly dossiers = inject(DossierService);
   private readonly hote = inject<ElementRef<HTMLElement>>(ElementRef);
   /** CU-27 critère 5 : fiche Livret A alimentée par les paramètres uniques du Livret A. */
@@ -90,6 +89,7 @@ export class Landing {
   private positionDefilement = 0;
 
   constructor() {
+    oublierDossierEnSignature();
     // Liens vers une rubrique (#epargne...) : la rubrique s'arrête sous la barre du haut au lieu d'être cachée dessous.
     this.defilement.setOffset(() => [0, document.querySelector<HTMLElement>('.barre-site')?.offsetHeight ?? 0]);
     // Sans réponse du backend, la mention des frais n'est pas affichée (jamais de valeur écrite en dur).
@@ -118,36 +118,8 @@ export class Landing {
       history.pushState(history.state, '', location.href);
       this.entreeHistorique = true;
     }
-    const enSignature = dossierEnSignature();
-    if (enSignature) {
-      this.reprendreLaSignature(enSignature);
-    } else {
-      this.nouvelleDemande();
-    }
-  }
-
-  private nouvelleDemande(): void {
     this.dossierId = crypto.randomUUID();
     this.allerA(1);
-  }
-
-  /** CU-12 : après une fermeture de l'espace, la signature reprend au même endroit. */
-  private reprendreLaSignature(reference: string): void {
-    this.ouvertures.signature(reference).subscribe({
-      next: (signature) => {
-        if (signature.etat === 'ENVOYEE' || signature.etat === 'EXPIREE') {
-          this.dossierId = reference;
-          this.allerA(ETAPE_SIGNATURE);
-        } else {
-          memoriserDossierEnSignature(null);
-          this.nouvelleDemande();
-        }
-      },
-      error: () => {
-        memoriserDossierEnSignature(null);
-        this.nouvelleDemande();
-      },
-    });
   }
 
   /**
@@ -284,11 +256,14 @@ export class Landing {
    * CU-9 critère 4 : reprise du dossier en cours de la même personne. S'il attend encore la
    * cliente, l'étape « Mon identité » enregistre la saisie sur ce dossier et le parcours continue ;
    * s'il attend la banque (convention signée...), le parcours passe au suivi de l'ouverture.
+   * CU-573 : si la signature a commencé, le parcours y revient directement ; les codes faux restent comptés.
    */
   protected reprendreLeDossier(reprise: RepriseOuverture): void {
     this.dossierId = reprise.reference;
     if (reprise.etape === 'OUVERTURE') {
       this.allerA(DERNIERE_ETAPE);
+    } else if (reprise.etape === 'SIGNATURE') {
+      this.allerA(ETAPE_SIGNATURE);
     }
   }
 

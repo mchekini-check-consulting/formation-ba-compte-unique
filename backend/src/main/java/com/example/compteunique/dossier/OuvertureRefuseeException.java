@@ -29,9 +29,9 @@ public class OuvertureRefuseeException extends RuntimeException {
 		}
 	}
 
-	/** Où reprendre un dossier en cours : saisie de l'identité, ou suivi de l'ouverture du compte. */
+	/** Où reprendre un dossier en cours : saisie de l'identité, signature (CU-573), ou suivi de l'ouverture du compte. */
 	public enum EtapeReprise {
-		IDENTITE, OUVERTURE
+		IDENTITE, SIGNATURE, OUVERTURE
 	}
 
 	private final transient Refus refus;

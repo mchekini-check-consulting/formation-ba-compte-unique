@@ -52,7 +52,9 @@ class ControleDoublonTest {
 	private final CompteRepository comptes = mock(CompteRepository.class);
 	private final IdentifiantConnexionRepository identifiants = mock(IdentifiantConnexionRepository.class);
 	private final JournalSecurite journal = mock(JournalSecurite.class);
-	private final ControleDoublon controle = new ControleDoublon(dossiers, comptes, identifiants, journal);
+	private final SignatureEnCours signatures = mock(SignatureEnCours.class);
+	private final ControleDoublon controle = new ControleDoublon(dossiers, comptes, identifiants, journal,
+			signatures);
 	private final IdentiteRequete identite = ExempleIdentite.identite();
 
 	private void existants(Dossier... memePersonne) {
@@ -164,6 +166,52 @@ class ControleDoublonTest {
 		assertEquals("existante", refus.getReferenceReprise());
 		assertEquals(EtapeReprise.IDENTITE, refus.getEtapeReprise());
 		assertEquals(EvenementSecurite.REPRISE_DOSSIER, evenementJournalise().getEvenement());
+	}
+
+	/** Dossier de la même personne (pièce et identité écrites autrement), dont le code SMS a déjà été demandé ou non. */
+	private Dossier enVerification(boolean codeDemande) {
+		Dossier dossier = dossier(30, "en-signature", StatutDossier.EN_COURS_DE_VERIFICATION);
+		dossier.renseignerIdentite(avec("DUPONT", "marie-claire", 1990, "LYON", "2000 0000 00123"), MAINTENANT);
+		when(signatures.signatureEnCours(30L)).thenReturn(codeDemande);
+		return dossier;
+	}
+
+	private static IdentiteRequete avec(String nom, String prenoms, int anneeNaissance, String commune, String piece) {
+		IdentiteRequete i = ExempleIdentite.identite();
+		return new IdentiteRequete(i.civilite(), nom, null, prenoms, LocalDate.of(anneeNaissance, 5, 14), commune,
+				i.paysNaissance(), i.nationalite(), i.voie(), null, i.codePostal(), i.ville(), i.paysAdresse(), i.email(),
+				i.mobile(), null, i.typePiece(), piece, i.dateExpiration());
+	}
+
+	@Test
+	void cu573PieceEtIdentiteConnuesAvecUnCodeDejaDemandeReprennentALaSignature() {
+		existants(enVerification(true));
+
+		OuvertureRefuseeException refus = refus();
+
+		assertEquals(EtapeReprise.SIGNATURE, refus.getEtapeReprise());
+		assertEquals("en-signature", refus.getReferenceReprise());
+		assertEquals(Refus.OUVERTURE_EN_COURS, refus.getRefus());
+		assertEquals(EvenementSecurite.REPRISE_DOSSIER, evenementJournalise().getEvenement());
+	}
+
+	@Test
+	void cu573SansCodeDemandeLaRepriseRepasseParLaPieceEtLeSelfie() {
+		existants(enVerification(false));
+		assertEquals(EtapeReprise.IDENTITE, refus().getEtapeReprise());
+	}
+
+	@Test
+	void cu573UneSeuleDesDeuxPreuvesRepasseParLaPieceEtLeSelfie() {
+		existants(enVerification(true));
+		for (IdentiteRequete autre : List.of(avec("Dupont", "Marie Claire", 1990, "Lyon", "RENOUVELEE1"),
+				avec("Autre", "Marie Claire", 1990, "Lyon", "2000000000123"),
+				avec("Dupont", "Anne", 1990, "Lyon", "2000000000123"),
+				avec("Dupont", "Marie Claire", 1991, "Lyon", "2000000000123"),
+				avec("Dupont", "Marie Claire", 1990, "Brest", "2000000000123"))) {
+			assertEquals(EtapeReprise.IDENTITE, assertThrows(OuvertureRefuseeException.class,
+					() -> controle.verifier(REF, autre, MAINTENANT)).getEtapeReprise());
+		}
 	}
 
 	@Test

@@ -3,7 +3,7 @@ import { Component, OnInit, inject, input, output, signal } from '@angular/core'
 import { switchMap } from 'rxjs';
 import { BouchonsIdentiteService } from '../identification/bouchons-identite';
 import { MESSAGE_INDISPONIBLE } from '../identification/regles';
-import { OuvertureService, SignatureReponse, memoriserDossierEnSignature } from './ouverture';
+import { OuvertureService, SignatureReponse } from './ouverture';
 
 /** Codes de test du bouchon Docusign (CU-89), rappelés sur la page /test/scenarios (D4 : pas dans le parcours). */
 export const CODES_DE_TEST = [
@@ -17,8 +17,7 @@ export const MESSAGE_SIGNATURE_ANNULEE = 'La signature de votre convention est a
 // Étape 5 « Signer ma convention de compte » (CU-12). Le code SMS est le second facteur de la
 // signature : il est valable 5 minutes et à usage unique. L'écran appelle Docusign (bouchon
 // CU-89) puis transmet le résultat au backend, qui applique les règles et le statut du dossier.
-// La référence du dossier est gardée par le navigateur : après une fermeture, la signature
-// reprend au même endroit (landing.ts).
+// CU-573 : rien n'est gardé dans le navigateur ; après une fermeture, la signature reprend par « Mon identité ».
 @Component({
   selector: 'app-etape-signature',
   imports: [ErreurChamp],
@@ -57,10 +56,7 @@ export class EtapeSignature implements OnInit {
       .envoyerEnveloppe(this.dossierId())
       .pipe(switchMap((enveloppe) => this.api.enveloppeEnvoyee(this.dossierId(), enveloppe.enveloppeId)))
       .subscribe({
-        next: (signature) => {
-          memoriserDossierEnSignature(this.dossierId());
-          this.terminer(signature, null);
-        },
+        next: (signature) => this.terminer(signature, null),
         error: () => this.echec(),
       });
   }
@@ -113,12 +109,10 @@ export class EtapeSignature implements OnInit {
     this.confirmationAnnulation.set(false);
     switch (signature.etat) {
       case 'SIGNEE':
-        memoriserDossierEnSignature(null);
         this.terminer(signature, null);
         this.valide.emit();
         break;
       case 'ANNULEE':
-        memoriserDossierEnSignature(null);
         this.terminer(signature, null);
         this.annule.emit(`${MESSAGE_SIGNATURE_ANNULEE} : ${signature.motifAnnulation ?? 'Annulation demandée'}.`);
         break;

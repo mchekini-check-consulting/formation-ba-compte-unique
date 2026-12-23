@@ -38,13 +38,15 @@ public class ControleDoublon {
 	private final CompteRepository comptes;
 	private final IdentifiantConnexionRepository identifiants;
 	private final JournalSecurite journal;
+	private final SignatureEnCours signatures;
 
 	public ControleDoublon(DossierRepository dossiers, CompteRepository comptes,
-			IdentifiantConnexionRepository identifiants, JournalSecurite journal) {
+			IdentifiantConnexionRepository identifiants, JournalSecurite journal, SignatureEnCours signatures) {
 		this.dossiers = dossiers;
 		this.comptes = comptes;
 		this.identifiants = identifiants;
 		this.journal = journal;
+		this.signatures = signatures;
 	}
 
 	/**
@@ -67,13 +69,35 @@ public class ControleDoublon {
 				.max(Comparator.comparing(Dossier::getDerniereActionLe));
 		if (enCours.isPresent()) {
 			Dossier existant = enCours.get();
-			EtapeReprise etape = existant.getStatut() == StatutDossier.EN_COURS_DE_VERIFICATION
-					? EtapeReprise.IDENTITE
-					: EtapeReprise.OUVERTURE;
+			EtapeReprise etape = etapeDeReprise(existant, identite);
 			journal.enregistrer(EvenementSecurite.dossier(EvenementSecurite.REPRISE_DOSSIER,
 					Refus.OUVERTURE_EN_COURS.name(), maintenant));
 			throw new OuvertureRefuseeException(Refus.OUVERTURE_EN_COURS, existant.getReference(), etape);
 		}
+	}
+
+	/**
+	 * CU-573 : la reprise ne mène directement à la signature que si la pièce ET l'identité sont celles du dossier ; une
+	 * seule des deux (pièce renouvelée par exemple) repasse par la pièce et le selfie.
+	 */
+	private EtapeReprise etapeDeReprise(Dossier existant, IdentiteRequete identite) {
+		if (existant.getStatut() != StatutDossier.EN_COURS_DE_VERIFICATION) {
+			return EtapeReprise.OUVERTURE;
+		}
+		return memePieceEtMemeIdentite(existant, identite) && signatures.signatureEnCours(existant.getId())
+				? EtapeReprise.SIGNATURE
+				: EtapeReprise.IDENTITE;
+	}
+
+	private static boolean memePieceEtMemeIdentite(Dossier d, IdentiteRequete i) {
+		return d.getTypePiece() == i.typePiece() && d.getPaysNaissance() == i.paysNaissance()
+				&& i.dateNaissance().equals(d.getDateNaissance()) && memeTexte(d.getNumeroPiece(), i.numeroPiece())
+				&& memeTexte(d.getNomNaissance(), i.nomNaissance()) && memeTexte(d.getPrenoms(), i.prenoms())
+				&& memeTexte(d.getCommuneNaissance(), i.communeNaissance());
+	}
+
+	private static boolean memeTexte(String enregistre, String saisi) {
+		return enregistre != null && normaliser(enregistre).equals(normaliser(saisi));
 	}
 
 	private void refuser(OuvertureRefuseeException refus, OffsetDateTime maintenant) {

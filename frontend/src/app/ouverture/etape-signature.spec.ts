@@ -93,15 +93,13 @@ describe('EtapeSignature (CU-12)', () => {
     expect(page.querySelector('#code-signature')).not.toBeNull();
     // D4 : les codes du bouchon Docusign sont rappelés sur /test/scenarios, plus dans l'écran.
     expect(page.textContent).not.toContain('111111');
-    expect(localStorage.getItem(CLE_DOSSIER_EN_SIGNATURE)).toBe('d1');
+    expect(localStorage.getItem(CLE_DOSSIER_EN_SIGNATURE)).toBeNull(); // CU-573
   });
 
   it('signe avec le bon code et passe à la suite', async () => {
-    localStorage.setItem(CLE_DOSSIER_EN_SIGNATURE, 'd1');
     await ouvrir(signature('ENVOYEE'));
     await signerAvec('111111', 'SIGNATURE_VALIDE', signature('SIGNEE', { statutDossier: 'CONVENTION_SIGNEE' }));
     expect(signee).toBe(true);
-    expect(localStorage.getItem(CLE_DOSSIER_EN_SIGNATURE)).toBeNull();
   });
 
   it('compte les codes faux et prévient avant la dernière tentative', async () => {

@@ -36,7 +36,7 @@ export interface OuvertureReponse {
   envoiSms: ResultatEnvoi | null;
 }
 
-/** Clé du navigateur qui garde la référence du dossier en cours de signature (reprise après fermeture). */
+/** Clé du navigateur qui gardait la référence du dossier en cours de signature avant CU-573. */
 export const CLE_DOSSIER_EN_SIGNATURE = 'compte-unique.dossier-en-signature';
 
 @Injectable({ providedIn: 'root' })
@@ -69,23 +69,11 @@ export class OuvertureService {
   }
 }
 
-/** Le navigateur peut refuser le stockage (navigation privée) : la reprise est alors simplement perdue. */
-export function memoriserDossierEnSignature(reference: string | null): void {
+/** CU-573 : la référence n'est plus gardée ; celle d'avant la correction est effacée sans être lue. */
+export function oublierDossierEnSignature(): void {
   try {
-    if (reference) {
-      localStorage.setItem(CLE_DOSSIER_EN_SIGNATURE, reference);
-    } else {
-      localStorage.removeItem(CLE_DOSSIER_EN_SIGNATURE);
-    }
+    localStorage.removeItem(CLE_DOSSIER_EN_SIGNATURE);
   } catch {
     // stockage indisponible
-  }
-}
-
-export function dossierEnSignature(): string | null {
-  try {
-    return localStorage.getItem(CLE_DOSSIER_EN_SIGNATURE);
-  } catch {
-    return null;
   }
 }
