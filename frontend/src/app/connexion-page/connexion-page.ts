@@ -5,6 +5,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AccesLayout } from '../acces/acces-layout';
 import { ConnexionService, RefusConnexion } from '../connexion';
 import { destinationApresConnexion } from '../session/garde-session';
+import { SaisiesEnCours } from '../session/saisies-en-cours';
 import { MOTIF_EXPIREE, MOTIF_SESSION_EXPIREE } from '../session/suivi-session';
 
 const MESSAGE_INDISPONIBLE = 'Connexion impossible pour le moment, réessayez plus tard.';
@@ -38,6 +39,7 @@ export function messageDeRefus(refus: RefusConnexion): string {
 export class ConnexionPage {
   private readonly api = inject(ConnexionService);
   private readonly router = inject(Router);
+  private readonly saisies = inject(SaisiesEnCours);
 
   protected readonly erreur = signal('');
   protected readonly invitation = signal('');
@@ -45,8 +47,8 @@ export class ConnexionPage {
   protected readonly visible = signal(false);
   private readonly parametres = inject(ActivatedRoute).snapshot.queryParamMap;
   private readonly motif = this.parametres.get('motif');
-  /** CU-27 critère 7 : page où revenir une fois connectée (par défaut, l'espace). */
-  private readonly destination = destinationApresConnexion(this.parametres.get('suite'));
+  /** CU-27 critère 7 : page donnée par un lien public (Livret A, simulateurs). */
+  private readonly suite = this.parametres.get('suite');
   /** CU-17 : arrivée après 10 minutes sans activité dans l'espace. */
   protected readonly sessionExpiree = this.motif === MOTIF_EXPIREE;
   /** CU-169 : session refusée par le serveur (expirée ou révoquée) pendant la navigation. */
@@ -63,7 +65,11 @@ export class ConnexionPage {
     this.invitation.set('');
     this.enCours.set(true);
     this.api.connecter(identifiant.value.trim(), motDePasse.value).subscribe({
-      next: () => void this.router.navigateByUrl(this.destination),
+      next: (session) => {
+        // CU-577 : sans lien public, la page demandée n'est rouverte que pour la même cliente ; sinon, l'espace.
+        const page = this.saisies.reprendrePage(session.identifiant);
+        void this.router.navigateByUrl(destinationApresConnexion(this.suite ?? page));
+      },
       error: (e: HttpErrorResponse) => {
         this.enCours.set(false);
         motDePasse.value = '';

@@ -6,6 +6,7 @@ import { Observable, tap } from 'rxjs';
 import { ConnexionService, SessionEnCours } from '../connexion';
 import { MOTIF_EXPIREE, motifDeFermeture } from './motifs';
 import { SaisiesEnCours } from './saisies-en-cours';
+import { versLaConnexion } from './vers-connexion';
 
 export { MOTIF_EXPIREE, MOTIF_SESSION_EXPIREE } from './motifs';
 
@@ -197,6 +198,6 @@ export class SuiviSession {
   private fermer(motif: string | null): void {
     this.arreter();
     this.saisies.sessionFermee();
-    void this.router.navigate(['/connexion'], motif ? { queryParams: { motif } } : {});
+    versLaConnexion(this.router, this.saisies, motif);
   }
 }

@@ -31,8 +31,8 @@ test("l'accueil mène à la page de connexion", async ({ page }) => {
 test('sans session, une page de l’espace renvoie à la connexion', async ({ page }) => {
   await page.goto('/comptes');
 
-  // CU-18 / CU-27 : retour à la connexion, avec la page demandée à rouvrir ensuite.
-  await expect(page).toHaveURL(/\/connexion\?suite=%2Fcomptes$/);
+  // CU-18 : retour à la connexion ; CU-577 : la page demandée n'est plus dans l'adresse (page-demandee.e2e.ts).
+  await expect(page).toHaveURL(/\/connexion$/);
   await expect(page.getByRole('heading', { name: 'Me connecter' })).toBeVisible();
 });
 

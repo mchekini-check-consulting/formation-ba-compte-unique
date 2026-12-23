@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
+import { SaisiesEnCours } from '../session/saisies-en-cours';
 import { ConnexionPage, messageDeRefus, reessayerDans } from './connexion-page';
 
 describe('ConnexionPage', () => {
@@ -147,6 +148,22 @@ describe('ConnexionPage', () => {
     http.expectOne('/api/backend/connexion').flush({ identifiant: 'ABC' });
     expect(navigation).toHaveBeenCalledWith('/livret-a');
   });
+
+  it.each([['ABC', '/suivi?contrat=PER-1'], ['AUTRE', '/espace']])(
+    'CU-577 : page retenue pour la cliente ABC, connexion de %s : %s',
+    async (identifiant, attendue) => {
+      const saisies = TestBed.inject(SaisiesEnCours);
+      saisies.sessionOuverte('ABC');
+      saisies.sessionFermee();
+      saisies.retenirPage('/suivi?contrat=PER-1', true);
+      const navigation = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
+      const fixture = TestBed.createComponent(ConnexionPage);
+      await fixture.whenStable();
+      soumettre(fixture.nativeElement);
+      http.expectOne('/api/backend/connexion').flush({ identifiant });
+      expect(navigation).toHaveBeenCalledWith(attendue);
+    },
+  );
 
   it('affiche « Session expirée » après 10 minutes sans activité (CU-17)', async () => {
     TestBed.resetTestingModule();

@@ -5,6 +5,7 @@ import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Observable, of, throwError } from 'rxjs';
 import { ConnexionService, SessionEnCours } from '../connexion';
+import { SaisiesEnCours } from './saisies-en-cours';
 import { connexionPublique, destinationApresConnexion, espaceProtege, visiteur } from './garde-session';
 
 @Component({ template: '<h1>Mon espace</h1><p class="solde">1 240,50 €</p>' })
@@ -98,16 +99,42 @@ describe('Garde de session', () => {
     expect(url).toBe('/espace');
   });
 
-  it('CU-27 : sans session, une autre page protégée est transmise à la connexion', async () => {
-    reponse = refus();
-    const { url } = await ouvrir('/livret-a');
-    expect(url).toBe('/connexion?suite=%2Flivret-a');
+  it.each([null, { motif: 'EXPIREE' }])('CU-577 : la page demandée n’apparaît pas dans l’adresse de la connexion (%j)', async (corps) => {
+    reponse = refus(corps);
+    const { url } = await ouvrir('/livret-a?contrat=PER-1');
+    expect(url).toBe(corps ? '/connexion?motif=expiree' : '/connexion');
   });
 
-  it('CU-27 : session expirée, le motif et la page demandée sont transmis', async () => {
+  it('CU-577 : lien reçu sans session, la page est rouverte pour toute cliente, une seule fois', async () => {
+    reponse = refus();
+    await ouvrir('/livret-a?contrat=PER-1');
+    const saisies = TestBed.inject(SaisiesEnCours);
+    expect(saisies.reprendrePage('CLIENTE2')).toBe('/livret-a?contrat=PER-1');
+    expect(saisies.reprendrePage('CLIENTE2')).toBeNull();
+  });
+
+  it('CU-577 : lien reçu avec l’ancienne session expirée d’une cliente inconnue, rien n’est retenu', async () => {
     reponse = refus({ motif: 'EXPIREE' });
-    const { url } = await ouvrir('/livret-a');
-    expect(url).toBe('/connexion?motif=expiree&suite=%2Flivret-a');
+    await ouvrir('/livret-a');
+    expect(TestBed.inject(SaisiesEnCours).reprendrePage('CLIENTE1')).toBeNull();
+  });
+
+  it.each([null, { motif: 'EXPIREE' }])('CU-577 : session fermée d’une cliente connue, page rouverte pour elle seulement (%j)', async (corps) => {
+    const saisies = TestBed.inject(SaisiesEnCours);
+    reponse = refus(corps);
+    for (const [identifiant, page] of [['CLIENTE1', '/livret-a'], ['CLIENTE2', null]] as const) {
+      saisies.sessionOuverte('CLIENTE1');
+      saisies.sessionFermee();
+      TestBed.inject(Router).initialNavigation();
+      await TestBed.inject(Router).navigateByUrl('/livret-a');
+      expect(saisies.reprendrePage(identifiant)).toBe(page);
+    }
+  });
+
+  it('CU-577 : déjà connectée, la connexion rouvre la page retenue', async () => {
+    TestBed.inject(SaisiesEnCours).retenirPage('/livret-a', false);
+    reponse = of(SESSION);
+    expect((await ouvrir('/connexion')).url).toBe('/livret-a');
   });
 
   it('CU-27 : déjà connectée, la connexion renvoie vers la page demandée', async () => {
