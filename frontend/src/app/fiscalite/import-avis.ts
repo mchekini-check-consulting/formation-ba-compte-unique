@@ -112,7 +112,7 @@ const ESTIMATION =
         </form>
       }
 
-      @if (etape() === 'aide' && enregistree(); as s) {
+      @if (aideVisible() && etape() === 'aide' && enregistree(); as s) {
         <div class="aide-versement" data-test="aide-versement">
           <p class="info" role="status" data-test="avis-enregistre">Votre situation fiscale est enregistrée depuis votre avis d'imposition.</p>
           <!-- 70 ans ou plus (PER-08, décision G) : aucun versement déductible, ligne masquée comme sur la page. -->
@@ -171,6 +171,8 @@ export class ImportAvis {
 
   /** Année en cours (date métier), pour le message sur l'année du plafond. */
   readonly anneeEnCours = input.required<number>();
+  /** CU-572 : aide au versement cachée (saisie gardée) pendant l'affichage d'une année passée. */
+  readonly aideVisible = input(true);
   /** Bibliothèques de lecture (doublures dans les tests). */
   readonly bibliotheques = input<Bibliotheques>(BIBLIOTHEQUES);
   /** Situation enregistrée : la page se met à jour (en vigueur, historique). */

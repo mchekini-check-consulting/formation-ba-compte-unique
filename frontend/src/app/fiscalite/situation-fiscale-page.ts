@@ -1,21 +1,23 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, computed, inject, signal, viewChild } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { Subscription } from 'rxjs';
 import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
 import { lireMontant } from '../souscription/souscription-page';
 import { jourMois, montant } from '../suivi/suivi';
-import { FiscaliteService, Situation, SituationFiscale, TMI } from './fiscalite';
+import { AnneeVersements, FiscaliteService, Situation, SituationFiscale, TMI } from './fiscalite';
 import { ImportAvis } from './import-avis';
 
 const CHARGEMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être chargée. Réessayez.';
 /** Recette PO du 04/12/2026 : avertissement non bloquant au-dessus de ce montant. */
 export const SEUIL_PLAFOND_ELEVE = 100_000;
 export const PLAFOND_ELEVE = "Ce montant semble élevé. Vérifiez le plafond indiqué sur votre avis d'imposition.";
+const ANNEE_ILLISIBLE = 'Vos versements n’ont pas pu être chargés. Réessayez.';
 const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être enregistrée. Réessayez.';
 
 // PER-08 (CU-315), décision A (PO, 04/12/2026) : page « Ma situation fiscale ». Plafond et TMI en vigueur avec leur date,
 // historique daté (jamais effacé), versements PER de l'année avec leurs parts, plafond restant et économie estimée
-// (TMI en vigueur). Ouverte depuis le suivi d'un PER, l'invitation des récapitulatifs et la page « Mon profil ».
+// (TMI en vigueur). CU-572 : une année passée se choisit dans la carte des versements. Ouverte depuis le suivi d'un PER, l'invitation des récapitulatifs et la page « Mon profil ».
 @Component({
   selector: 'app-situation-fiscale-page',
   imports: [ErreurChamp, ImportAvis, RouterLink],
@@ -31,7 +33,7 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
         </section>
       } @else if (situation(); as s) {
         <!-- CU-545 (PER-26) : import de l'avis d'imposition, ouvert depuis « Mon profil » (?import=avis). -->
-        <app-import-avis [anneeEnCours]="s.annee" (enregistre)="afficher($event); avisEnregistre.set(true)" />
+        <app-import-avis [anneeEnCours]="s.annee" [aideVisible]="anneeChoisie() === s.annee" (enregistre)="afficher($event); avisEnregistre.set(true)" />
         <!-- CU-570 : import lancé depuis le profil ; le produit de la souscription en cours est gardé. -->
         @if (depuisProfil && avisEnregistre()) {
           <a class="btn p retour-profil" routerLink="/profil" [queryParams]="{ produit }" data-test="retour-profil">Revenir à mon profil</a>
@@ -51,35 +53,53 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
         </section>
 
         <section class="carte" data-test="annee">
-          <h2>Mes versements PER {{ s.annee }}</h2>
-          @if (s.message) {
-            <p class="info" role="status" data-test="message-fiscal">{{ s.message }}</p>
-          }
-          @if (s.versements.length) {
-            <table role="table" data-test="versements">
-              <caption>Versements signés en {{ s.annee }}</caption>
-              <thead><tr role="row"><th role="columnheader" scope="col">Date</th><th role="columnheader" scope="col">Contrat</th><th role="columnheader" scope="col">Montant</th><th role="columnheader" scope="col">Part déductible</th><th role="columnheader" scope="col">Part non déductible</th></tr></thead>
-              <tbody>
-                @for (v of s.versements; track $index) {
-                  <tr role="row"><td role="cell" data-nom="Date">{{ jour(v.dateEncaissement) }}</td><td role="cell" data-nom="Contrat">{{ v.numeroContrat }}</td><td role="cell" data-nom="Montant" class="montant">{{ euros(v.montant) }}
-                      @if (v.montantRembourse) {
-                        <span class="rembourse" data-test="rembourse">{{ v.montantRembourse >= v.montant ? 'Remboursé' : 'Remboursé en partie : ' + euros(v.montantRembourse) }}</span>
-                      }</td>
-                    <td role="cell" data-nom="Part déductible" class="montant">{{ euros(v.partDeductible) }}</td><td role="cell" data-nom="Part non déductible" class="montant">{{ euros(v.partNonDeductible) }}</td></tr>
-                }
-              </tbody>
-            </table>
-          } @else {
-            <p data-test="aucun-versement">Aucun versement PER signé en {{ s.annee }}.</p>
-          }
-          <dl>
-            <dt>Total déductible (estimation)</dt><dd data-test="total-deductible">{{ euros(s.totalDeductible) }}</dd>
-            @if (s.plafondRestant !== null) {
-              <dt>Plafond restant (estimation)</dt><dd data-test="plafond-restant">{{ euros(s.plafondRestant) }}</dd>
+          <h2>Mes versements PER {{ anneeChoisie() }}</h2>
+          <label for="annee-versements">Année
+            <select id="annee-versements" name="annee-versements" data-test="choix-annee" (change)="choisirAnnee(nombre($event)!)">
+              @for (a of s.annees; track a) {
+                <option [value]="a" [selected]="anneeChoisie() === a">{{ a }}</option>
+              }
+            </select>
+          </label>
+          <p class="visuellement-cache" role="status" data-test="annonce-annee">{{ annonce() }}</p>
+          @if (erreurAnnee()) {
+            <p class="alerte" role="alert" data-test="erreur-annee-versements">{{ erreurAnnee() }}</p>
+            <button class="btn p" type="button" data-test="reessayer-annee" (click)="choisirAnnee(anneeChoisie()!)">Réessayer</button>
+          } @else if (anneeAffichee(); as a) {
+            @if (a === s && s.message) {
+              <p class="info" role="status" data-test="message-fiscal">{{ s.message }}</p>
             }
-            <dt>Économie d'impôt estimée (estimation)</dt><dd data-test="economie">{{ euros(s.economieEstimee) }}</dd>
-          </dl>
-          <p class="information" data-test="information-fiscale">{{ s.information }}</p>
+            @if (a.versements.length) {
+              <table role="table" data-test="versements">
+                <caption>Versements signés en {{ a.annee }}</caption>
+                <thead><tr role="row"><th role="columnheader" scope="col">Date</th><th role="columnheader" scope="col">Contrat</th><th role="columnheader" scope="col">Montant</th><th role="columnheader" scope="col">Part déductible</th><th role="columnheader" scope="col">Part non déductible</th></tr></thead>
+                <tbody>
+                  @for (v of a.versements; track $index) {
+                    <tr role="row"><td role="cell" data-nom="Date">{{ jour(v.dateEncaissement) }}</td><td role="cell" data-nom="Contrat">{{ v.numeroContrat }}</td><td role="cell" data-nom="Montant" class="montant">{{ euros(v.montant) }}
+                        @if (v.montantRembourse) {
+                          <span class="rembourse" data-test="rembourse">{{ v.montantRembourse >= v.montant ? 'Remboursé' : 'Remboursé en partie : ' + euros(v.montantRembourse) }}</span>
+                        }</td>
+                      <td role="cell" data-nom="Part déductible" class="montant">{{ euros(v.partDeductible) }}</td><td role="cell" data-nom="Part non déductible" class="montant">{{ euros(v.partNonDeductible) }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            } @else {
+              <p data-test="aucun-versement">Aucun versement PER signé en {{ a.annee }}.</p>
+            }
+            <dl>
+              <dt>Total déductible (estimation)</dt><dd data-test="total-deductible">{{ euros(a.totalDeductible) }}</dd>
+              @if (a === s && s.plafondRestant !== null) {
+                <dt>Plafond restant (estimation)</dt><dd data-test="plafond-restant">{{ euros(s.plafondRestant) }}</dd>
+              }
+              <dt>Économie d'impôt estimée (estimation)</dt><dd data-test="economie">{{ euros(a.economieEstimee) }}</dd>
+            </dl>
+            @if (a !== s) {
+              <p class="information" data-test="explication-tmi">Économie estimée avec la TMI enregistrée à chaque versement.</p>
+            }
+            <p class="information" data-test="information-fiscale">{{ a.information }}</p>
+          } @else {
+            <p>Chargement…</p>
+          }
         </section>
 
         <section class="carte">
@@ -194,6 +214,16 @@ export class SituationFiscalePage implements OnInit {
   protected readonly chargement = signal(true);
   protected readonly echecChargement = signal(false);
   protected readonly situation = signal<SituationFiscale | null>(null);
+  /** CU-572 : année de la carte des versements ; passée, elle est lue à part (jamais deux réponses affichées à la fois). */
+  protected readonly anneeChoisie = signal<number | null>(null);
+  protected readonly anneePassee = signal<AnneeVersements | null>(null);
+  protected readonly erreurAnnee = signal('');
+  protected readonly annonce = signal('');
+  protected readonly anneeAffichee = computed<AnneeVersements | null>(() => {
+    const s = this.situation();
+    return s?.annee === this.anneeChoisie() ? s : this.anneePassee();
+  });
+  private lectureAnnee?: Subscription;
   protected readonly plafond = signal('');
   protected readonly annee = signal<number | null>(null);
   protected readonly tmi = signal<number | null>(null);
@@ -233,6 +263,27 @@ export class SituationFiscalePage implements OnInit {
         this.echecChargement.set(true);
         this.chargement.set(false);
       },
+    });
+  }
+
+  /** CU-572 : la demande précédente est abandonnée : seule la dernière année choisie s'affiche. */
+  protected choisirAnnee(annee: number): void {
+    this.lectureAnnee?.unsubscribe();
+    this.anneeChoisie.set(annee);
+    this.anneePassee.set(null);
+    this.erreurAnnee.set('');
+    this.annonce.set('');
+    const affichee = () => this.annonce.set(`Versements PER de ${annee} affichés.`);
+    if (annee === this.situation()!.annee) {
+      affichee();
+      return;
+    }
+    this.lectureAnnee = this.service.versements(annee).subscribe({
+      next: (v) => {
+        this.anneePassee.set(v);
+        affichee();
+      },
+      error: (refus: HttpErrorResponse) => this.erreurAnnee.set(refus.error?.message ?? ANNEE_ILLISIBLE),
     });
   }
 
@@ -298,9 +349,14 @@ export class SituationFiscalePage implements OnInit {
     return texte === '' ? null : Number(texte);
   }
 
-  /** Le formulaire repart des valeurs en vigueur : la cliente ne change que ce qui a changé. */
+  /**
+   * Le formulaire repart des valeurs en vigueur : la cliente ne change que ce qui a changé. CU-572 : la carte des
+   * versements revient à l'année en cours.
+   */
   protected afficher(s: SituationFiscale): void {
     this.situation.set(s);
+    this.choisirAnnee(s.annee);
+    this.annonce.set('');
     const v = s.enVigueur;
     this.plafond.set(v ? String(v.plafondEuros).replace('.', ',') : '');
     this.annee.set(v && v.anneePlafond !== null && this.annees(s.annee).includes(v.anneePlafond) ? v.anneePlafond : null);

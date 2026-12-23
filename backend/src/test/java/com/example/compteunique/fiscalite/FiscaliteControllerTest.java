@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 
 import com.example.compteunique.beneficiaire.DemandeRefusee;
 import com.example.compteunique.fiscalite.BaremesImpot.Tranche;
+import com.example.compteunique.fiscalite.Fiscalite.AnneeVersements;
 import com.example.compteunique.fiscalite.Fiscalite.Import;
 import com.example.compteunique.fiscalite.Fiscalite.Saisie;
 import com.example.compteunique.fiscalite.Fiscalite.SaisieRefusee;
@@ -36,6 +37,10 @@ class FiscaliteControllerTest {
 
 		assertThat(routes.situation("jeton")).isSameAs(vue);
 		assertThat(routes.saisir("jeton", saisie)).isSameAs(vue);
+
+		AnneeVersements annee = mock(AnneeVersements.class);
+		when(service.versements("jeton", 2026)).thenReturn(annee);
+		assertThat(routes.versements("jeton", 2026)).isSameAs(annee);
 	}
 
 	@Test

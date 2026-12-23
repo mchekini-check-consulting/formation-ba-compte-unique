@@ -61,6 +61,7 @@ test('320 px, au clavier : versement, gestion libre, supports 60/40, récapitula
   await test_('montant').fill('500');
   await page.locator('input[name="origine"][value="REVENUS"]').focus();
   await page.keyboard.press('Space');
+  await expect(test_('continuer')).toBeEnabled(); // un bouton encore grisé ignore le focus, puis « Entrée »
   await test_('continuer').focus();
   await page.keyboard.press('Enter');
 

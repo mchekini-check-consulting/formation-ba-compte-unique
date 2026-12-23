@@ -167,13 +167,13 @@ const PAGES_DE_L_ESPACE: Routes = [
   {
     path: 'gestion',
     loadComponent: () => import('./gestion/gestion-page').then((m) => m.GestionPage),
-    data: ariane({ rubrique: 'Épargne et placements', page: 'Mon mode de gestion', retour: EPARGNE }),
+    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Mon mode de gestion', retour: EPARGNE }), recreerSi: 'produit' },
   },
   // AV-03 (CU-332) / PER-05 (CU-350) : verser sur son contrat (?contrat=<numéro> ; sans contrat : choix du contrat).
   {
     path: 'versement-libre',
     loadComponent: () => import('./versement-libre/versement-libre-page').then((m) => m.VersementLibrePage),
-    data: ariane({ rubrique: 'Épargne et placements', page: 'Verser sur mon contrat', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }),
+    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Verser sur mon contrat', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }), recreerSi: 'contrat' },
   },
   // AV-08 (CU-339) / PER-12 (CU-319) : arbitrer sur son contrat (?contrat=<numéro>), bouton « Arbitrer » de l'espace.
   {
@@ -193,7 +193,7 @@ const PAGES_DE_L_ESPACE: Routes = [
     loadComponent: () => import('./documents/document-page').then((m) => m.DocumentPage),
     data: ariane({ rubrique: 'Documents', page: 'Mon document signé', retour: { libelle: 'Mes documents', lien: '/espace', fragment: 'documents' } }),
   },
-  // PER-08 (CU-315) : plafond d'épargne retraite et TMI, historique daté, part déductible des versements PER de l'année.
+  // PER-08 (CU-315) : plafond d'épargne retraite et TMI, historique daté, part déductible des versements PER, année par année (CU-572).
   // Ouverte depuis le suivi d'un PER, l'invitation des récapitulatifs et « Mon profil » (décision A du 04/12/2026).
   {
     path: 'situation-fiscale',

@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -38,7 +39,10 @@ import com.example.compteunique.dossier.DossierService;
 import com.example.compteunique.dossier.IdentiteRequete;
 import com.example.compteunique.fiscalite.BaremesImpot;
 import com.example.compteunique.fiscalite.Fiscalite;
+import com.example.compteunique.fiscalite.Fiscalite.AnneeVersements;
+import com.example.compteunique.fiscalite.Fiscalite.Origine;
 import com.example.compteunique.fiscalite.Fiscalite.Saisie;
+import com.example.compteunique.fiscalite.Fiscalite.VersementSigne;
 import com.example.compteunique.gestion.ModeDeGestion;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilKyc;
@@ -48,9 +52,10 @@ import com.example.compteunique.versement.VersementsLibres.Vue;
 // PER-08 (CU-315) contre un vrai PostgreSQL : migration V51 conforme aux entités ; part déductible estimée au
 // récapitulatif, enregistrée à la signature d'un versement libre PER (date d'encaissement, année, compartiment 1) dans
 // la limite du plafond restant, tous PER de la cliente (décisions 1 et 1a) ; plafond changé avant la signature : refus,
-// rien débité (F) ; assurance vie inchangée. SMS et profil simulés ; date réelle, aucune date métier changée.
+// rien débité (F) ; assurance vie inchangée. CU-572 : année passée, consultée en janvier. SMS et profil simulés ; date
+// réelle, sauf CU-572 (date métier ramenée ensuite à la date réelle).
 @SpringBootTest(properties = { "FONCTIONNALITE_VERSEMENT_LIBRE=true", "FONCTIONNALITE_REPARTITION_GESTION_LIBRE=true",
-		"FONCTIONNALITE_SITUATION_FISCALE=true" })
+		"FONCTIONNALITE_SITUATION_FISCALE=true", "app.test.date-metier-modifiable=true" })
 @Testcontainers
 class SituationFiscaleIT {
 
@@ -127,6 +132,11 @@ class SituationFiscaleIT {
 					contrat.startsWith("PER") ? 2050 : null, "EQUILIBRE");
 			sql.update("update gestion.contrat_gestion set mode = 'LIBRE' where numero_contrat = ?", contrat);
 		}
+	}
+
+	@AfterEach
+	void dateReelle() {
+		dateMetier.revenirALaDateReelle("Test CU-572");
 	}
 
 	private String per() {
@@ -222,6 +232,54 @@ class SituationFiscaleIT {
 		assertThat(signe.estimationFiscale()).isNull();
 		assertThat(sql.queryForObject("select count(*) from fiscalite.versement_per where customer_id = ?", Long.class,
 				cliente)).isZero();
+	}
+
+	/** CU-572 : exemple du PO, versements signés en décembre 2026, page ouverte le 2 janvier 2027. */
+	@Test
+	void anneePasseeConsulteeEnJanvier() {
+		dateMetier.changer(LocalDate.of(2026, 12, 28).atTime(10, 0), "Test CU-572");
+		fiscalite.saisir(JETON, new Saisie("800", 2026, 30));
+		Vue premier = verser(per(), "500");
+		Vue autre = verser(per(), "300");
+		Vue nonDeductible = verser(per(), "100");
+		dateMetier.changer(LocalDate.of(2026, 12, 31).atTime(23, 50), "Test CU-572");
+		fiscalite.saisir(JETON, new Saisie("900", 2026, 11));
+		Vue dernier = verser(per(), "100");
+		assertThat(dernier.dateEncaissement()).isEqualTo(LocalDate.of(2026, 12, 31));
+		assertThat(fiscalite.situation(JETON).annees()).containsExactly(2026);
+		// Une autre cliente, avec des versements en 2025 et en 2026.
+		UUID autreCliente = UUID.randomUUID();
+		for (LocalDate jour : new LocalDate[] { LocalDate.of(2025, 6, 2), LocalDate.of(2026, 6, 2) }) {
+			assertThat(fiscalite.reprendre(new VersementSigne(autreCliente, Origine.SOUSCRIPTION, UUID.randomUUID().toString(),
+					"PER-AUTRE", BigDecimal.valueOf(70), jour, jour.atTime(9, 0).atZone(DateMetier.PARIS).toOffsetDateTime()),
+					LocalDate.of(1980, 1, 1))).isTrue();
+		}
+
+		dateMetier.changer(LocalDate.of(2027, 1, 2).atTime(10, 0), "Test CU-572");
+
+		assertThat(fiscalite.situation(JETON).versements()).isEmpty();
+		assertThat(fiscalite.situation(JETON).annees()).containsExactly(2027, 2026);
+		AnneeVersements annee = verifier2026("900", "251"); // 240 € à 30 % + 11 € à 11 %
+		assertThat(annee.versements()).hasSize(4).allSatisfy(v -> assertThat(v.numeroContrat()).isEqualTo(per()));
+		assertThatThrownBy(() -> fiscalite.versements(JETON, 2025)).isInstanceOf(DemandeRefusee.class)
+				.hasMessage("Vous n'avez pas de versement PER signé en 2025. Choisissez une autre année.");
+
+		// Remboursements de janvier, partiel puis total : l'année du versement est corrigée.
+		fiscalite.rembourser(cliente, Origine.VERSEMENT_LIBRE, premier.id().toString(), new BigDecimal("200"));
+		verifier2026("700", "191");
+		fiscalite.rembourser(cliente, Origine.VERSEMENT_LIBRE, autre.id().toString(), new BigDecimal("300"));
+		fiscalite.rembourser(cliente, Origine.VERSEMENT_LIBRE, nonDeductible.id().toString(), new BigDecimal("100"));
+		verifier2026("400", "101");
+		// Nouvelle TMI et nouveau plafond en 2027 : rien ne change pour 2026.
+		assertThat(fiscalite.saisir(JETON, new Saisie("9000", 2027, 41)).annee()).isEqualTo(2027);
+		assertThat(verifier2026("400", "101").versements()).hasSize(4);
+	}
+
+	private AnneeVersements verifier2026(String total, String economie) {
+		AnneeVersements annee = fiscalite.versements(JETON, 2026);
+		assertThat(annee.totalDeductible()).isEqualByComparingTo(total);
+		assertThat(annee.economieEstimee()).isEqualByComparingTo(economie);
+		return annee;
 	}
 
 }
