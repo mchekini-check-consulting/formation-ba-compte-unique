@@ -140,3 +140,86 @@ describe('CU-579 : « Verser », la page suit le contrat de l’adresse', () => 
     expect(element<HTMLInputElement>('montant')!.value).toBe('100');
   });
 });
+
+describe('CU-580 : mode de gestion, la page suit le produit de l’adresse', () => {
+  const URL = '/api/backend/gestion';
+  type Code = 'PER' | 'AV';
+  const etat = (produit: Code, avecContrat = true) => ({
+    produit, profilInvestisseur: 'EQUILIBRE', contratsDeTest: false, mandat: { tauxToutComprisPct: 1.5, montantMinimum: 50_000 },
+    contrat: avecContrat ? {
+      numeroContrat: `${produit}-1`, mode: produit === 'PER' ? 'LIBRE' : 'PILOTEE', profil: 'EQUILIBRE', changeLe: '2026-11-26T15:30:00+01:00', encours: 1000, encoursNonCote: 0,
+      contraintes: { partMinNonCotePct: 4, partMinFaibleRisquePct: 0, horizonAnnees: null, grilleAValider: false }, allocation: [], allocationIndisponible: null,
+      historique: [{ mode: produit === 'PER' ? 'LIBRE' : 'PILOTEE', profil: 'EQUILIBRE', horizonAnnees: null, frais: 0, changeLe: '2026-11-26T15:30:00+01:00' }], reequilibrages: [],
+    } : null,
+  });
+
+  async function surProduit(produit: Code) {
+    const o = await ouvrir('gestion', `/gestion?produit=${produit}`);
+    const demande = (p: Code) => o.http.expectOne((r) => r.method === 'GET' && r.url === URL && r.params.get('produit') === p);
+    const repondre = async (p: Code, avecContrat = true) => {
+      demande(p).flush(etat(p, avecContrat));
+      await o.rafraichir();
+    };
+    /** Le menu change seulement l'adresse ; les clics sur ses liens sont faits dans e2e/gestion-menu.e2e.ts. */
+    const versProduit = (p: Code) => o.harnais.navigateByUrl(`/gestion?produit=${p}`);
+    return { ...o, demande, repondre, versProduit };
+  }
+
+  it.each<[Code, Code, string, string]>([['PER', 'AV', 'Assurance vie', 'Pilotée'], ['AV', 'PER', 'Plan d’épargne retraite', 'Libre']])(
+    '%s vers %s : textes, numéro, gestion actuelle et historique du produit demandé', async (depart, arrivee, texte, mode) => {
+      const { page, repondre, versProduit, element } = await surProduit(depart);
+      await repondre(depart);
+      await versProduit(arrivee);
+      await repondre(arrivee);
+      expect(page.querySelector('.lead')?.textContent).toContain(texte);
+      expect(element('actuelle')?.textContent).toContain(`${arrivee}-1`);
+      expect(element('actuelle')?.textContent).toContain(mode);
+      expect(element('historique')?.textContent).toContain(mode);
+      expect(page.textContent).not.toContain(`${depart}-1`);
+    });
+
+  it('choix non validé et message effacés ; « Valider mon choix » ne modifie que le contrat affiché', async () => {
+    const { http, page, repondre, versProduit, element, rafraichir } = await surProduit('PER');
+    const choisir = async (mode: string) => {
+      page.querySelector<HTMLInputElement>(`input[name="mode"][value="${mode}"]`)!.click();
+      await rafraichir();
+    };
+    const valider = () => {
+      element('valider')!.click();
+      return http.expectOne({ method: 'POST', url: `${URL}/choix` });
+    };
+    await repondre('PER');
+    await choisir('MANDAT');
+    valider().flush({ message: 'Encours insuffisant' }, { status: 409, statusText: 'Conflit' });
+    await rafraichir();
+    expect(page.querySelector('.erreur')?.textContent).toContain('Encours insuffisant');
+
+    await versProduit('AV');
+    await repondre('AV');
+    expect(page.querySelector('.erreur')).toBeNull();
+    expect(page.querySelector<HTMLInputElement>('input[name="mode"]:checked')?.value).toBe('PILOTEE');
+    await choisir('LIBRE');
+    expect(valider().request.body.produit).toBe('AV');
+  });
+
+  it('réponses dans le désordre : seule celle du dernier produit demandé s’affiche', async () => {
+    const { page, demande, versProduit, repondre, rafraichir, element } = await surProduit('PER');
+    const per = demande('PER');
+    await versProduit('AV');
+    await repondre('AV');
+    per.flush(etat('PER'));
+    await rafraichir();
+    expect(element('actuelle')?.textContent).toContain('AV-1');
+    expect(page.textContent).not.toContain('PER-1');
+  });
+
+  it('aucun contrat pour le produit demandé : même écran qu’en accès direct, sans le PER', async () => {
+    const { page, repondre, versProduit, element } = await surProduit('PER');
+    await repondre('PER');
+    await versProduit('AV');
+    await repondre('AV', false);
+    expect(element('sans-contrat')?.textContent).toContain('Vous n’avez pas encore de contrat d’assurance vie.');
+    expect(element('actuelle')).toBeNull();
+    expect(page.textContent).not.toContain('PER-1');
+  });
+});

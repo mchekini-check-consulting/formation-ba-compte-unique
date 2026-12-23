@@ -167,7 +167,7 @@ const PAGES_DE_L_ESPACE: Routes = [
   {
     path: 'gestion',
     loadComponent: () => import('./gestion/gestion-page').then((m) => m.GestionPage),
-    data: ariane({ rubrique: 'Épargne et placements', page: 'Mon mode de gestion', retour: EPARGNE }),
+    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Mon mode de gestion', retour: EPARGNE }), recreerSi: 'produit' },
   },
   // AV-03 (CU-332) / PER-05 (CU-350) : verser sur son contrat (?contrat=<numéro> ; sans contrat : choix du contrat).
   {
