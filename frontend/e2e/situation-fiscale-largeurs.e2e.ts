@@ -16,7 +16,7 @@ const SITUATION = {
   historique: [AVIS_ENREGISTRE, { ...AVIS_ENREGISTRE, id: 2, origine: 'AVIS_IMPOSITION', methode: 'OCR', saisieLe: '2026-11-11T10:00:00+01:00' },
     { ...AVIS_ENREGISTRE, id: 1, origine: 'SAISIE', methode: null, saisieLe: '2026-10-11T10:00:00+01:00' },
     { ...AVIS_ENREGISTRE, id: null, plafondEuros: 5000, origine: 'QUESTIONNAIRE', methode: null, saisieLe: '2026-09-11T10:00:00+01:00' }],
-  annee: 2026,
+  annee: 2026, annees: [2026, 2025],
   versements: [VERSEMENT, { ...VERSEMENT, montantRembourse: 123_456.78, partDeductible: 0, partNonDeductible: 0 }, { ...VERSEMENT, montantRembourse: 85_400.5, partNonDeductible: 376.28 }],
   totalDeductible: 75_360, plafondRestant: 62_320.55, economieEstimee: 22_608, apres70Ans: false,
   message: 'Estimation calculée avec votre plafond 2025. Mettez-le à jour dès réception de votre nouvel avis d’imposition.', information: 'Ces montants sont une estimation. La déduction n’est pas automatique : elle dépend de votre déclaration.',
@@ -32,6 +32,8 @@ async function ouvrir(page: Page, situation: object = SITUATION) {
       ? route.fulfill({ status: 400, json: { message: 'Refus', champs: { plafondEuros: 'Saisissez le montant indiqué sur votre avis d’imposition', anneePlafond: 'Saisissez l’année indiquée sur votre avis d’imposition.', tmi: 'Choisissez votre taux marginal d’imposition.' } } })
       : route.fulfill({ status: 200, json: situation }));
   await page.route('**/api/backend/situation-fiscale/avis', (route) => route.fulfill({ status: 200, json: situation }));
+  await page.route('**/api/backend/situation-fiscale/versements/2025', (route) => route.fulfill({ status: 200, json: {
+    annee: 2025, versements: SITUATION.versements, totalDeductible: 75_360, economieEstimee: 22_608, information: SITUATION.information } }));
   await page.route('**/api/backend/situation-fiscale/bareme/2025', (route) => route.fulfill({ status: 200, json: [
     { debutEuros: 0, taux: 0 }, { debutEuros: 11601, taux: 11 }, { debutEuros: 29580, taux: 30 }, { debutEuros: 84578, taux: 41 }, { debutEuros: 181918, taux: 45 }] }));
   await page.goto('/situation-fiscale?import=avis&produit=PER');
@@ -89,6 +91,19 @@ async function parcourir(page: Page, largeurs: number[]) {
   await page.locator('[data-test="montant-envisage"]').fill('123456,78');
   await expect(page.locator('[data-test="retour-profil"]')).toBeVisible();
   await verifier(page, largeurs, 'Aide au versement');
+  // CU-572 : année choisie au clavier ; l'aide est cachée, puis revient avec sa saisie.
+  const annee = page.getByRole('combobox', { name: 'Année', exact: true });
+  await annee.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('table', { name: 'Versements signés en 2025' })).toContainText('Remboursé en partie');
+  await expect(annee).toBeFocused();
+  await expect(page.getByRole('status').filter({ hasText: 'Versements PER de 2025 affichés.' })).toHaveCount(1);
+  await expect(page.locator('[data-test="aide-versement"]')).toHaveCount(0);
+  await expect(page.locator('[data-test="plafond-restant"]')).toHaveCount(0);
+  await verifier(page, largeurs, 'Année passée');
+  await annee.selectOption('2026');
+  await expect(page.locator('[data-test="montant-envisage"]')).toHaveValue('123456,78');
+  await expect(page.locator('[data-test="plafond-restant"]')).toBeVisible();
 }
 
 for (const largeur of Object.keys(LARGEURS).map(Number)) {

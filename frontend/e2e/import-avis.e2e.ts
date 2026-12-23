@@ -13,7 +13,7 @@ const BAREME_2025 = [
 
 function situation(enVigueur: object | null, plafondRestant: number | null) {
   return {
-    enVigueur, historique: enVigueur ? [enVigueur] : [], annee: 2026, versements: [], totalDeductible: 0, plafondRestant,
+    enVigueur, historique: enVigueur ? [enVigueur] : [], annee: 2026, annees: [2026], versements: [], totalDeductible: 0, plafondRestant,
     economieEstimee: 0, message: null, information: 'Ces montants sont une estimation.', apres70Ans: false,
   };
 }

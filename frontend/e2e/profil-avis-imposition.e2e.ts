@@ -11,7 +11,7 @@ const LISTES = { statutMatrimonial: 'MARIE', situationProfessionnelle: 'SALARIE'
 async function simuler(page: Page) {
   let enVigueur: object | null = null;
   const profils: { reponses: Record<string, unknown>; consentement: boolean; situationFiscale: unknown }[] = [];
-  const situation = () => ({ enVigueur, historique: enVigueur ? [enVigueur] : [], annee: 2026, versements: [], totalDeductible: 0,
+  const situation = () => ({ enVigueur, historique: enVigueur ? [enVigueur] : [], annee: 2026, annees: [2026], versements: [], totalDeductible: 0,
     plafondRestant: enVigueur && 4710, economieEstimee: 0, message: null, information: 'Ces montants sont une estimation.', apres70Ans: false });
   await page.route('**/api/**', (route) => route.fulfill({ status: 404 }));
   for (const adresse of ['**/api/backend/connexion/session', '**/api/backend/connexion/session/activite']) {

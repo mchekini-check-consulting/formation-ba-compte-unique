@@ -49,10 +49,21 @@ export interface VersementAnnee {
   partNonDeductible: number;
 }
 
+/** CU-572 : versements PER signés d'une année ; année passée : économie avec la TMI de chaque versement. */
+export interface AnneeVersements {
+  annee: number;
+  versements: VersementAnnee[];
+  totalDeductible: number;
+  economieEstimee: number;
+  information: string;
+}
+
 export interface SituationFiscale {
   enVigueur: Situation | null;
   historique: Situation[];
   annee: number;
+  /** CU-572 : année en cours et années avec un versement signé, de la plus récente à la plus ancienne. */
+  annees: number[];
   versements: VersementAnnee[];
   totalDeductible: number;
   plafondRestant: number | null;
@@ -91,6 +102,10 @@ export class FiscaliteService {
   // withCredentials : le cookie de session part vers le gateway (autre adresse que l'écran, CU-417).
   situation(): Observable<SituationFiscale> {
     return this.http.get<SituationFiscale>(this.url, { withCredentials: true });
+  }
+
+  versements(annee: number): Observable<AnneeVersements> {
+    return this.http.get<AnneeVersements>(`${this.url}/versements/${annee}`, { withCredentials: true });
   }
 
   saisir(saisie: SaisieSituation): Observable<SituationFiscale> {

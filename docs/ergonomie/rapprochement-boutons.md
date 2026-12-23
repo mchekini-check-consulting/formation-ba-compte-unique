@@ -51,6 +51,7 @@ variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
 | Ma gestion et mes supports avant de signer | `/souscrire`, étapes « Ma gestion » et « Mes supports » | SOU-02 (CU-528) | Tunnel PER et assurance vie, après « Mon versement » ; « Modifier » du récapitulatif |
 | Profil investisseur | `/profil` | CU-10 | Menu, « Mon profil et sécurité » ; tunnel |
 | Reprendre l’avis d’imposition dans mon profil | `/situation-fiscale?import=avis` | CU-545, CU-570 | « Importer mon avis d’imposition (PDF) » du profil ; « Revenir à mon profil » après l’enregistrement (garde le produit d’une souscription) |
+| Choisir l’année de mes versements PER | `/situation-fiscale` | PER-08 (CU-572) | Liste « Année » de la carte « Mes versements PER » (année en cours par défaut) |
 | Livret A | `/livret-a` | CU-27 à CU-33 | Menu, espace, page publique |
 | Découvrir, puis souscrire | `/decouvrir`, `/souscrire` | CU-311, CU-331, CU-312, CU-330 | Cartes PER et assurance vie |
 | Arbitrer | `/arbitrage?contrat=<numéro>` | PER-12 (CU-319), AV-08 (CU-339) | Bouton « Arbitrer » des lignes de contrat (gestion libre) ; « Mes arbitrages » dans « Suivre mon contrat » |

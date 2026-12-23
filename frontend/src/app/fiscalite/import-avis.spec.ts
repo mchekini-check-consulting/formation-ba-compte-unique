@@ -83,7 +83,7 @@ function bibliotheques(ocr: SuiviOcr = { pages: [], lu: false }): Bibliotheques 
 function situation(modif: Partial<SituationFiscale> = {}): SituationFiscale {
   return {
     enVigueur: { plafondEuros: 4710, anneePlafond: 2026, tmi: 30, saisieLe: '2026-12-11T10:00:00+01:00', origine: 'AVIS_IMPOSITION', methode: 'TEXTE' },
-    historique: [], annee: 2026, versements: [], totalDeductible: 0, plafondRestant: 4710, economieEstimee: 0, message: null,
+    historique: [], annee: 2026, annees: [2026], versements: [], totalDeductible: 0, plafondRestant: 4710, economieEstimee: 0, message: null,
     information: 'estimation', apres70Ans: false, ...modif,
   };
 }

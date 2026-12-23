@@ -14,6 +14,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -60,9 +61,11 @@ import com.example.compteunique.profil.Reponses;
 public class Fiscalite {
 
 	public static final String INTERRUPTEUR = "situation-fiscale";
-	public static final String INFORMATION = "Ces montants sont une estimation. La déduction n'est pas automatique : "
-			+ "c'est vous qui la déclarez sur votre déclaration de revenus. Le plafond restant ne tient compte que de vos "
-			+ "versements chez Hi-Tech Bank.";
+	/** CU-572 : une année passée n'a pas de plafond restant. */
+	static final String INFORMATION_ANNEE_PASSEE = "Ces montants sont une estimation. La déduction n'est pas automatique : "
+			+ "c'est vous qui la déclarez sur votre déclaration de revenus.";
+	public static final String INFORMATION = INFORMATION_ANNEE_PASSEE
+			+ " Le plafond restant ne tient compte que de vos versements chez Hi-Tech Bank.";
 	public static final String MESSAGE_70_ANS = "À partir de 70 ans, vos versements sur le PER ne sont plus déductibles "
 			+ "de votre revenu imposable.";
 	public static final String MESSAGE_PLAFOND_NON_SAISI = "Vous n'avez pas saisi votre plafond d'épargne retraite : la "
@@ -120,7 +123,12 @@ public class Fiscalite {
 	/** Page « Ma situation fiscale ». */
 	public record Vue(Situation enVigueur, List<Situation> historique, int annee, List<VersementAnnee> versements,
 			BigDecimal totalDeductible, BigDecimal plafondRestant, BigDecimal economieEstimee, String message,
-			String information, boolean apres70Ans) {
+			String information, boolean apres70Ans, List<Integer> annees) {
+	}
+
+	/** CU-572 : versements PER signés d'une année proposée à la cliente (Vue.annees). */
+	public record AnneeVersements(int annee, List<VersementAnnee> versements, BigDecimal totalDeductible,
+			BigDecimal economieEstimee, String information) {
 	}
 
 	/**
@@ -343,6 +351,35 @@ public class Fiscalite {
 	}
 
 	/**
+	 * CU-572 : versements d'une année proposée ; toute autre année est refusée. Année passée : économie = somme des
+	 * économies des versements, chacune avec la TMI de sa signature (0 € sans TMI), jamais la TMI en vigueur.
+	 */
+	@Transactional(readOnly = true)
+	public AnneeVersements versements(String jetonSession, int annee) {
+		exigerActive();
+		UUID cliente = comptes.compteCourant(jetonSession).getCustomerId();
+		int enCours = dateMetier.aujourdhui().getYear();
+		if (!annees(cliente, enCours).contains(annee)) {
+			throw new DemandeRefusee(HttpStatus.NOT_FOUND,
+					"Vous n'avez pas de versement PER signé en " + annee + ". Choisissez une autre année.");
+		}
+		List<VersementPer> signes = signes(cliente, annee);
+		BigDecimal total = totalDeductible(signes);
+		boolean passee = annee != enCours;
+		BigDecimal economie = passee
+				? Arrondi.euros(signes.stream().map(VersementPer::getEconomieEstimee).reduce(BigDecimal.ZERO, BigDecimal::add))
+				: economieEnVigueur(total, enVigueur(cliente));
+		return new AnneeVersements(annee, affiches(signes), total, economie,
+				passee ? INFORMATION_ANNEE_PASSEE : INFORMATION);
+	}
+
+	/** Année en cours et années passées avec un versement signé, de la plus récente à la plus ancienne. */
+	private List<Integer> annees(UUID cliente, int enCours) {
+		return Stream.concat(Stream.of(enCours), versements.anneesSignees(cliente).stream().filter(a -> a < enCours))
+				.sorted(Comparator.reverseOrder()).toList();
+	}
+
+	/**
 	 * Nouvelle situation (D) : plafond positif ou nul, sans limite haute ; année de l'avis en cours ou précédente ; TMI de
 	 * la liste. Ajoutée à l'historique, jamais d'écrasement ; elle devient la valeur en vigueur.
 	 */
@@ -520,9 +557,29 @@ public class Fiscalite {
 
 	/** Décision 1 : parts déductibles consommées dans l'année (après remboursement), tous les PER signés de la cliente. */
 	private BigDecimal deductiblesSignes(UUID cliente, int annee) {
-		return versements
-				.findByCustomerIdAndAnneeAndStatutOrderByDateEncaissementAscIdAsc(cliente, annee, VersementPer.SIGNE)
-				.stream().map(VersementPer::getPartDeductible).reduce(BigDecimal.ZERO, BigDecimal::add);
+		return signes(cliente, annee).stream().map(VersementPer::getPartDeductible).reduce(BigDecimal.ZERO,
+				BigDecimal::add);
+	}
+
+	private List<VersementPer> signes(UUID cliente, int annee) {
+		return versements.findByCustomerIdAndAnneeAndStatutOrderByDateEncaissementAscIdAsc(cliente, annee,
+				VersementPer.SIGNE);
+	}
+
+	private static List<VersementAnnee> affiches(List<VersementPer> signes) {
+		return signes.stream()
+				.map(v -> new VersementAnnee(v.getDateEncaissement(), v.getNumeroContrat(), v.getMontant(),
+						v.getMontantRembourse(), v.getPartDeductible(), v.getPartNonDeductible()))
+				.toList();
+	}
+
+	private static BigDecimal totalDeductible(List<VersementPer> signes) {
+		return Arrondi.euros(signes.stream().map(VersementPer::getPartDeductible).reduce(BigDecimal.ZERO, BigDecimal::add));
+	}
+
+	/** Décision E : économie de l'année en cours, avec la TMI en vigueur. */
+	private static BigDecimal economieEnVigueur(BigDecimal total, Situation enVigueur) {
+		return enVigueur == null || enVigueur.tmi() == null ? zero() : economie(total, enVigueur.tmi());
 	}
 
 	static BigDecimal economie(BigDecimal deductible, int tmi) {
@@ -539,20 +596,13 @@ public class Fiscalite {
 		Situation enVigueur = enVigueur(cliente);
 		LocalDate aujourdhui = dateMetier.aujourdhui();
 		int annee = aujourdhui.getYear();
-		List<VersementAnnee> annee0 = versements
-				.findByCustomerIdAndAnneeAndStatutOrderByDateEncaissementAscIdAsc(cliente, annee, VersementPer.SIGNE)
-				.stream()
-				.map(v -> new VersementAnnee(v.getDateEncaissement(), v.getNumeroContrat(), v.getMontant(),
-						v.getMontantRembourse(), v.getPartDeductible(), v.getPartNonDeductible()))
-				.toList();
-		BigDecimal total = Arrondi.euros(
-				annee0.stream().map(VersementAnnee::partDeductible).reduce(BigDecimal.ZERO, BigDecimal::add));
+		List<VersementPer> signes = signes(cliente, annee);
+		BigDecimal total = totalDeductible(signes);
 		// Même règle que pour un versement du jour : 70 ans, plafond non saisi ou de l'année précédente.
 		Estimation reference = calculer(BigDecimal.ZERO, aujourdhui, naissance, enVigueur, total);
-		BigDecimal economie = enVigueur == null || enVigueur.tmi() == null ? zero()
-				: economie(total, enVigueur.tmi());
-		return new Vue(enVigueur, historique(cliente), annee, annee0, total, reference.plafondRestant(), economie,
-				reference.message(), INFORMATION, reference.motif() == Motif.APRES_70_ANS);
+		return new Vue(enVigueur, historique(cliente), annee, affiches(signes), total, reference.plafondRestant(),
+				economieEnVigueur(total, enVigueur), reference.message(), INFORMATION,
+				reference.motif() == Motif.APRES_70_ANS, annees(cliente, annee));
 	}
 
 	private static Estimation estimation(VersementPer v) {

@@ -34,6 +34,7 @@ import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.fiscalite.Fiscalite.AnneeVersements;
 import com.example.compteunique.fiscalite.Fiscalite.Estimation;
 import com.example.compteunique.fiscalite.Fiscalite.Import;
 import com.example.compteunique.fiscalite.Fiscalite.Motif;
@@ -305,6 +306,8 @@ class FiscaliteTest {
 					eq(VersementPer.SIGNE))).thenAnswer(i -> fiches.values().stream()
 							.filter(v -> v.estSigne() && v.getAnnee() == (int) i.getArgument(1))
 							.sorted(Comparator.comparing(VersementPer::getDateEncaissement)).toList());
+			when(versements.anneesSignees(CLIENTE)).thenAnswer(i -> fiches.values().stream()
+					.filter(VersementPer::estSigne).map(VersementPer::getAnnee).distinct().toList());
 		}
 
 		private void questionnaire(long plafond, int annee, int tmi) {
@@ -555,6 +558,92 @@ class FiscaliteTest {
 			assertThat(service.rembourser(CLIENTE, Origine.SOUSCRIPTION, "inconnu", euros("1"))).isFalse();
 			when(fonctionnalites.etats()).thenReturn(Map.of(Fiscalite.INTERRUPTEUR, false));
 			assertThat(service.rembourser(CLIENTE, Origine.SOUSCRIPTION, "1", euros("9000"))).isFalse();
+		}
+
+		private static final ZonedDateTime LE_2_JANVIER_2027 = ZonedDateTime.of(2027, 1, 2, 10, 0, 0, 0, DateMetier.PARIS);
+
+		@Test
+		@DisplayName("CU-572 : exemple du PO : TMI de chaque versement, remboursement en janvier, puis nouvelle TMI de 41 %")
+		void anneePassee() {
+			saisir("800", 2026, 30);
+			verser("v1", "PER-A", "1000");
+			saisir("1300", 2026, 11);
+			verser("v2", "PER-A", "500");
+			maintenant.set(LE_2_JANVIER_2027);
+
+			assertThat(service.situation("jeton").annee()).isEqualTo(2027);
+			assertThat(service.situation("jeton").versements()).isEmpty();
+			assertThat(service.situation("jeton").annees()).containsExactly(2027, 2026);
+			assertThat(annee2026("1300", "295").versements()).hasSize(2);
+
+			service.rembourser(CLIENTE, Origine.VERSEMENT_LIBRE, "v1", euros("500"));
+			assertThat(annee2026("1000", "205").versements()).anySatisfy(v -> {
+				assertThat(v.montant()).isEqualByComparingTo("1000");
+				assertThat(v.montantRembourse()).isEqualByComparingTo("500");
+				assertThat(v.partDeductible()).isEqualByComparingTo("500");
+				assertThat(v.partNonDeductible()).isEqualByComparingTo("0");
+			});
+
+			saisir("9000", 2027, 41);
+			annee2026("1000", "205");
+			service.rembourser(CLIENTE, Origine.VERSEMENT_LIBRE, "v1", euros("1000")); // remboursé en totalité
+			annee2026("500", "55");
+		}
+
+		private AnneeVersements annee2026(String total, String economie) {
+			AnneeVersements annee = service.versements("jeton", 2026);
+			assertThat(annee.annee()).isEqualTo(2026);
+			assertThat(annee.totalDeductible()).isEqualByComparingTo(total);
+			assertThat(annee.economieEstimee()).isEqualByComparingTo(economie);
+			assertThat(annee.information()).isEqualTo("Ces montants sont une estimation. La déduction n'est pas automatique : "
+					+ "c'est vous qui la déclarez sur votre déclaration de revenus.");
+			return annee;
+		}
+
+		@Test
+		@DisplayName("CU-572 : versement sans TMI enregistrée → économie de 0 € pour ce versement, sans erreur")
+		void anneePasseeSansTmi() {
+			reprendre("sans", "100", LE_29_11, NEE_EN_1980);
+			saisir("5000", 2026, 30);
+			verser("avec", "PER-A", "200");
+			maintenant.set(LE_2_JANVIER_2027);
+
+			assertThat(annee2026("200", "60").versements()).hasSize(2);
+		}
+
+		@Test
+		@DisplayName("CU-572 : année en cours comme sur la page (TMI en vigueur) ; versement signé en 2027 dans 2027 seulement")
+		void anneeEnCours() {
+			saisir("5000", 2026, 11);
+			verser("v1", "PER-A", "2000");
+			Vue vue = saisir("5000", 2026, 30);
+
+			AnneeVersements annee = service.versements("jeton", 2026);
+			assertThat(annee.versements()).isEqualTo(vue.versements());
+			assertThat(annee.totalDeductible()).isEqualTo(vue.totalDeductible());
+			assertThat(annee.economieEstimee()).isEqualTo(vue.economieEstimee()).isEqualByComparingTo("600");
+			assertThat(annee.information()).isEqualTo(Fiscalite.INFORMATION);
+
+			maintenant.set(LE_2_JANVIER_2027);
+			reprendre("2027", "300", LE_2_JANVIER_2027, NEE_EN_1980);
+			assertThat(service.situation("jeton").versements()).singleElement()
+					.satisfies(v -> assertThat(v.montant()).isEqualByComparingTo("300"));
+			assertThat(service.versements("jeton", 2026).versements()).hasSize(1);
+		}
+
+		@Test
+		@DisplayName("CU-572 : année sans versement, future ou seulement estimée → refusée ; une seule année : l'année en cours")
+		void anneeRefusee() {
+			service.estimer(CLIENTE, NEE_EN_1980, Origine.VERSEMENT_LIBRE, "e", "PER-A", euros("100"), LocalDate.of(2024, 5, 2));
+			reprendre("2027", "300", LE_2_JANVIER_2027, NEE_EN_1980); // date métier ramenée en arrière (recette)
+
+			assertThat(service.situation("jeton").annees()).containsExactly(2026);
+			for (int annee : new int[] { 2024, 2027 }) {
+				assertThatThrownBy(() -> service.versements("jeton", annee)).isInstanceOf(DemandeRefusee.class)
+						.hasMessage("Vous n'avez pas de versement PER signé en " + annee + ". Choisissez une autre année.");
+			}
+			when(fonctionnalites.etats()).thenReturn(Map.of(Fiscalite.INTERRUPTEUR, false));
+			assertThatThrownBy(() -> service.versements("jeton", 2026)).hasMessage(Fiscalite.INDISPONIBLE);
 		}
 
 		private Vue saisir(String plafond, Integer annee, Integer tmi) {

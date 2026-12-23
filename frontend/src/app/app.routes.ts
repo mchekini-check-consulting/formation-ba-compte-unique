@@ -193,7 +193,7 @@ const PAGES_DE_L_ESPACE: Routes = [
     loadComponent: () => import('./documents/document-page').then((m) => m.DocumentPage),
     data: ariane({ rubrique: 'Documents', page: 'Mon document signé', retour: { libelle: 'Mes documents', lien: '/espace', fragment: 'documents' } }),
   },
-  // PER-08 (CU-315) : plafond d'épargne retraite et TMI, historique daté, part déductible des versements PER de l'année.
+  // PER-08 (CU-315) : plafond d'épargne retraite et TMI, historique daté, part déductible des versements PER, année par année (CU-572).
   // Ouverte depuis le suivi d'un PER, l'invitation des récapitulatifs et « Mon profil » (décision A du 04/12/2026).
   {
     path: 'situation-fiscale',

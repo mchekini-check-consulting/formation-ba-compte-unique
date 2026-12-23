@@ -32,6 +32,10 @@ interface VersementPerRepository extends JpaRepository<VersementPer, Long> {
 	@Query("select v from VersementPer v where v.origine = :origine and v.statut = 'SIGNE' and v.montantRembourse > 0")
 	List<VersementPer> rembourses(@Param("origine") String origine);
 
+	/** CU-572 : années d'encaissement avec au moins un versement signé de la cliente. */
+	@Query("select distinct v.annee from VersementPer v where v.customerId = :cliente and v.statut = 'SIGNE'")
+	List<Integer> anneesSignees(@Param("cliente") UUID cliente);
+
 	List<VersementPer> findByCustomerIdAndAnneeAndStatutOrderByDateEncaissementAscIdAsc(UUID customerId, int annee,
 			String statut);
 

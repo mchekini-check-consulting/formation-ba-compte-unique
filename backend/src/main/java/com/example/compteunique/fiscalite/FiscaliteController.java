@@ -19,6 +19,7 @@ import com.example.compteunique.compte.ClienteNonConnecteeException;
 import com.example.compteunique.compte.CompteInaccessibleException;
 import com.example.compteunique.connexion.ConnexionController;
 import com.example.compteunique.fiscalite.BaremesImpot.Tranche;
+import com.example.compteunique.fiscalite.Fiscalite.AnneeVersements;
 import com.example.compteunique.fiscalite.Fiscalite.Import;
 import com.example.compteunique.fiscalite.Fiscalite.Saisie;
 import com.example.compteunique.fiscalite.Fiscalite.SaisieRefusee;
@@ -30,6 +31,7 @@ import com.example.compteunique.fiscalite.Fiscalite.Vue;
 // CU-545 (PER-26) : POST /situation-fiscale/avis : {plafondEuros, anneePlafond, tmi, methode} lus sur l'avis dans le
 // navigateur et confirmés (aucun autre champ accepté) ; GET /situation-fiscale/bareme/{anneeRevenus} : tranches du barème
 // (404 si l'année n'est pas dans le paramètre), pour calculer la TMI dans le navigateur.
+// CU-572 : GET /situation-fiscale/versements/{annee} : versements PER d'une année proposée (404 et message sinon).
 // Refus : {message, champs} ; 409 tant que l'interrupteur « situation-fiscale » est désactivé.
 @RestController
 @RequestMapping("/situation-fiscale")
@@ -51,6 +53,12 @@ public class FiscaliteController {
 	@GetMapping
 	public Vue situation(@CookieValue(name = COOKIE, required = false) String jetonSession) {
 		return service.situation(jetonSession);
+	}
+
+	@GetMapping("/versements/{annee}")
+	public AnneeVersements versements(@CookieValue(name = COOKIE, required = false) String jetonSession,
+			@PathVariable int annee) {
+		return service.versements(jetonSession, annee);
 	}
 
 	@PostMapping

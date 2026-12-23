@@ -5,7 +5,7 @@ import { By } from '@angular/platform-browser';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { vi } from 'vitest';
 import { ImportAvis } from './import-avis';
-import { SituationFiscale } from './fiscalite';
+import { AnneeVersements, SituationFiscale } from './fiscalite';
 import { PLAFOND_ELEVE, SituationFiscalePage } from './situation-fiscale-page';
 
 const URL = '/api/backend/situation-fiscale';
@@ -20,6 +20,7 @@ function situation(modif: Partial<SituationFiscale> = {}): SituationFiscale {
       { plafondEuros: 4000, anneePlafond: 2025, tmi: 11, saisieLe: '2026-01-10T09:00:00Z', origine: 'QUESTIONNAIRE' },
     ],
     annee: 2026,
+    annees: [2026],
     versements: [{ dateEncaissement: '2026-12-02', numeroContrat: 'PER-1', montant: 3000, partDeductible: 3000, partNonDeductible: 0 }],
     totalDeductible: 3000, plafondRestant: 2000, economieEstimee: 330, message: null, information: INFORMATION, ...modif,
   };
@@ -280,5 +281,124 @@ describe('SituationFiscalePage (PER-08, CU-315)', () => {
     expect(texte(page, 'date-saisie')).toBe('11/12/2026 (avis d’imposition)');
     const origines = [...page.querySelectorAll('[data-test="historique"] tbody tr td:last-child')].map((c) => c.textContent?.trim());
     expect(origines).toEqual(['Avis d’imposition (texte)', 'Avis d’imposition (image)', 'Saisie']);
+  });
+});
+
+describe('CU-572 : versements PER des années passées', () => {
+  const EXPLICATION = 'Économie estimée avec la TMI enregistrée à chaque versement.';
+  const enJanvier = () => situation({
+    annee: 2027, annees: [2027, 2026, 2025], versements: [], totalDeductible: 0, plafondRestant: 2000, economieEstimee: 0,
+    message: 'Estimation calculée avec votre plafond 2026.',
+  });
+  const passee = (annee: number, modif: Partial<AnneeVersements> = {}): AnneeVersements => ({
+    annee, totalDeductible: 1000, economieEstimee: 205, information: 'Ces montants sont une estimation.',
+    versements: [
+      { dateEncaissement: `${annee}-12-02`, numeroContrat: 'PER-1', montant: 1000, montantRembourse: 500, partDeductible: 500, partNonDeductible: 0 },
+      { dateEncaissement: `${annee}-12-03`, numeroContrat: 'PER-1', montant: 500, montantRembourse: 0, partDeductible: 500, partNonDeductible: 0 },
+    ], ...modif,
+  });
+  const montantLu = (page: HTMLElement, test: string) => texte(page, test)?.replace(/\s/g, ' ');
+  const liste = (page: HTMLElement) => page.querySelector<HTMLSelectElement>('#annee-versements')!;
+
+  afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  it('année en cours par défaut, années de la plus récente à la plus ancienne ; une seule année : la liste reste', async () => {
+    const { page } = await chargee(enJanvier());
+    expect([...liste(page).options].map((o) => o.text)).toEqual(['2027', '2026', '2025']);
+    expect(liste(page).value).toBe('2027');
+    expect(page.querySelector('label[for="annee-versements"]')?.textContent).toContain('Année');
+    expect(texte(page, 'aucun-versement')).toBe('Aucun versement PER signé en 2027.');
+    expect(texte(page, 'explication-tmi')).toBeUndefined();
+    TestBed.resetTestingModule();
+    const seule = await chargee();
+    expect([...liste(seule.page).options].map((o) => o.text)).toEqual(['2026']);
+  });
+
+  it('année passée : versements, parts, « Remboursé en partie », total et économie ; ni plafond restant ni message', async () => {
+    const { page, http, rafraichir } = await chargee(enJanvier());
+    choisir(liste(page), '2026');
+    await rafraichir();
+    expect(element(page, 'versements')).toBeNull();
+    const demande = http.expectOne(`${URL}/versements/2026`);
+    expect(demande.request.withCredentials).toBe(true);
+    demande.flush(passee(2026));
+    await rafraichir();
+    expect(page.querySelector('[data-test="annee"] h2')?.textContent).toBe('Mes versements PER 2026');
+    expect(page.querySelector('[data-test="versements"] caption')?.textContent).toBe('Versements signés en 2026');
+    expect(texte(page, 'versements')).toContain('Remboursé en partie : 500,00');
+    expect(montantLu(page, 'total-deductible')).toBe('1 000,00 €');
+    expect(montantLu(page, 'economie')).toBe('205,00 €');
+    expect(page.querySelector('[data-test="annee"]')?.textContent).toContain('Économie d\'impôt estimée (estimation)');
+    expect(texte(page, 'explication-tmi')).toBe(EXPLICATION);
+    expect(texte(page, 'information-fiscale')).toBe('Ces montants sont une estimation.');
+    expect(element(page, 'plafond-restant')).toBeNull();
+    expect(element(page, 'message-fiscal')).toBeNull();
+    expect(texte(page, 'annonce-annee')).toBe('Versements PER de 2026 affichés.');
+
+    // Retour à l'année en cours : plafond restant et message de nouveau affichés, sans nouvelle demande.
+    choisir(liste(page), '2027');
+    await rafraichir();
+    expect(montantLu(page, 'plafond-restant')).toBe('2 000,00 €');
+    expect(texte(page, 'message-fiscal')).toContain('votre plafond 2026');
+    expect(element(page, 'explication-tmi')).toBeNull();
+    expect(texte(page, 'annonce-annee')).toBe('Versements PER de 2027 affichés.');
+  });
+
+  it('changements rapides : seule la dernière année choisie s’affiche', async () => {
+    const { page, http, rafraichir } = await chargee(enJanvier());
+    choisir(liste(page), '2026');
+    const premiere = http.expectOne(`${URL}/versements/2026`);
+    choisir(liste(page), '2025');
+    http.expectOne(`${URL}/versements/2025`).flush(passee(2025));
+    if (!premiere.cancelled) {
+      premiere.flush(passee(2026));
+    }
+    await rafraichir();
+    expect(liste(page).value).toBe('2025');
+    expect(page.querySelector('[data-test="versements"] caption')?.textContent).toBe('Versements signés en 2025');
+
+    choisir(liste(page), '2026');
+    const enRetard = http.expectOne(`${URL}/versements/2026`);
+    choisir(liste(page), '2027');
+    if (!enRetard.cancelled) {
+      enRetard.flush(passee(2026));
+    }
+    await rafraichir();
+    expect(texte(page, 'aucun-versement')).toBe('Aucun versement PER signé en 2027.');
+  });
+
+  it('année refusée ou illisible : message et « Réessayer » dans la carte des versements seulement ; formulaire gardé', async () => {
+    const { page, http, rafraichir } = await chargee(enJanvier());
+    saisir(page.querySelector<HTMLInputElement>('#plafond')!, '6000');
+    choisir(liste(page), '2026');
+    http.expectOne(`${URL}/versements/2026`).flush({ message: 'Vous n\'avez pas de versement PER signé en 2026. Choisissez une autre année.' }, { status: 404, statusText: 'Absent' });
+    await rafraichir();
+    const carte = page.querySelector('[data-test="annee"]')!;
+    expect(carte.querySelector('[role="alert"]')?.textContent).toContain('Choisissez une autre année.');
+    expect(element(page, 'total-deductible')).toBeNull();
+    expect(element(page, 'en-vigueur')).not.toBeNull();
+    element(page, 'reessayer-annee')!.click();
+    http.expectOne(`${URL}/versements/2026`).flush(null, { status: 503, statusText: 'Indisponible' });
+    await rafraichir();
+    expect(carte.querySelector('[role="alert"]')?.textContent).toContain('n’ont pas pu être chargés. Réessayez.');
+    element(page, 'reessayer-annee')!.click();
+    http.expectOne(`${URL}/versements/2026`).flush(passee(2026));
+    await rafraichir();
+    expect(carte.querySelector('[role="alert"]')).toBeNull();
+    expect(montantLu(page, 'economie')).toBe('205,00 €');
+    expect(page.querySelector<HTMLInputElement>('#plafond')!.value).toBe('6000');
+  });
+
+  it('situation enregistrée pendant une année passée : la page revient à l’année en cours', async () => {
+    const { page, http, rafraichir } = await chargee(enJanvier());
+    choisir(liste(page), '2026');
+    http.expectOne(`${URL}/versements/2026`).flush(passee(2026));
+    await rafraichir();
+    element(page, 'formulaire')!.dispatchEvent(new Event('submit'));
+    http.expectOne({ method: 'POST', url: URL }).flush(enJanvier());
+    await rafraichir();
+    expect(liste(page).value).toBe('2027');
+    expect(element(page, 'plafond-restant')).not.toBeNull();
+    expect(element(page, 'explication-tmi')).toBeNull();
   });
 });
