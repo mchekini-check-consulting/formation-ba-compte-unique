@@ -499,11 +499,20 @@ describe('SouscriptionPage : saisie en cours liée à la cliente (CU-571)', () =
     expect((await rouvrir(enSignature())).textContent).toContain('500');
   });
 
-  it('contrat signé : la saisie gardée en mémoire est effacée', async () => {
-    await saisirEnTantQue('CLIENTE1', 'PER');
-    expect(TestBed.inject(BrouillonSouscription).lire('CLIENTE1', 'PER')?.montant).toBe('777');
-    await rouvrir(etat({ etape: 'SIGNEE', numeroContrat: 'PER-1A2B3C4D', montant: 777 }));
-    expect(TestBed.inject(BrouillonSouscription).lire('CLIENTE1', 'PER')).toBeUndefined();
+  it.each<Produit>(['PER', 'AV'])('%s : signature du contrat : la saisie gardée en mémoire est effacée', async (produit) => {
+    const saisie = () => TestBed.inject(BrouillonSouscription).lire('CLIENTE1', produit);
+    const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ produit, codeEnvoyeLe: '2026-12-23T10:00:00+01:00' }), produit);
+    TestBed.inject(BrouillonSouscription).garder('CLIENTE1', produit, { montant: '777', origineFonds: 'REVENUS', precision: '', lignes: [] });
+    saisir(page.querySelector<HTMLInputElement>('[data-test="formulaire-code"] input')!, '123456');
+    await rafraichir();
+    expect(saisie()?.montant).toBe('777');
+
+    page.querySelector<HTMLFormElement>('[data-test="formulaire-code"]')!.dispatchEvent(new Event('submit'));
+    http.expectOne(`${base}/signature`).flush(etat({ produit, etape: 'SIGNEE', numeroContrat: `${produit}-1A2B3C4D`, montant: 500 }));
+    await rafraichir();
+
+    expect(page.querySelector('[data-test="signee"]')).not.toBeNull();
+    expect(saisie()).toBeUndefined();
   });
 });
 
