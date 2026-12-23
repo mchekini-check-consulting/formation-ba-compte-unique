@@ -23,6 +23,8 @@ public class EvenementSecurite {
 	public static final String DOUBLON_DETECTE = "DOUBLON_DETECTE";
 	/** CU-9 : nouvelle ouverture renvoyée vers le dossier en cours de la même personne. */
 	public static final String REPRISE_DOSSIER = "REPRISE_DOSSIER";
+	/** CU-573 : reprise d'un dossier refusée (sanctions, pièce ou selfie) ; le dossier n'a pas changé. */
+	public static final String REPRISE_REFUSEE = "REPRISE_REFUSEE";
 	/** CU-9 : dossier annulé après 30 jours sans action de la cliente. */
 	public static final String ANNULATION_INACTIVITE = "ANNULATION_INACTIVITE";
 

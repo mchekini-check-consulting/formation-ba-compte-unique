@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { choisirScenario } from '../outils-test/scenarios';
 import { AnnulationControles, CAS_DE_TEST, EtapeIdentite } from './etape-identite';
+import { MESSAGE_REPRISE_INDISPONIBLE } from './dossier';
 import { IDENTITE_EXEMPLE } from './exemple';
 import { Identite, MESSAGE_ANNULATION } from './regles';
 
@@ -233,41 +234,61 @@ describe('EtapeIdentite', () => {
     expect(page.textContent).not.toContain('Motif');
   });
 
-  it('CU-9 : ouverture en cours, « Reprendre » enregistre la saisie sur le dossier existant et continue', async () => {
+  const enCours = (reference: string, etape: string) => ({
+    code: 'OUVERTURE_EN_COURS',
+    message: 'Vous avez déjà une ouverture de compte en cours. Reprenez-la.',
+    reprise: { reference, etape },
+    conseiller: null,
+  });
+  /** « Reprendre » une ouverture sans accès direct à la signature : réponse du serveur aux contrôles de la reprise. */
+  const reprendre = async () => {
     let reprise: unknown;
     fixture.componentInstance.reprise.subscribe((r) => (reprise = r));
-    await refuser({
-      code: 'OUVERTURE_EN_COURS',
-      message: 'Vous avez déjà une ouverture de compte en cours. Reprenez-la.',
-      reprise: { reference: 'dossier-existant', etape: 'IDENTITE' },
-      conseiller: null,
-    });
+    await choisirCas('Test PEP');
+    await refuser(enCours('reprise-1', 'IDENTITE'));
     expect(page.querySelector('h2')?.textContent).toBe('Ouverture déjà en cours');
-
     page.querySelector<HTMLButtonElement>('button.pbtn')!.click();
     await fixture.whenStable();
-
-    expect(reprise).toEqual({ reference: 'dossier-existant', etape: 'IDENTITE' });
-    http.expectOne('/api/backend/dossiers/dossier-existant/identite').flush({ ...DOSSIER, reference: 'dossier-existant' });
-    http.expectOne(SANCTIONS).flush({ resultat: 'AUCUNE_CORRESPONDANCE', suite: 'POURSUIVRE', message: null });
-    http.expectOne('/api/backend/dossiers/dossier-existant/controles').flush(DOSSIER);
-    await fixture.whenStable();
-    expect(validee).toEqual(IDENTITE_EXEMPLE);
+    const requete = http.expectOne('/api/backend/dossiers/reprise-1/reprise/controles');
+    expect(requete.request.body).toEqual({ casDeTest: 'PEP' });
+    return { requete, reprise: () => reprise };
+  };
+  const reponseReprise = (suite: string, dossierAnnule = false) => ({
+    suite, motif: null, message: suite === 'ANNULER' ? 'Refus' : null, dossierAnnule, etape: null,
+    controles: suite === 'ANNULER' ? { sanctions: 'OK', pep: 'NOK' } : null,
   });
 
-  it("CU-9 : un dossier qui attend la banque se reprend au suivi de l'ouverture, sans nouvelle saisie", async () => {
+  it('CU-573 : « Reprendre » passe par une reprise : contrôles par le serveur, rien n’est envoyé sur le dossier', async () => {
+    const { requete, reprise } = await reprendre();
+    requete.flush(reponseReprise('POURSUIVRE'));
+    await fixture.whenStable();
+    expect(reprise()).toEqual({ reference: 'reprise-1', etape: 'IDENTITE' });
+    expect(validee).toEqual(IDENTITE_EXEMPLE);
+    http.expectNone(SANCTIONS);
+  });
+
+  it('CU-573 : contrôle positif pendant une reprise, dossier annulé ou inchangé selon le serveur', async () => {
+    const { requete } = await reprendre();
+    requete.flush(reponseReprise('ANNULER'));
+    expect(annulation).toEqual({ message: 'Refus', controles: { sanctions: 'OK', pep: 'NOK' }, dossierInchange: true });
+    expect(validee).toBeUndefined();
+  });
+
+  it('CU-573 : service sans réponse (ou sans adresse en préproduction et production) : message clair, dossier inchangé', async () => {
+    const { requete, reprise } = await reprendre();
+    requete.flush('', { status: 503, statusText: 'Indisponible' });
+    await fixture.whenStable();
+    expect(page.querySelector('[role=alert]')?.textContent).toBe(MESSAGE_REPRISE_INDISPONIBLE);
+    expect(reprise()).toBeUndefined();
+  });
+
+  it('CU-573 : même pièce, même identité, code déjà demandé : signature directe, sans nouvelle vérification', async () => {
     let reprise: unknown;
     fixture.componentInstance.reprise.subscribe((r) => (reprise = r));
-    await refuser({
-      code: 'OUVERTURE_EN_COURS',
-      message: 'Vous avez déjà une ouverture de compte en cours. Reprenez-la.',
-      reprise: { reference: 'dossier-signe', etape: 'OUVERTURE' },
-      conseiller: null,
-    });
+    await refuser(enCours('dossier-1', 'SIGNATURE'));
     page.querySelector<HTMLButtonElement>('button.pbtn')!.click();
     await fixture.whenStable();
-    expect(reprise).toEqual({ reference: 'dossier-signe', etape: 'OUVERTURE' });
-    http.expectNone('/api/backend/dossiers/dossier-signe/identite');
+    expect(reprise).toEqual({ reference: 'dossier-1', etape: 'SIGNATURE' });
   });
 
   it('un autre conflit que le doublon reste « Vérification impossible »', async () => {

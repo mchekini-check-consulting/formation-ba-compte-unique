@@ -1,7 +1,7 @@
 package com.example.compteunique.dossier;
 
 // CU-9 : nouvelle ouverture refusée pour une personne déjà connue. Seule une ouverture en cours
-// donne la référence du dossier existant, pour que la cliente le reprenne.
+// donne une référence, celle de la reprise ou du dossier à signer (CU-573), pour que la cliente le reprenne.
 public class OuvertureRefuseeException extends RuntimeException {
 
 	private static final long serialVersionUID = 1L;
@@ -29,9 +29,12 @@ public class OuvertureRefuseeException extends RuntimeException {
 		}
 	}
 
-	/** Où reprendre un dossier en cours : saisie de l'identité, signature (CU-573), ou suivi de l'ouverture du compte. */
+	/**
+	 * Où reprendre un dossier en cours (CU-573). Au refus : IDENTITE (reprise : contrôles, pièce et selfie) ou SIGNATURE.
+	 * Après le selfie d'une reprise : QUESTIONS (étape 4), SIGNATURE, ou OUVERTURE (suivi, convention déjà signée).
+	 */
 	public enum EtapeReprise {
-		IDENTITE, SIGNATURE, OUVERTURE
+		IDENTITE, QUESTIONS, SIGNATURE, OUVERTURE
 	}
 
 	private final transient Refus refus;

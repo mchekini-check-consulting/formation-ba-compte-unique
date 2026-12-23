@@ -17,6 +17,8 @@ export interface SignatureReponse {
   codesFaux: number;
   essaisRestants: number;
   nouveauCodePossible: boolean;
+  /** CU-573 : reprise validée, l'ancien code n'est plus accepté ; le nouveau est demandé dès l'affichage. */
+  codeAEnvoyer: boolean;
   motifAnnulation: string | null;
   signeeLe: string | null;
   convention: string;

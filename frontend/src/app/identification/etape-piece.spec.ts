@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { choisirScenario } from '../outils-test/scenarios';
 import { EtapePiece } from './etape-piece';
+import { MESSAGE_REPRISE_INDISPONIBLE, MESSAGE_REPRISE_TERMINEE } from './dossier';
 import { IDENTITE_EXEMPLE } from './exemple';
 import { MESSAGE_ANNULATION, MESSAGE_INDISPONIBLE } from './regles';
 
@@ -62,6 +63,25 @@ describe('EtapePiece', () => {
     expect(page.querySelector('[role=alert]')?.textContent).toContain('Format non accepté');
     expect(page.querySelector<HTMLButtonElement>('.actions .pbtn:not(.ghost)')!.disabled).toBe(true);
     http.expectNone(URL);
+  });
+
+  it('CU-573 : reprise, pièce vérifiée par le serveur ; refus et reprise plus valable', async () => {
+    const REPRISE = '/api/backend/dossiers/dossier-1/reprise/piece';
+    fixture.componentRef.setInput('reprise', true);
+    await choisir(fichier('recto.jpg', 'image/jpeg', 1000));
+    await envoyer();
+    http.expectOne(REPRISE).flush('', { status: 503, statusText: 'Indisponible' });
+    await fixture.whenStable();
+    expect(page.querySelector('[role=alert]')?.textContent).toContain(MESSAGE_REPRISE_INDISPONIBLE);
+    await envoyer();
+    http.expectOne(REPRISE).flush('', { status: 409, statusText: 'Conflict' });
+    await fixture.whenStable();
+    expect(page.querySelector('[role=alert]')?.textContent).toContain(MESSAGE_REPRISE_TERMINEE);
+    await envoyer();
+    const requete = http.expectOne(REPRISE);
+    expect(requete.request.body).toEqual({ code: 'PIECE_CONFORME_A_LA_SAISIE' });
+    requete.flush(reponse('POURSUIVRE', null, null));
+    expect(validee).toBe(true);
   });
 
   it('envoie la pièce avec la saisie et passe à la suite', async () => {

@@ -14,17 +14,17 @@
       }
       @case ('OUVERTURE_EN_COURS') {
         @if (r.reprise) {
-          <button type="button" class="pbtn bloc" (click)="reprendre()">Reprendre mon ouverture</button>
+          <button type="button" class="pbtn bloc" [disabled]="enCours()" (click)="reprendre()">Reprendre mon ouverture</button>
         }
       }
     }
   </section>
-} @else if (indisponible()) {
+} @else if (indisponible(); as message) {
   <section class="ident carte" aria-labelledby="titre-indisponible">
     <h2 id="titre-indisponible">Vérification impossible</h2>
     <div class="status"><span>Statut du dossier</span><span class="pill wait">En cours de vérification</span></div>
-    <div class="notice warn" role="alert">Vérification impossible, réessayez plus tard. Rien n'a été créé ni débité.</div>
-    <button type="button" class="pbtn ghost bloc" (click)="indisponible.set(false)">Réessayer plus tard</button>
+    <div class="notice warn" role="alert">{{ message }}</div>
+    <button type="button" class="pbtn ghost bloc" (click)="indisponible.set(null)">Réessayer plus tard</button>
   </section>
 } @else {
 <section class="ident idform">

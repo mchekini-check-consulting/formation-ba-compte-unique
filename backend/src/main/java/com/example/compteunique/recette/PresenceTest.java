@@ -3,6 +3,7 @@ package com.example.compteunique.recette;
 import java.time.OffsetDateTime;
 import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -11,6 +12,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 import com.example.compteunique.dossier.Categories.StatutDossier;
 import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.dossier.RepriseDossierRepository;
+import com.example.compteunique.dossier.ReprisesDossier;
 import com.example.compteunique.logging.Loggable;
 
 /**
@@ -29,11 +32,14 @@ public class PresenceTest {
 
 	private final BouchonSelfie bouchon;
 	private final DossierRepository dossiers;
+	private final RepriseDossierRepository reprises;
 	private final JournalRecette journal;
 
-	public PresenceTest(BouchonSelfie bouchon, DossierRepository dossiers, JournalRecette journal) {
+	public PresenceTest(BouchonSelfie bouchon, DossierRepository dossiers, RepriseDossierRepository reprises,
+			JournalRecette journal) {
 		this.bouchon = bouchon;
 		this.dossiers = dossiers;
+		this.reprises = reprises;
 		this.journal = journal;
 	}
 
@@ -67,8 +73,13 @@ public class PresenceTest {
 		if (references.isEmpty()) {
 			return List.of();
 		}
-		return dossiers.findByReferenceInAndStatut(references, StatutDossier.EN_COURS_DE_VERIFICATION).stream()
-				.map(d -> new DossierEnAttente(d.getReference(), d.getSaisiLe()))
+		// CU-573 : une reprise attend aussi le selfie, sous sa propre référence.
+		return Stream.concat(
+				dossiers.findByReferenceInAndStatut(references, StatutDossier.EN_COURS_DE_VERIFICATION).stream()
+						.map(d -> new DossierEnAttente(d.getReference(), d.getSaisiLe())),
+				reprises.findByReferenceInAndCreeeLeAfter(references,
+						OffsetDateTime.now().minus(ReprisesDossier.VALIDITE)).stream()
+						.map(r -> new DossierEnAttente(r.getReference(), r.getCreeeLe())))
 				.sorted(Comparator.comparing(DossierEnAttente::commenceLe,
 						Comparator.nullsLast(Comparator.reverseOrder())))
 				.toList();

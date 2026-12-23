@@ -15,6 +15,7 @@ function signature(etat: SignatureReponse['etat'], autres: Partial<SignatureRepo
     codesFaux: 0,
     essaisRestants: 3,
     nouveauCodePossible: false,
+    codeAEnvoyer: false,
     motifAnnulation: null,
     signeeLe: null,
     convention: 'Convention de compte courant Hi-Tech Bank',
@@ -94,6 +95,18 @@ describe('EtapeSignature (CU-12)', () => {
     // D4 : les codes du bouchon Docusign sont rappelés sur /test/scenarios, plus dans l'écran.
     expect(page.textContent).not.toContain('111111');
     expect(localStorage.getItem(CLE_DOSSIER_EN_SIGNATURE)).toBeNull(); // CU-573
+  });
+
+  it('CU-573 : après une reprise validée, le nouveau code est demandé dès l’affichage ; en cas d’échec, message et bouton', async () => {
+    await ouvrir(signature('A_SIGNER', { codeAEnvoyer: true }));
+    http.expectOne(DOCUSIGN).flush('', { status: 500, statusText: 'Erreur' });
+    await fixture.whenStable();
+    expect(page.querySelector('[role="alert"]')?.textContent).toContain(MESSAGE_INDISPONIBLE);
+    await cliquer('Recevoir mon code par SMS');
+    http.expectOne(DOCUSIGN).flush({ enveloppeId: 'env-1', resultat: 'ENVELOPPE_ENVOYEE', message: '' });
+    http.expectOne(`${BACKEND}/enveloppe`).flush(signature('ENVOYEE'));
+    await fixture.whenStable();
+    expect(page.querySelector('#code-signature')).not.toBeNull();
   });
 
   it('signe avec le bon code et passe à la suite', async () => {

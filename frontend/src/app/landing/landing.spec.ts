@@ -42,7 +42,7 @@ describe('Landing', () => {
   const avancer = async () => {
     const etape = etapeIdentification();
     if (etape) {
-      etape.valide.emit(IDENTITE_EXEMPLE);
+      etape.valide.emit(etape instanceof EtapeSelfie ? null : IDENTITE_EXEMPLE);
       await fixture.whenStable();
     } else {
       await cliquer('.pv.on .pbtn:not(.ghost)');
@@ -205,22 +205,45 @@ describe('Landing', () => {
     expect(pastilles[1].classList).toContain('ok');
   });
 
-  it('CU-9 : reprend un dossier en cours à la saisie, sur la référence existante', async () => {
+  /** CU-573 : reprise acceptée par le serveur à l'étape 1 ; l'écran est à la pièce. */
+  const reprendre = async () => {
     await cliquer('.top .btn.p');
-    etapeIdentification().reprise.emit({ reference: 'dossier-existant', etape: 'IDENTITE' });
-    await fixture.whenStable();
-    expect(etapeVisible()?.querySelector('h2')?.textContent).toBe('Mon identité');
-    expect(etapeIdentification().dossierId()).toBe('dossier-existant');
+    etapeIdentification().reprise.emit({ reference: 'reprise-1', etape: 'IDENTITE' });
+    await avancer();
+    return fixture.debugElement.query(By.directive(EtapePiece)).componentInstance as EtapePiece;
+  };
+
+  it('CU-573 : une reprise passe par la pièce et le selfie, puis l’étape donnée par le serveur', async () => {
+    for (const [etape, numero] of [['QUESTIONS', 4], ['SIGNATURE', 5], ['OUVERTURE', 6]] as const) {
+      const piece = await reprendre();
+      expect([piece.dossierId(), piece.reprise()]).toEqual(['reprise-1', true]);
+      piece.valide.emit();
+      await fixture.whenStable();
+      const selfie = fixture.debugElement.query(By.directive(EtapeSelfie)).componentInstance as EtapeSelfie;
+      expect(selfie.reprise()).toBe(true);
+      selfie.valide.emit(etape);
+      await fixture.whenStable();
+      expect(page.querySelector('.pstep')?.textContent).toContain(`Étape ${numero} sur 6`);
+      fixture.destroy();
+      fixture = TestBed.createComponent(Landing);
+      await fixture.whenStable();
+      page = fixture.nativeElement as HTMLElement;
+    }
   });
 
-  it("CU-9 : reprend un dossier qui attend la banque au suivi de l'ouverture", async () => {
-    await cliquer('.top .btn.p');
-    etapeIdentification().reprise.emit({ reference: 'dossier-signe', etape: 'OUVERTURE' });
+  it('CU-573 : pièce refusée pendant une reprise : le dossier existant n’est pas annulé', async () => {
+    (await reprendre()).annule.emit('Non aboutie');
     await fixture.whenStable();
-    expect(page.querySelector('.pstep')?.textContent).toContain('Étape 6 sur 6');
-    expect(fixture.debugElement.query(By.directive(EtapeCompteOuvert)).componentInstance.dossierId()).toBe(
-      'dossier-signe',
-    );
+    TestBed.inject(HttpTestingController).expectNone((r) => r.url.endsWith('/annulation'));
+    expect(etapeVisible()?.querySelector('h2')?.textContent).toBe('Vérification non aboutie');
+    expect(etapeVisible()?.querySelector('.status')).toBeNull();
+  });
+
+  it('CU-573 : retour à l’identité pendant une reprise : nouvelle demande, saisie conservée', async () => {
+    (await reprendre()).retour.emit();
+    await fixture.whenStable();
+    expect(etapeIdentification().dossierId()).not.toBe('reprise-1');
+    expect(etapeIdentification().initiale()).toEqual(IDENTITE_EXEMPLE);
   });
 
   it("revient à la page en reculant depuis l'étape 1", async () => {

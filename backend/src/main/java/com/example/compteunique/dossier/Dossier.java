@@ -35,7 +35,7 @@ public class Dossier {
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
-	@Column(nullable = false, unique = true, length = 64, updatable = false)
+	@Column(nullable = false, unique = true, length = 64)
 	private String reference;
 
 	@Column(nullable = false, length = 5)
@@ -155,6 +155,11 @@ public class Dossier {
 		this.reference = reference;
 		this.statut = StatutDossier.EN_COURS_DE_VERIFICATION;
 		this.derniereActionLe = OffsetDateTime.now();
+	}
+
+	/** CU-573 : reprise validée ; l'ancienne référence ne donne plus accès au dossier. */
+	void changerReference(String nouvelle) {
+		reference = nouvelle;
 	}
 
 	/** CU-9 : une action de la cliente sur son dossier (saisie, contrôle, signature). */

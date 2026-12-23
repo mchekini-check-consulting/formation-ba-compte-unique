@@ -2,6 +2,7 @@ package com.example.compteunique.dossier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -53,11 +54,13 @@ class ControleDoublonTest {
 	private final IdentifiantConnexionRepository identifiants = mock(IdentifiantConnexionRepository.class);
 	private final JournalSecurite journal = mock(JournalSecurite.class);
 	private final SignatureEnCours signatures = mock(SignatureEnCours.class);
+	private final RepriseDossierRepository reprises = mock(RepriseDossierRepository.class);
 	private final ControleDoublon controle = new ControleDoublon(dossiers, comptes, identifiants, journal,
-			signatures);
+			signatures, reprises);
 	private final IdentiteRequete identite = ExempleIdentite.identite();
 
 	private void existants(Dossier... memePersonne) {
+		when(reprises.save(any())).thenAnswer(appel -> appel.getArgument(0));
 		when(dossiers.memePersonne(any(), any(), any(), any(), any(), any(), any(), any()))
 				.thenReturn(List.of(memePersonne));
 	}
@@ -91,6 +94,12 @@ class ControleDoublonTest {
 
 	private OuvertureRefuseeException refus() {
 		return assertThrows(OuvertureRefuseeException.class, () -> controle.verifier(REF, identite, MAINTENANT));
+	}
+
+	private RepriseDossier repriseEnregistree() {
+		ArgumentCaptor<RepriseDossier> reprise = ArgumentCaptor.forClass(RepriseDossier.class);
+		verify(reprises).save(reprise.capture());
+		return reprise.getValue();
 	}
 
 	private EvenementSecurite evenementJournalise() {
@@ -163,7 +172,8 @@ class ControleDoublonTest {
 		OuvertureRefuseeException refus = refus();
 
 		assertEquals(Refus.OUVERTURE_EN_COURS, refus.getRefus());
-		assertEquals("existante", refus.getReferenceReprise());
+		assertEquals(repriseEnregistree().getReference(), refus.getReferenceReprise());
+		assertNotEquals("existante", refus.getReferenceReprise());
 		assertEquals(EtapeReprise.IDENTITE, refus.getEtapeReprise());
 		assertEquals(EvenementSecurite.REPRISE_DOSSIER, evenementJournalise().getEvenement());
 	}
@@ -196,6 +206,21 @@ class ControleDoublonTest {
 	}
 
 	@Test
+	void cu573LaReferenceDUneRepriseNEstPasCelleDUnDossier() {
+		when(reprises.existsByReference(REF)).thenReturn(true);
+		assertEquals(HttpStatus.CONFLICT, assertThrows(ResponseStatusException.class,
+				() -> controle.verifier(REF, identite, MAINTENANT)).getStatusCode());
+	}
+
+	@Test
+	void cu573SaisieVerrouilleeDesQuUnCodeAEteDemande() {
+		existants();
+		controle.verifierVerrou(enVerification(false), identite, MAINTENANT);
+		Dossier demande = enVerification(true);
+		assertThrows(OuvertureRefuseeException.class, () -> controle.verifierVerrou(demande, identite, MAINTENANT));
+	}
+
+	@Test
 	void cu573SansCodeDemandeLaRepriseRepasseParLaPieceEtLeSelfie() {
 		existants(enVerification(false));
 		assertEquals(EtapeReprise.IDENTITE, refus().getEtapeReprise());
@@ -215,11 +240,11 @@ class ControleDoublonTest {
 	}
 
 	@Test
-	void critere4DossierAccepteSigneOuARelancerSeReprendAuSuiviDeLOuverture() {
+	void critere4DossierAccepteSigneOuARelancerSeReprendAussiParUneReprise() {
 		for (StatutDossier statut : List.of(StatutDossier.ACCEPTE, StatutDossier.CONVENTION_SIGNEE,
 				StatutDossier.CREATION_A_RELANCER)) {
 			existants(dossier(12, "signee", statut));
-			assertEquals(EtapeReprise.OUVERTURE, refus().getEtapeReprise());
+			assertEquals(EtapeReprise.IDENTITE, refus().getEtapeReprise());
 		}
 	}
 
@@ -244,7 +269,7 @@ class ControleDoublonTest {
 
 	@Test
 	void laReponseNeDonneLesCoordonneesQuePourUneOuvertureAnnuleeEtLaReferenceQuePourUneReprise() {
-		DossierController controleur = new DossierController(mock(DossierService.class), "Conseiller 01 23");
+		DossierController controleur = new DossierController(mock(DossierService.class), null, "Conseiller 01 23");
 
 		ResponseEntity<RefusOuverture> annulee = controleur
 				.refus(new OuvertureRefuseeException(Refus.OUVERTURE_ANNULEE));
@@ -272,9 +297,9 @@ class ControleDoublonTest {
 	@Test
 	void lEcranAnnuleUnDossierEnVerificationPourUnControleAutomatique() {
 		Dossier dossier = dossier(20, "a-annuler", StatutDossier.EN_COURS_DE_VERIFICATION);
-		when(dossiers.findByReference("a-annuler")).thenReturn(Optional.of(dossier));
+		when(dossiers.verrouillerParReference("a-annuler")).thenReturn(Optional.of(dossier));
 		when(dossiers.save(dossier)).thenReturn(dossier);
-		DossierController controleur = new DossierController(service, "c");
+		DossierController controleur = new DossierController(service, null, "c");
 
 		DossierReponse reponse = controleur.annuler("a-annuler",
 				new DossierController.DemandeAnnulation(MotifAnnulation.CONTROLE_AUTOMATIQUE));
@@ -289,10 +314,10 @@ class ControleDoublonTest {
 		assertStatut(HttpStatus.BAD_REQUEST, () -> service.annuler("x", MotifAnnulation.DECISION_CONFORMITE));
 		assertStatut(HttpStatus.BAD_REQUEST, () -> service.annuler("x", null));
 		assertStatut(HttpStatus.BAD_REQUEST,
-				() -> new DossierController(service, "c").annuler("x", null));
-		when(dossiers.findByReference("inconnu")).thenReturn(Optional.empty());
+				() -> new DossierController(service, null, "c").annuler("x", null));
+		when(dossiers.verrouillerParReference("inconnu")).thenReturn(Optional.empty());
 		assertStatut(HttpStatus.NOT_FOUND, () -> service.annuler("inconnu", MotifAnnulation.DEMANDE_CLIENTE));
-		when(dossiers.findByReference("signe"))
+		when(dossiers.verrouillerParReference("signe"))
 				.thenReturn(Optional.of(dossier(21, "signe", StatutDossier.CONVENTION_SIGNEE)));
 		assertStatut(HttpStatus.CONFLICT, () -> service.annuler("signe", MotifAnnulation.DEMANDE_CLIENTE));
 	}
@@ -320,7 +345,7 @@ class ControleDoublonTest {
 	@Test
 	void uneOuvertureRefuseeNeCreeNiNeModifieAucunDossier() {
 		existants(dossier(24, "existante", StatutDossier.EN_COURS_DE_VERIFICATION));
-		when(dossiers.findByReference(REF)).thenReturn(Optional.empty());
+		when(dossiers.verrouillerParReference(REF)).thenReturn(Optional.empty());
 
 		assertThrows(OuvertureRefuseeException.class, () -> service.renseignerIdentite(REF, identite));
 

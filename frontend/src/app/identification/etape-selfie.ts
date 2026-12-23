@@ -1,9 +1,11 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, ElementRef, OnDestroy, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { catchError, exhaustMap, filter, interval, map, of, take } from 'rxjs';
+import { Observable, catchError, exhaustMap, filter, interval, map, of, take } from 'rxjs';
 import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
 import { scenarioChoisi } from '../outils-test/scenarios';
-import { BouchonsIdentiteService } from './bouchons-identite';
+import { BouchonsIdentiteService, Suite } from './bouchons-identite';
+import { DossierService, EtapeApresReprise, messageSansReponse } from './dossier';
 import { MESSAGE_ANNULATION, MESSAGE_INDISPONIBLE } from './regles';
 
 /** Selfies de test du bouchon Stripe Identity (bouchons-identite/README.md). */
@@ -29,9 +31,13 @@ export const DELAI_SONDAGE_MS = 5000;
 })
 export class EtapeSelfie implements OnDestroy {
   private readonly bouchons = inject(BouchonsIdentiteService);
+  private readonly dossiers = inject(DossierService);
 
   readonly dossierId = input.required<string>();
-  readonly valide = output<void>();
+  /** CU-573 : reprise d'un dossier ; le selfie est vérifié par le serveur, qui met alors le dossier à jour. */
+  readonly reprise = input(false);
+  /** Où continuer après une reprise ; null : étape suivante. */
+  readonly valide = output<EtapeApresReprise | null>();
   readonly annule = output<string>();
   readonly retour = output<void>();
 
@@ -71,8 +77,12 @@ export class EtapeSelfie implements OnDestroy {
           take(1),
         )
         .subscribe(() => {
+          if (this.reprise()) {
+            this.verifier(null);
+            return;
+          }
           this.arreterCamera();
-          this.valide.emit();
+          this.valide.emit(null);
         });
       nettoyer(() => sondage.unsubscribe());
     });
@@ -92,15 +102,19 @@ export class EtapeSelfie implements OnDestroy {
     }
   }
 
-  protected verifier(): void {
+  /** selfie : null pour celui enregistré depuis les outils de recette (reprise seulement). */
+  protected verifier(selfie: string | null = this.scenario()): void {
     this.enCours.set(true);
     this.message.set(null);
-    this.bouchons.verifierSelfie(this.dossierId(), this.scenario()).subscribe({
+    const verification: Observable<{ suite: Suite; message: string | null; etape?: EtapeApresReprise | null }> = this.reprise()
+      ? this.dossiers.verifierSelfieReprise(this.dossierId(), selfie)
+      : this.bouchons.verifierSelfie(this.dossierId(), selfie!);
+    verification.subscribe({
       next: (reponse) => {
         this.enCours.set(false);
         if (reponse.suite === 'POURSUIVRE') {
           this.arreterCamera();
-          this.valide.emit();
+          this.valide.emit(reponse.etape ?? null);
         } else if (reponse.suite === 'ANNULER') {
           this.arreterCamera();
           this.annule.emit(reponse.message ?? MESSAGE_ANNULATION);
@@ -108,9 +122,9 @@ export class EtapeSelfie implements OnDestroy {
           this.message.set(reponse.message ?? MESSAGE_INDISPONIBLE);
         }
       },
-      error: () => {
+      error: (erreur: HttpErrorResponse) => {
         this.enCours.set(false);
-        this.message.set(MESSAGE_INDISPONIBLE);
+        this.message.set(messageSansReponse(erreur, this.reprise()));
       },
     });
   }

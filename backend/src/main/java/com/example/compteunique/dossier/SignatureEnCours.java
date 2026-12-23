@@ -9,4 +9,7 @@ public interface SignatureEnCours {
 	/** Un code SMS a déjà été demandé pour ce dossier, et la convention n'est ni signée ni annulée. */
 	boolean signatureEnCours(Long dossierId);
 
+	/** Le code déjà envoyé n'est plus accepté ; un nouveau doit partir. Sans effet si aucun n'avait été demandé. */
+	void invaliderCode(Long dossierId);
+
 }

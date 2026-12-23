@@ -40,7 +40,12 @@ export class EtapeSignature implements OnInit {
 
   ngOnInit(): void {
     this.api.signature(this.dossierId()).subscribe({
-      next: (signature) => this.signature.set(signature),
+      next: (signature) => {
+        this.signature.set(signature);
+        if (signature.codeAEnvoyer) {
+          this.recevoirCode();
+        }
+      },
       error: () => this.message.set(MESSAGE_INDISPONIBLE),
     });
   }

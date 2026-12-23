@@ -4,8 +4,8 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { map } from 'rxjs';
 import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
-import { Controles, DossierService, RepriseOuverture } from '../identification/dossier';
-import { EtapeIdentite } from '../identification/etape-identite';
+import { Controles, DossierService, EtapeApresReprise, RepriseOuverture } from '../identification/dossier';
+import { AnnulationControles, EtapeIdentite } from '../identification/etape-identite';
 import { EtapePiece } from '../identification/etape-piece';
 import { EtapeQuestions } from '../identification/etape-questions';
 import { EtapeSelfie } from '../identification/etape-selfie';
@@ -18,6 +18,7 @@ import { SupportsService, TauxAffiche, tauxFondsEurosAv, tauxFondsEurosPer } fro
 
 const DERNIERE_ETAPE = 6;
 const ETAPE_SIGNATURE = 5;
+const ETAPES_APRES_REPRISE: Record<EtapeApresReprise, number> = { QUESTIONS: 4, SIGNATURE: ETAPE_SIGNATURE, OUVERTURE: DERNIERE_ETAPE };
 
 // Landing page Hi-Tech Bank et parcours d'ouverture de compte. Les étapes 1 à 4
 // (« M'identifier », CUB-8 à CUB-12) sont branchées sur le backend bouchons-identite ;
@@ -63,10 +64,14 @@ export class Landing {
   /** Identifiant de la demande, transmis aux bouchons de vérification. */
   protected dossierId = '';
   protected readonly identite = signal<Identite | null>(null);
+  /** CU-573 : reprise d'un dossier existant, qui ne change pas avant la pièce et le selfie ; dossierId est celui de la reprise. */
+  protected readonly repriseEnCours = signal(false);
   /** Message d'annulation : la demande en ligne ne peut plus continuer. */
   protected readonly annulation = signal<string | null>(null);
   /** Résultat des contrôles sanctions et PEP, quand ce sont eux qui ont annulé la demande. */
   protected readonly controlesAnnulation = signal<Controles | null>(null);
+  /** CU-573 : seule la reprise est refusée ; le dossier existant n'a pas changé. */
+  protected readonly dossierInchange = signal(false);
   /** La cliente a saisi une information à l'étape 1 (PO, 13/12/2026 : confirmation avant de quitter). */
   readonly saisieCommencee = signal(false);
   /** Sortie en attente de la réponse de la cliente (« Rester » ou « Quitter »). */
@@ -118,7 +123,7 @@ export class Landing {
       history.pushState(history.state, '', location.href);
       this.entreeHistorique = true;
     }
-    this.dossierId = crypto.randomUUID();
+    this.nouvelleDemande();
     this.allerA(1);
   }
 
@@ -236,8 +241,18 @@ export class Landing {
     this.suivant();
   }
 
-  protected annuler(message: string, controles: Controles | null = null): void {
+  protected identiteAnnulee({ message, controles, dossierInchange }: AnnulationControles): void {
+    this.annuler(message, controles, dossierInchange);
+  }
+
+  private nouvelleDemande(): void {
+    this.dossierId = crypto.randomUUID();
+    this.repriseEnCours.set(false);
+  }
+
+  protected annuler(message: string, controles: Controles | null = null, dossierInchange = false): void {
     this.annulation.set(message);
+    this.dossierInchange.set(dossierInchange);
     this.controlesAnnulation.set(controles);
     window.scrollTo(0, 0);
   }
@@ -245,25 +260,37 @@ export class Landing {
   /**
    * CU-9 : une pièce, un selfie ou une réponse refusés annulent la demande « par contrôle » ; le
    * dossier est marqué pour qu'une nouvelle ouverture en ligne ne soit pas possible. Le message
-   * s'affiche même si l'enregistrement échoue.
+   * s'affiche même si l'enregistrement échoue. CU-573 : pendant une reprise, le serveur n'annule que la reprise.
    */
   protected annulerParControle(message: string): void {
+    if (this.repriseEnCours()) {
+      this.annuler(message, null, true);
+      return;
+    }
     this.dossiers.annuler(this.dossierId, 'CONTROLE_AUTOMATIQUE').subscribe({ error: () => undefined });
     this.annuler(message);
   }
 
   /**
-   * CU-9 critère 4 : reprise du dossier en cours de la même personne. S'il attend encore la
-   * cliente, l'étape « Mon identité » enregistre la saisie sur ce dossier et le parcours continue ;
-   * s'il attend la banque (convention signée...), le parcours passe au suivi de l'ouverture.
-   * CU-573 : si la signature a commencé, le parcours y revient directement ; les codes faux restent comptés.
+   * CU-9 critère 4 : reprise du dossier en cours de la même personne. CU-573 : même pièce, même identité et code déjà
+   * demandé, le parcours revient à la signature (les codes faux restent comptés) ; sinon pièce puis selfie, et la suite
+   * est donnée par le serveur.
    */
   protected reprendreLeDossier(reprise: RepriseOuverture): void {
     this.dossierId = reprise.reference;
-    if (reprise.etape === 'OUVERTURE') {
-      this.allerA(DERNIERE_ETAPE);
-    } else if (reprise.etape === 'SIGNATURE') {
+    this.repriseEnCours.set(reprise.etape === 'IDENTITE');
+    if (reprise.etape === 'SIGNATURE') {
       this.allerA(ETAPE_SIGNATURE);
+    }
+  }
+
+  /** etape : suite d'une reprise ; le dossier porte désormais la référence de la reprise. */
+  protected selfieValide(etape: EtapeApresReprise | null): void {
+    this.repriseEnCours.set(false);
+    if (etape) {
+      this.allerA(ETAPES_APRES_REPRISE[etape]);
+    } else {
+      this.suivant();
     }
   }
 
@@ -277,6 +304,10 @@ export class Landing {
 
   protected precedent(): void {
     if (this.etape() > 1) {
+      if (this.etape() === 2 && this.repriseEnCours()) {
+        // CU-573 : une saisie corrigée est une nouvelle demande, donc une nouvelle reprise.
+        this.nouvelleDemande();
+      }
       this.allerA(this.etape() - 1);
     } else {
       this.fermerParcours();

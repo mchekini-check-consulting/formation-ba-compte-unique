@@ -117,10 +117,10 @@ class DoublonIT {
 				() -> dossiers.renseignerIdentite(ref(), identite("Martin", "Alice", "Nantes", "GH000001")));
 
 		assertThat(refus.getRefus()).isEqualTo(Refus.OUVERTURE_EN_COURS);
-		assertThat(refus.getReferenceReprise()).isEqualTo(existante);
+		assertThat(refus.getReferenceReprise()).isNotEqualTo(existante); // CU-573 : référence d'une reprise
 		assertThat(refus.getEtapeReprise()).isEqualTo(EtapeReprise.IDENTITE);
 		assertThat(base.queryForObject("select count(*) from dossier", Integer.class)).isEqualTo(dossiersAvant);
-		// La reprise sur la référence existante est acceptée.
+		// La cliente peut toujours corriger sa saisie pendant sa propre ouverture.
 		assertThat(dossiers.renseignerIdentite(existante, identite("Martin", "Alice", "Nantes", "GH000001"))
 				.reference()).isEqualTo(existante);
 	}
@@ -174,7 +174,7 @@ class DoublonIT {
 		String signee = enSignature(identite("Blanc", "Rose", "Nice", "QR000004"));
 		base.update("update dossier set statut = 'CONVENTION_SIGNEE' where reference = ?", signee);
 		assertThat(reprise(identite("Blanc", "Rose", "Nice", "QR000004")).getEtapeReprise())
-				.isEqualTo(EtapeReprise.OUVERTURE);
+				.isEqualTo(EtapeReprise.IDENTITE);
 
 		String annulee = enSignature(identite("Noir", "Jade", "Nice", "QR000005"));
 		signatures.enregistrerResultat(annulee, ResultatSignature.ANNULATION_DEMANDEE);

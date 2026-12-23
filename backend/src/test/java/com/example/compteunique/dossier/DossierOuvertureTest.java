@@ -82,7 +82,7 @@ class DossierOuvertureTest {
 	@Test
 	void identiteNonModifiableApresLaSignature() {
 		DossierRepository dossiers = mock(DossierRepository.class);
-		when(dossiers.findByReference("a")).thenReturn(Optional.of(ExempleDossier.conventionSignee("a")));
+		when(dossiers.verrouillerParReference("a")).thenReturn(Optional.of(ExempleDossier.conventionSignee("a")));
 		ResponseStatusException refus = assertThrows(ResponseStatusException.class,
 				() -> new DossierService(dossiers, mock(ControleDoublon.class)).renseignerIdentite("a", ExempleIdentite.identite()));
 		assertThat(refus.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);

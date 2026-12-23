@@ -92,7 +92,7 @@ class DossierServiceTest {
 
 	@Test
 	void premiereSaisieCreeLeDossierEnCoursDeVerification() {
-		when(dossiers.findByReference(REF)).thenReturn(Optional.empty());
+		when(dossiers.verrouillerParReference(REF)).thenReturn(Optional.empty());
 		DossierReponse reponse = service.renseignerIdentite(REF, identite());
 		assertEquals(REF, reponse.reference());
 		assertEquals(StatutDossier.EN_COURS_DE_VERIFICATION, reponse.statut());
@@ -104,7 +104,7 @@ class DossierServiceTest {
 	@Test
 	void identiteEnregistreeNettoyeeAvecSaDateDeSaisie() {
 		Dossier dossier = new Dossier(REF);
-		when(dossiers.findByReference(REF)).thenReturn(Optional.of(dossier));
+		when(dossiers.verrouillerParReference(REF)).thenReturn(Optional.of(dossier));
 		service.renseignerIdentite(REF, identite());
 		assertEquals("Dupont", dossier.getNomNaissance());
 		assertNull(dossier.getNomUsage());
@@ -117,7 +117,7 @@ class DossierServiceTest {
 
 	@Test
 	void neAuxEtatsUnisPorteLIndiceAmericain() {
-		when(dossiers.findByReference(REF)).thenReturn(Optional.empty());
+		when(dossiers.verrouillerParReference(REF)).thenReturn(Optional.empty());
 		assertTrue(service.renseignerIdentite(REF, avecPays(PaysNaissance.ETATS_UNIS)).indiceAmericain());
 	}
 
@@ -126,7 +126,7 @@ class DossierServiceTest {
 		Dossier dossier = new Dossier(REF);
 		dossier.renseignerIdentite(identite(), MAINTENANT);
 		dossier.enregistrerControles(ResultatControle.OK, ResultatControle.OK, MAINTENANT);
-		when(dossiers.findByReference(REF)).thenReturn(Optional.of(dossier));
+		when(dossiers.verrouillerParReference(REF)).thenReturn(Optional.of(dossier));
 		DossierReponse reponse = service.renseignerIdentite(REF, identite());
 		assertNull(reponse.controleSanctions());
 		assertNull(reponse.controlePep());
@@ -137,7 +137,7 @@ class DossierServiceTest {
 	void dossierAnnuleNePeutPlusEtreModifie() {
 		Dossier dossier = new Dossier(REF);
 		dossier.enregistrerControles(ResultatControle.NOK, ResultatControle.OK, MAINTENANT);
-		when(dossiers.findByReference(REF)).thenReturn(Optional.of(dossier));
+		when(dossiers.verrouillerParReference(REF)).thenReturn(Optional.of(dossier));
 		assertRefus(HttpStatus.CONFLICT, () -> service.renseignerIdentite(REF, identite()));
 	}
 
@@ -150,7 +150,7 @@ class DossierServiceTest {
 
 	@Test
 	void dixHuitAnsLeJourMemeAcceptes() {
-		when(dossiers.findByReference(REF)).thenReturn(Optional.empty());
+		when(dossiers.verrouillerParReference(REF)).thenReturn(Optional.empty());
 		IdentiteRequete majeure = avecDates(LocalDate.of(2008, 11, 4), LocalDate.of(2031, 6, 30));
 		assertEquals(StatutDossier.EN_COURS_DE_VERIFICATION, service.renseignerIdentite(REF, majeure).statut());
 	}
@@ -178,7 +178,7 @@ class DossierServiceTest {
 
 	@Test
 	void pieceValableJusquAuJourDeSonExpiration() {
-		when(dossiers.findByReference(REF)).thenReturn(Optional.empty());
+		when(dossiers.verrouillerParReference(REF)).thenReturn(Optional.empty());
 		IdentiteRequete dernierJour = avecDates(LocalDate.of(1990, 5, 14), LocalDate.of(2026, 11, 4));
 		assertEquals(StatutDossier.EN_COURS_DE_VERIFICATION, service.renseignerIdentite(REF, dernierJour).statut());
 	}
@@ -186,7 +186,7 @@ class DossierServiceTest {
 	@Test
 	void carteDIdentiteFrancaiseProlongeeAcceptee() {
 		// Imprimée le 30/06/2022 (délivrée le 30/06/2012 à une majeure) : valable jusqu'au 30/06/2027.
-		when(dossiers.findByReference(REF)).thenReturn(Optional.empty());
+		when(dossiers.verrouillerParReference(REF)).thenReturn(Optional.empty());
 		IdentiteRequete prolongee = avecDates(LocalDate.of(1990, 5, 14), LocalDate.of(2022, 6, 30));
 		assertEquals(StatutDossier.EN_COURS_DE_VERIFICATION, service.renseignerIdentite(REF, prolongee).statut());
 	}
@@ -239,7 +239,7 @@ class DossierServiceTest {
 	@Test
 	void controlesOkGardentLeDossierEnCours() {
 		Dossier dossier = new Dossier(REF);
-		when(dossiers.findByReference(REF)).thenReturn(Optional.of(dossier));
+		when(dossiers.verrouillerParReference(REF)).thenReturn(Optional.of(dossier));
 		DossierReponse reponse = service.enregistrerControles(REF,
 				new ControlesRequete(ResultatControle.OK, ResultatControle.OK));
 		assertEquals(StatutDossier.EN_COURS_DE_VERIFICATION, reponse.statut());
@@ -251,7 +251,7 @@ class DossierServiceTest {
 	@CsvSource({ "NOK, OK", "OK, NOK" })
 	void correspondanceSanctionsOuPepAnnuleLeDossier(ResultatControle sanctions, ResultatControle pep) {
 		Dossier dossier = new Dossier(REF);
-		when(dossiers.findByReference(REF)).thenReturn(Optional.of(dossier));
+		when(dossiers.verrouillerParReference(REF)).thenReturn(Optional.of(dossier));
 		DossierReponse reponse = service.enregistrerControles(REF, new ControlesRequete(sanctions, pep));
 		assertEquals(StatutDossier.ANNULE, reponse.statut());
 		assertEquals(sanctions, dossier.getControleSanctions());
@@ -260,7 +260,7 @@ class DossierServiceTest {
 
 	@Test
 	void controlesSurDossierInconnu() {
-		when(dossiers.findByReference(REF)).thenReturn(Optional.empty());
+		when(dossiers.verrouillerParReference(REF)).thenReturn(Optional.empty());
 		assertRefus(HttpStatus.NOT_FOUND, () -> service.enregistrerControles(REF,
 				new ControlesRequete(ResultatControle.OK, ResultatControle.OK)));
 	}
@@ -277,7 +277,7 @@ class DossierServiceTest {
 	@Test
 	void constructeurSpringUtiliseLHorlogeSysteme() {
 		DossierService avecHorlogeSysteme = new DossierService(dossiers, doublons);
-		when(dossiers.findByReference(REF)).thenReturn(Optional.empty());
+		when(dossiers.verrouillerParReference(REF)).thenReturn(Optional.empty());
 		assertEquals(REF, avecHorlogeSysteme.renseignerIdentite(REF, identite()).reference());
 	}
 

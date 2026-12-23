@@ -139,6 +139,10 @@ app:
   alertes:
     # CU-382 : adresse de l'équipe pour les alertes (traitements en échec). Vide : alerte journalisée, pas d'e-mail.
     email: ${ALERTE_EQUIPE_EMAIL:alertes-equipe@hitechbank.test}
+  identification:
+    # CU-573 : partenaire qui vérifie la pièce et le selfie d'une reprise d'ouverture, appelé par le serveur. Vide en
+    # preprod et prod (helm.yaml) : la reprise avec une autre pièce y est refusée, le dossier ne change pas.
+    url-partenaire: ${BOUCHONS_IDENTITE_URL:http://localhost:8081}
   conformite:
     # CU-10 : service de contrôle gel des avoirs / PPE, appelé par le serveur (bouchons-identite en local, dev et qualif).
     # Vide ou sans réponse : aucune souscription n'est validée.
