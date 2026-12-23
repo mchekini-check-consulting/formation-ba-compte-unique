@@ -431,10 +431,52 @@ class SouscriptionServiceTest {
 	}
 
 	@Test
-	@DisplayName("PER : les bénéficiaires envoyés sont ignorés (clause propre à l'assurance vie)")
-	void perSansClause() {
-		verser(PER, versement("500", "REVENUS", null, beneficiaire("Martin", "50")));
-		assertThat(baseClauses).isEmpty();
+	@DisplayName("CU-620 : PER signé avec la clause standard, avec deux personnes ou sans bénéficiaire")
+	void perAvecClause() {
+		interrupteur(true);
+		assertThat(verser(PER, versement("500", "REVENUS", null)).typeClause()).isEqualTo(TypeClause.AUCUN);
+		assertThat(verser(PER, avecClause(TypeClause.STANDARD)).texteClause()).isEqualTo(ClauseStandard.ACTUELLE.texte());
+		Etat nommee = verser(PER, avecClause(TypeClause.NOMMEE, beneficiaire("Martin", "60"), beneficiaire("Petit", "40")));
+		assertThat(nommee.typeClause()).isEqualTo(TypeClause.NOMMEE);
+		assertThat(baseClauses).hasSize(2);
+		service.envoyerCode(JETON, PER);
+
+		Etat signee = signer(PER, BON_CODE, VERSION);
+
+		assertThat(signee.etape()).isEqualTo(Etape.SIGNEE);
+		assertThat(signee.beneficiaires()).extracting(Beneficiaire::nom).containsExactly("Martin", "Petit");
+	}
+
+	@Test
+	@DisplayName("CU-620 : interrupteur désactivé : PER sans clause comme avant ; des bénéficiaires sont refusés, jamais ignorés")
+	void perInterrupteurDesactive() {
+		interrupteur(false);
+		assertThat(refus(() -> verser(PER, avecClause(null, beneficiaire("Martin", "100")))).getMessage())
+				.isEqualTo(SouscriptionService.CLAUSE_INDISPONIBLE);
+		Etat etat = verser(PER, versement("500", "REVENUS", null));
+		assertThat(etat.typeClause()).isEqualTo(TypeClause.AUCUN);
+		assertThat(etat.clauseStandard()).isNull();
+	}
+
+	@Test
+	@DisplayName("CU-620, précision 5 : bénéficiaires d'un PER choisis avant la désactivation : signature refusée, clause "
+			+ "conservée, puis signature possible après un nouveau choix")
+	void perInterrupteurDesactiveEnCours() {
+		interrupteur(true);
+		verser(PER, avecClause(TypeClause.NOMMEE, beneficiaire("Martin", "100")));
+		service.envoyerCode(JETON, PER);
+		interrupteur(false);
+
+		assertThat(refus(() -> signer(PER, BON_CODE, VERSION))).isInstanceOfSatisfying(GestionRefusee.class, r -> {
+			assertThat(r.getMessage()).isEqualTo(SouscriptionService.CLAUSE_INDISPONIBLE);
+			assertThat(r.getEtape()).isEqualTo(GestionRefusee.EtapeACorriger.VERSEMENT);
+		});
+		assertThat(baseClauses).hasSize(1);
+		verify(compte, never()).debiter(anyLong(), any());
+
+		verser(PER, avecClause(TypeClause.AUCUN));
+		service.envoyerCode(JETON, PER);
+		assertThat(signer(PER, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
 	}
 
 	@Test

@@ -90,6 +90,19 @@ describe('Tunnel', () => {
     ]);
   });
 
+  it('CU-620 : clause du PER dans « Ma souscription » quand les trois choix sont ouverts', async () => {
+    const beneficiaires = async (modif: object) => {
+      TestBed.resetTestingModule();
+      service.etat.mockReturnValue(of({ ...ETAT, produit: 'PER', ...modif }));
+      const page = await afficher();
+      return [...page.querySelectorAll('[data-test="ma-souscription"] dl > div')].find((d) => d.querySelector('dt')?.textContent === 'Bénéficiaires')?.querySelector('dd')?.textContent;
+    };
+    const clauseStandard = { version: '1', texte: 'texte' };
+    expect(await beneficiaires({})).toBeUndefined();
+    expect(await beneficiaires({ clauseStandard, typeClause: 'STANDARD' })).toBe('Clause standard');
+    expect(await beneficiaires({ clauseStandard, typeClause: 'AUCUN' })).toBe('Aucun (succession)');
+  });
+
   it('hors tunnel : seul le contenu s’affiche, sans lecture', async () => {
     const page = await afficher(false);
     expect(page.querySelector('.contenu')).not.toBeNull();

@@ -49,7 +49,7 @@ export { lireMontant };
 
 // CU-312 (PER-04) et CU-330 (AV-01) : souscrire son PER ou son assurance vie (?produit=PER|AV) après « Continuer » sur
 // la page Découvrir. Profil non validé : renvoi vers le questionnaire. Premier versement (100 € au moins, depuis le
-// compte courant) et origine des fonds, clause bénéficiaire facultative pour l'assurance vie (quotes-parts à 100 %),
+// compte courant) et origine des fonds, clause bénéficiaire facultative (quotes-parts à 100 %),
 // puis signature par code SMS (valable 5 minutes ; 3 codes erronés : 30 minutes de blocage). Refus : message du backend.
 @Component({
   selector: 'app-souscription-page',
@@ -155,7 +155,7 @@ export { lireMontant };
                 <!-- CU-343, PO 23/12/2026 : interrupteur désactivé après son choix ; jamais retiré sans le lui dire. -->
                 <p class="info" data-test="clause-perdue">Votre choix de bénéficiaires n’est plus disponible pour le moment : si vous continuez sans désigner de personne, le capital entrera dans votre succession.</p>
               }
-              @if (produit === 'AV') {
+              @if (clauseSaisissable()) {
                 <app-saisie-clause [etat]="clause" (modifiee)="erreur.set('')" />
               }
               <p>
@@ -216,7 +216,7 @@ export { lireMontant };
               <h2>Signer mon contrat</h2>
               <p>{{ textes.versement }} : <strong class="montant">{{ eurosAuCentime(donnees()!.montant!) }}</strong>, {{ libelleOrigine() }}.
                 <button class="lien" type="button" data-test="modifier" (click)="ouvrir('versement')">Modifier</button></p>
-              @if (produit === 'AV') {
+              @if (clauseSaisissable() || clausePerdue()) {
                 <p data-test="recap-clause">{{ resumeClause() }}
                   <button class="lien" type="button" data-test="modifier-clause" (click)="ouvrir('versement')">Modifier</button></p>
               }
@@ -339,7 +339,10 @@ export class SouscriptionPage {
   /** CU-343 : clause bénéficiaire, saisie par le composant partagé avec la page du contrat signé. */
   protected readonly clause = new SaisieEnCours();
   /** Choix enregistré qui ne peut plus être signé (interrupteur désactivé entre-temps). */
-  protected readonly clausePerdue = computed(() => !this.clause.standard() && this.clause.type() === 'STANDARD');
+  protected readonly clausePerdue = computed(() => !this.clause.standard()
+    && (this.clause.type() === 'STANDARD' || (this.produit === 'PER' && this.clause.type() === 'NOMMEE')));
+  /** Interrupteur désactivé : personnes nommées pour l'assurance vie seulement, comme avant CU-343 / CU-620. */
+  protected readonly clauseSaisissable = computed(() => this.produit === 'AV' || !!this.clause.standard());
   protected readonly mode = signal<ModeGestion>('PILOTEE');
   protected readonly profil = signal<ProfilGestion>('EQUILIBRE');
   /** CAT-01B : supports éligibles, lus à l'étape « Mes supports » ; undefined : lecture en cours, null : en échec. */
@@ -374,7 +377,7 @@ export class SouscriptionPage {
   protected readonly peutContinuer = computed(() =>
     this.montant().trim() !== '' && !this.sousLeMinimum() && this.origineFonds() !== null
     && (this.origineFonds() !== 'AUTRE' || this.precision().trim() !== '')
-    && this.clause.valide());
+    && (!this.clauseSaisissable() || this.clause.valide()));
   protected readonly libelleOrigine = computed(() => {
     const d = this.donnees();
     const libelle = ORIGINES.find((o) => o.code === d?.origineFonds)?.libelle.replace(' (à préciser)', '') ?? '';
@@ -473,7 +476,7 @@ export class SouscriptionPage {
     }
     this.appeler(this.service.versement(this.produit, {
       montant: lireMontant(this.montant()), origineFonds: this.origineFonds()!, originePrecision: this.precision().trim(),
-      typeClause: this.clause.standard() ? this.clause.type() : null, beneficiaires: this.clause.beneficiaires(),
+      typeClause: this.clause.standard() ? this.clause.type() : null, beneficiaires: this.clauseSaisissable() ? this.clause.beneficiaires() : [],
     }), '', 'versement');
   }
 

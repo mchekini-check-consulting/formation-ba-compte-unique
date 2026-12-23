@@ -104,6 +104,13 @@ for (const largeur of Object.keys(LARGEURS).map(Number)) {
         await page.locator('[data-test="ajouter"]').click();
         await verifier(page, largeur, 'Mon versement, avec un bénéficiaire');
       }
+      // CU-343 / CU-620 : trois choix de clause (interrupteur actif).
+      etat.souscription = souscription(produit, { etape: 'VERSEMENT', montant: null, origineFonds: null, beneficiaires: [], gestion: null,
+        clauseStandard: { version: '1', texte: 'mon conjoint ou partenaire de Pacs, à défaut mes enfants, à défaut mes héritiers' } });
+      await ouvrir('/souscrire', 'Mon versement', '[data-test="texte-standard"]');
+      await page.locator('[data-test="clause-NOMMEE"]').check();
+      await expect(page.locator('[data-test="beneficiaire"]')).toBeVisible();
+      await verifier(page, largeur, 'Mon versement, personnes nommées');
 
       const refus = 'La gestion sous mandat demande un versement d’au moins 50 000,00 €';
       etat.souscription = souscription(produit, { gestion: { ...GESTION, mode: 'MANDAT', refus, etapeACorriger: 'GESTION' } });

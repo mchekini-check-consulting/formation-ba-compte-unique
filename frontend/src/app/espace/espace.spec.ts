@@ -127,11 +127,14 @@ describe('Espace', () => {
     expect(liens.map((l) => l.getAttribute('href'))).toEqual(['/rachat?contrat=AV-1A2B3C4D']);
   });
 
-  it('AV-14 (CU-343) : « Bénéficiaires en cas de décès » ouvre la page du contrat', async () => {
-    const contrats = [{ produit: 'AV', numeroContrat: 'AV-1A2B3C4D', ouvertLe: '2026-11-27T22:30:00Z', mode: 'PILOTEE', profil: 'EQUILIBRE' }];
+  it('AV-14 (CU-343) / PER-33 (CU-620) : « Bénéficiaires en cas de décès » ouvre la page de chaque contrat', async () => {
+    const contrats = [
+      { produit: 'AV', numeroContrat: 'AV-1A2B3C4D', ouvertLe: '2026-11-27T22:30:00Z', mode: 'PILOTEE', profil: 'EQUILIBRE' },
+      { produit: 'PER', numeroContrat: 'PER-1E093D88', ouvertLe: '2026-11-27T22:30:00Z', mode: 'LIBRE', profil: 'EQUILIBRE' },
+    ];
     const { page } = await ouvrir([COMPTE], undefined, PARAMETRES_PUBLICS, { profil: 'VALIDE', contrats, fonctionnalites: { 'beneficiaires-deces': true } });
     const liens = [...page.querySelectorAll('.actions-contrat [data-fonctionnalite="beneficiaires-deces"]')];
-    expect(liens.map((l) => l.getAttribute('href'))).toEqual(['/beneficiaires-deces?contrat=AV-1A2B3C4D']);
+    expect(liens.map((l) => l.getAttribute('href'))).toEqual(['/beneficiaires-deces?contrat=AV-1A2B3C4D', '/beneficiaires-deces?contrat=PER-1E093D88']);
   });
 
   it('AV-09 / PER-10 : « Suivre mon contrat » ouvre /suivi du contrat quand l’interrupteur est actif ; valorisation indisponible → message', async () => {

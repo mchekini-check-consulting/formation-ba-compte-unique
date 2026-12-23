@@ -217,7 +217,7 @@ public class SouscriptionService {
 			return new Etat(produit, profil, contratExistant == null ? Etape.VERSEMENT : Etape.SIGNEE, MINIMUM, null,
 					null, null, List.of(), null, null, contratExistant, documentsLus, parDefaut, null, null,
 					tarifs.fraisASouscrire(produit, typesDeFrais(null)), tarifs.versionASouscrire(produit), null, null,
-					TypeClause.AUCUN, null, clauseProposee(produit));
+					TypeClause.AUCUN, null, clauseProposee());
 		}
 		Souscription s = souscription.get();
 		Clause clause = clause(s);
@@ -228,7 +228,7 @@ public class SouscriptionService {
 				controle.map(v -> v.statut().name()).orElse(null), controle.map(Verdict::message).orElse(null),
 				tarifs.fraisASouscrire(produit, typesDeFrais(s.getModeGestion())), tarifs.versionASouscrire(produit),
 				estimationFiscale(compte, s), gestionChoisie.vue(s, kyc), clause.type(),
-				ClauseStandard.texte(clause.versionTexte()), clauseProposee(produit));
+				ClauseStandard.texte(clause.versionTexte()), clauseProposee());
 	}
 
 	/** CU-528 : frais du mode choisi ; mandat : taux tout compris ; surcoût seulement en gestion pilotée (défaut). */
@@ -324,9 +324,6 @@ public class SouscriptionService {
 
 	/** Clause contrôlée ; sans l'interrupteur, seules des personnes nommées, pour l'assurance vie (comme avant CU-343). */
 	private Clause clauseDemandee(Compte compte, Produit produit, DemandeVersement demande) {
-		if (produit == Produit.PER) {
-			return Clause.AUCUNE;
-		}
 		boolean sansNom = demande.beneficiaires() == null || demande.beneficiaires().isEmpty();
 		TypeClause deduit = sansNom ? TypeClause.AUCUN : TypeClause.NOMMEE;
 		TypeClause type = demande.typeClause() == null ? deduit : demande.typeClause();
@@ -339,13 +336,13 @@ public class SouscriptionService {
 
 	private boolean clausePermise(Produit produit, TypeClause type) {
 		return type == TypeClause.AUCUN || type == TypeClause.NOMMEE && produit == Produit.AV
-				|| clauseProposee(produit) != null;
+				|| clauseProposee() != null;
 	}
 
-	/** Clause standard proposée à la souscription ; vide : les trois choix ne sont pas ouverts pour ce produit. */
-	private ClauseStandard clauseProposee(Produit produit) {
+	/** Clause standard proposée à la souscription ; vide : les trois choix ne sont pas ouverts. */
+	private ClauseStandard clauseProposee() {
 		boolean ouverte = Boolean.TRUE.equals(fonctionnalites.etats().get(ClausesDeces.INTERRUPTEUR));
-		return ouverte && produit == Produit.AV ? ClauseStandard.ACTUELLE : null;
+		return ouverte ? ClauseStandard.ACTUELLE : null;
 	}
 
 	private static GestionRefusee clauseIndisponible() {

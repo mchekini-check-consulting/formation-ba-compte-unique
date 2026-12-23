@@ -238,6 +238,42 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
     expect(page.querySelector<HTMLInputElement>('[data-test="clause-STANDARD"]')!.checked).toBe(true);
   });
 
+  it('CU-620, PER : mêmes trois choix ; deux personnes et leurs quotes-parts rappelées avant la signature', async () => {
+    const { http, page, rafraichir, base } = await ouvrirPage(etat({ clauseStandard: STANDARD }));
+    expect(page.querySelector<HTMLInputElement>('[data-test="clause-AUCUN"]')!.checked).toBe(true);
+    saisir(champ(page, 'montant'), '500');
+    page.querySelector<HTMLInputElement>('input[name="origine"][value="EPARGNE"]')!.click();
+    page.querySelector<HTMLInputElement>('[data-test="clause-NOMMEE"]')!.click();
+    await rafraichir();
+    bouton(page, 'ajouter').click();
+    await rafraichir();
+    [['Martin', 'Zoé', '2010-05-01', '60'], ['Durand', 'Paul', '2012-03-09', '40']].forEach((valeurs, i) =>
+      page.querySelectorAll('[data-test="beneficiaire"]')[i].querySelectorAll<HTMLInputElement>('input').forEach((c, j) => saisir(c, valeurs[j])));
+    await rafraichir();
+    bouton(page, 'continuer').click();
+    const envoi = http.expectOne(`${base}/versement`);
+    expect(envoi.request.body.typeClause).toBe('NOMMEE');
+    envoi.flush(enSignature({ clauseStandard: STANDARD, typeClause: 'NOMMEE', beneficiaires: envoi.request.body.beneficiaires }));
+    await rafraichir();
+    expect(page.querySelector('[data-test="recap-clause"]')?.textContent).toContain('Zoé Martin (60 %), Paul Durand (40 %)');
+  });
+
+  it('CU-620, précision 5 : PER avec personnes, interrupteur désactivé : choix perdu annoncé, plus aucune personne envoyée', async () => {
+    const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ typeClause: 'NOMMEE',
+      beneficiaires: [{ nom: 'Martin', prenom: 'Zoé', dateNaissance: '2010-05-01', quotePartPct: 100 }] }));
+    expect(page.querySelector('[data-test="recap-clause"]')?.textContent).toContain('Zoé Martin');
+    bouton(page, 'modifier-clause').click();
+    await rafraichir();
+    expect(page.querySelector('[data-test="clause-perdue"]')?.textContent).toContain('n’est plus disponible');
+    expect(page.querySelector('[data-test="clause"]')).toBeNull();
+    bouton(page, 'continuer').click();
+    const envoi = http.expectOne(`${base}/versement`);
+    expect(envoi.request.body).toMatchObject({ typeClause: null, beneficiaires: [] });
+    envoi.flush(enSignature());
+    await rafraichir();
+    expect(page.querySelector('[data-test="recap-clause"]')).toBeNull();
+  });
+
   it('CU-343 : le refus du versement disparaît dès que la cliente change un montant, une origine ou sa clause', async () => {
     const { http, page, rafraichir, base } = await ouvrirPage(etat({ produit: 'AV', clauseStandard: STANDARD }), 'AV');
     const montant = champ(page, 'montant');

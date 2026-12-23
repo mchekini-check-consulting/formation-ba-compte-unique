@@ -1,7 +1,7 @@
 # Rapprochement des boutons et des fonctionnalités
 
 Tableau produit à l'étape 0 du chantier « Amélioration de l'expérience client » (27/11/2026) et mis à jour à chaque lot.
-Dernière mise à jour : 23/12/2026 (« Bénéficiaires en cas de décès » des contrats, CU-343).
+Dernière mise à jour : 23/12/2026 (« Bénéficiaires en cas de décès » des contrats, CU-343 et CU-620).
 
 Un bouton est « Bientôt » tant que son interrupteur est désactivé. Interrupteur : propriété `app.fonctionnalites.<nom>`,
 variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
@@ -17,7 +17,7 @@ variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
 | Arbitrer | Lignes de contrat | `arbitrage` (actif en dev seulement : en qualif, l'exécution des ordres est suspendue) | PER-12 (CU-319), AV-08 (CU-339) |
 | Racheter | Lignes de contrat, assurance vie seulement | `rachat` (actif en dev seulement ; sans rapport avec `demande-rachat-credits`) | AV-11 (CU-340) |
 | Racheter la totalité | `/rachat`, quand il resterait moins de 60 € | `cloture-assurance-vie` | AV-12 (CU-341) |
-| Bénéficiaires en cas de décès | Lignes de contrat, assurance vie | `beneficiaires-deces` (actif en dev seulement ; couvre aussi les trois choix de clause à la souscription ; sans rapport avec « Mes bénéficiaires », virements) | AV-14 (CU-343) |
+| Bénéficiaires en cas de décès | Lignes de contrat | `beneficiaires-deces` (actif en dev seulement ; couvre aussi les trois choix de clause à la souscription ; sans rapport avec « Mes bénéficiaires », virements) | AV-14 (CU-343), PER-33 (CU-620) |
 | Mes opérations | Lignes de contrat | `operations-contrat` | PER-10 (CU-317) |
 | Suivre mon contrat | Lignes de contrat | `suivi-contrat` | PER-09 (CU-316), AV-09 (CU-334) |
 | Programmer des versements | Tunnel, « Mon versement » | `versements-programmes` | PER-13 (CU-320), AV-04 (CU-333) |
@@ -57,5 +57,5 @@ variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
 | Découvrir, puis souscrire | `/decouvrir`, `/souscrire` | CU-311, CU-331, CU-312, CU-330 | Cartes PER et assurance vie |
 | Arbitrer | `/arbitrage?contrat=<numéro>` | PER-12 (CU-319), AV-08 (CU-339) | Bouton « Arbitrer » des lignes de contrat (gestion libre) ; « Mes arbitrages » dans « Suivre mon contrat » |
 | Racheter | `/rachat?contrat=<numéro>` | AV-11 (CU-340) | Bouton « Racheter » des lignes d'assurance vie (trois modes de gestion) ; « Mes rachats » dans « Suivre mon contrat » |
-| Bénéficiaires en cas de décès | `/beneficiaires-deces?contrat=<numéro>` | AV-14 (CU-343) | Bouton des lignes d'assurance vie ; clause signée dans « Mes documents » |
+| Bénéficiaires en cas de décès | `/beneficiaires-deces?contrat=<numéro>` | AV-14 (CU-343), PER-33 (CU-620) | Bouton des lignes de contrat ; clause signée dans « Mes documents » |
 | Outils de recette | `/test` | outils | Page publique (lien en bas) et espace, si `outils-test` est activé (local, dev, qualif) |
