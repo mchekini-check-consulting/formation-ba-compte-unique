@@ -12,7 +12,8 @@ import com.example.compteunique.arrondi.Arrondi;
  * <li>Mensualité hors assurance : C × t / (1 − (1 + t)^−n), t = taux nominal annuel / 12.</li>
  * <li>Assurance emprunteur : C × taux d'assurance annuel / 12 par mois, sur le capital emprunté.</li>
  * <li>TAEG : taux actuariel annuel (1 + i)^12 − 1, où i égalise le montant emprunté et les mensualités
- * (assurance comprise) actualisées.</li>
+ * (assurance comprise) actualisées. Prêt immobilier (CU-589) : les frais de dossier et de garantie sont retirés du
+ * montant reçu ; sans frais, le calcul est exactement celui du crédit à la consommation.</li>
  * <li>Taux d'endettement (formule de CU-367) : (loyer ou mensualité immobilière + crédits en cours + nouvelle
  * mensualité) / revenus nets mensuels.</li>
  * </ul>
@@ -31,12 +32,18 @@ final class CalculCredit {
 	}
 
 	static Resultat calculer(BigDecimal montant, int dureeMois, BigDecimal tauxNominalPct, BigDecimal tauxAssurancePct) {
+		return calculer(montant, dureeMois, tauxNominalPct, tauxAssurancePct, BigDecimal.ZERO);
+	}
+
+	/** Avec des frais payés au départ (dossier, garantie), compris dans le TAEG et dans le coût total. */
+	static Resultat calculer(BigDecimal montant, int dureeMois, BigDecimal tauxNominalPct, BigDecimal tauxAssurancePct,
+			BigDecimal frais) {
 		BigDecimal horsAssurance = Arrondi.euros(mensualiteHorsAssurance(montant, dureeMois, tauxNominalPct));
 		BigDecimal assurance = Arrondi.euros(montant.multiply(tauxAssurancePct)
 				.divide(CENT.multiply(DOUZE), MathContext.DECIMAL64));
 		BigDecimal mensualite = horsAssurance.add(assurance);
-		BigDecimal totalDu = mensualite.multiply(BigDecimal.valueOf(dureeMois));
-		return new Resultat(mensualite, horsAssurance, assurance, taeg(montant, dureeMois, mensualite),
+		BigDecimal totalDu = mensualite.multiply(BigDecimal.valueOf(dureeMois)).add(frais);
+		return new Resultat(mensualite, horsAssurance, assurance, taeg(montant.subtract(frais), dureeMois, mensualite),
 				totalDu.subtract(montant), totalDu);
 	}
 

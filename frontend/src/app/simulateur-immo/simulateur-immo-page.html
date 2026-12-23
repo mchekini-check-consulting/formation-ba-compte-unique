@@ -1,0 +1,184 @@
+@if (!dansEspace) {
+  <app-entete-publique suite="/simulateur-credit-immobilier" />
+}
+<ng-template #explicationTaeg><p class="aide" data-test="explication-taeg">TAEG : le coût total du crédit, exprimé en pourcentage par an. Il comprend les intérêts, l’assurance, les frais de dossier et de garantie. Il ne comprend pas les frais de notaire.</p></ng-template>
+<ng-template #explicationUsure><p class="aide" data-test="explication-usure">Taux d’usure : le taux maximum autorisé pour un prêt, fixé chaque trimestre.</p></ng-template>
+<div [class.espace]="!dansEspace" [class.publique]="!dansEspace">
+  <div class="page simulateur simulateur-immo">
+    <div class="eyebrow">Simulateurs</div>
+    <h1>Simuler mon prêt immobilier</h1>
+    <p class="lead">Estimez la mensualité et le coût total de votre prêt.</p>
+
+    @if (chargement()) {
+      <p data-test="chargement">Chargement…</p>
+    } @else if (hypotheses(); as h) {
+      <div class="colonnes">
+        <section class="carte">
+          <form (submit)="simuler($event)" novalidate data-test="formulaire">
+            <h2>Mon projet</h2>
+            <label for="typeBien">Type de bien
+              <select id="typeBien" data-test="type-bien" (change)="typeBien.set($any($event.target).value || null); modifier()"
+                [attr.aria-invalid]="!!erreurs()['typeBien']" [attr.aria-describedby]="erreurs()['typeBien'] ? id('typeBien') : null">
+                <option value="">Choisir</option>
+                @for (b of biens; track b.code) { <option [value]="b.code" [selected]="typeBien() === b.code">{{ b.libelle }}</option> }
+              </select>
+            </label>
+            <app-erreur-champ pour="typeBien" [message]="erreurs()['typeBien']" />
+
+            <label for="usage">Ce logement sera
+              <select id="usage" data-test="usage" (change)="usage.set($any($event.target).value || null); modifier()"
+                [attr.aria-invalid]="!!erreurs()['usage']" [attr.aria-describedby]="erreurs()['usage'] ? id('usage') : null">
+                <option value="">Choisir</option>
+                @for (u of usages; track u.code) { <option [value]="u.code" [selected]="usage() === u.code">{{ u.libelle }}</option> }
+              </select>
+            </label>
+            <app-erreur-champ pour="usage" [message]="erreurs()['usage']" />
+
+            <label for="prix">Prix du bien (€)
+              <input id="prix" inputmode="decimal" autocomplete="off" data-test="prix" [value]="saisies().prix" (input)="saisir('prix', $event)"
+                [attr.aria-invalid]="!!erreurs()['prix']" [attr.aria-describedby]="erreurs()['prix'] ? id('prix') : null" />
+            </label>
+            <app-erreur-champ pour="prix" [message]="erreurs()['prix']" />
+
+            <label for="travaux">Travaux (€), facultatif
+              <input id="travaux" inputmode="decimal" autocomplete="off" data-test="travaux" [value]="saisies().travaux" (input)="saisir('travaux', $event)"
+                [attr.aria-invalid]="!!erreurs()['travaux']" [attr.aria-describedby]="erreurs()['travaux'] ? id('travaux') : null" />
+            </label>
+            <app-erreur-champ pour="travaux" [message]="erreurs()['travaux']" />
+
+            <label for="frais">Frais de notaire et d’agence (€)
+              <input id="frais" inputmode="decimal" autocomplete="off" data-test="frais" [value]="saisies().frais" (input)="saisir('frais', $event)"
+                [attr.aria-invalid]="!!erreurs()['frais']" [attr.aria-describedby]="(erreurs()['frais'] ? id('frais') + ' ' : '') + 'aide-frais'" />
+            </label>
+            <p class="aide" id="aide-frais">Votre notaire peut vous donner une estimation.</p>
+            <app-erreur-champ pour="frais" [message]="erreurs()['frais']" />
+
+            <label for="apport">Apport (€), facultatif
+              <input id="apport" inputmode="decimal" autocomplete="off" data-test="apport" [value]="saisies().apport" (input)="saisir('apport', $event)"
+                [attr.aria-invalid]="!!(erreurs()['apport'] || erreurs()['montant'])"
+                [attr.aria-describedby]="erreurs()['apport'] ? id('apport') : erreurs()['montant'] ? id('montant') : null" />
+            </label>
+            <app-erreur-champ pour="apport" [message]="erreurs()['apport']" />
+            @if (montantDuPret(); as montant) {
+              <p class="info" data-test="montant-pret">Montant du prêt : <strong>{{ euros(montant) }}</strong></p>
+            }
+            <app-erreur-champ pour="montant" [message]="erreurs()['montant']" />
+
+            <label for="dureeAns">Durée (années)
+              <input id="dureeAns" inputmode="numeric" autocomplete="off" data-test="duree" [value]="saisies().dureeAns" (input)="saisir('dureeAns', $event)"
+                [attr.aria-invalid]="!!erreurs()['dureeAns']" [attr.aria-describedby]="(erreurs()['dureeAns'] ? id('dureeAns') + ' ' : '') + 'aide-duree'" />
+            </label>
+            <p class="aide" id="aide-duree">De 10 à 25 ans.</p>
+            <app-erreur-champ pour="dureeAns" [message]="erreurs()['dureeAns']" />
+
+            <h2>Mon budget, facultatif</h2>
+            <p class="aide" data-test="explication-effort">Pour calculer votre taux d’effort : la part de vos revenus qui rembourse vos crédits. Les loyers que vous toucherez ne sont pas pris en compte.</p>
+            @if (h.declaration) {
+              <p class="info" data-test="declaration">Montants repris de votre déclaration. Les modifier ici ne la change pas.</p>
+            }
+            <label for="revenus">Revenus nets par mois (€)
+              <input id="revenus" inputmode="decimal" autocomplete="off" data-test="revenus" [value]="saisies().revenus" (input)="saisir('revenus', $event)"
+                [attr.aria-invalid]="!!erreurs()['revenus']" [attr.aria-describedby]="erreurs()['revenus'] ? id('revenus') : null" />
+            </label>
+            <app-erreur-champ pour="revenus" [message]="erreurs()['revenus']" />
+
+            <label for="creditsGardes">Crédits gardés, par mois (€)
+              <input id="creditsGardes" inputmode="decimal" autocomplete="off" data-test="credits" [value]="saisies().creditsGardes" (input)="saisir('creditsGardes', $event)"
+                [attr.aria-invalid]="!!erreurs()['creditsGardes']" [attr.aria-describedby]="(erreurs()['creditsGardes'] ? id('creditsGardes') + ' ' : '') + 'aide-credits'" />
+            </label>
+            <p class="aide" id="aide-credits">
+              @if (logementDeclare()) {
+                Les crédits que vous continuerez à rembourser, sans le montant du logement ci-dessous.
+              } @else {
+                Les crédits que vous continuerez à rembourser, y compris un prêt immobilier que vous gardez. N’ajoutez pas un prêt qui sera soldé.
+              }
+            </p>
+            <app-erreur-champ pour="creditsGardes" [message]="erreurs()['creditsGardes']" />
+
+            <label for="logement">{{ logementDeclare() ? 'Loyer ou crédit immobilier, par mois (€)' : 'Loyer actuel, par mois (€)' }}
+              <input id="logement" inputmode="decimal" autocomplete="off" data-test="logement" [value]="saisies().logement" (input)="saisir('logement', $event)"
+                [attr.aria-invalid]="!!erreurs()['logement']" [attr.aria-describedby]="(erreurs()['logement'] ? id('logement') + ' ' : '') + 'aide-logement'" />
+            </label>
+            <p class="aide" id="aide-logement">Votre loyer actuel n’est pas compté si vous achetez votre résidence principale.</p>
+            <app-erreur-champ pour="logement" [message]="erreurs()['logement']" />
+            @if (logementAPreciser(); as logement) {
+              <fieldset data-test="nature-logement">
+                <legend>Le montant de {{ euros(logement) }} correspond à :</legend>
+                @for (n of natures; track n.code) {
+                  <label class="choix">
+                    <input type="radio" name="nature" [value]="n.code" [checked]="nature() === n.code" (change)="nature.set(n.code); modifier()" [attr.data-test]="'nature-' + n.code" />
+                    {{ n.libelle }}
+                  </label>
+                }
+              </fieldset>
+            }
+            <button class="btn p" type="submit" data-test="simuler" [disabled]="calcul()">Simuler</button>
+          </form>
+        </section>
+
+        <div class="simulateur">
+          @if (message()) {
+            <section class="carte simulateur">
+              <p class="alerte" role="alert" data-test="message">{{ message() }}</p>
+              @if (nonPropose()) {
+                <ng-container [ngTemplateOutlet]="explicationTaeg" /><ng-container [ngTemplateOutlet]="explicationUsure" />
+              }
+            </section>
+          }
+          @if (calcul()) {
+            <p role="status">Calcul en cours…</p>
+          }
+          @if (resultat(); as r) {
+            <section class="carte simulateur" data-test="resultat">
+              <h2 tabindex="-1">Ma mensualité estimée</h2>
+              <p class="capital" data-test="mensualite">{{ euros(r.mensualite) }}</p>
+              <p class="aide" data-test="dont-assurance">par mois pendant {{ r.dureeAns }} ans, dont {{ euros(r.assuranceMensuelle) }} d’assurance</p>
+              <dl>
+                <dt>Montant du prêt</dt><dd>{{ euros(r.montant) }}</dd>
+                <dt>TAEG</dt><dd data-test="taeg">{{ taux(r.taegPct) }}</dd>
+              </dl>
+              <ng-container [ngTemplateOutlet]="explicationTaeg" />
+              <dl><dt>Taux d’usure pour cette durée</dt><dd data-test="usure">{{ taux(r.tauxUsurePct) }}</dd></dl>
+              <ng-container [ngTemplateOutlet]="explicationUsure" />
+              <dl>
+                <dt>Coût total du crédit</dt><dd data-test="cout-total"><strong>{{ euros(r.coutTotal) }}</strong></dd>
+                <dt>dont intérêts</dt><dd data-test="interets">{{ euros(r.coutInterets) }}</dd>
+                <dt>dont assurance</dt><dd data-test="assurance">{{ euros(r.coutAssurance) }}</dd>
+                <dt>dont frais de dossier</dt><dd data-test="frais-dossier">{{ euros(r.fraisDossier) }}</dd>
+                <dt>dont frais de garantie</dt><dd data-test="frais-garantie">{{ euros(r.fraisGarantie) }}</dd>
+              </dl>
+              <dl><dt>Taux d’effort</dt><dd data-test="effort">{{ r.tauxEffortPct === null ? 'À calculer' : taux(r.tauxEffortPct) }}</dd></dl>
+              @if (r.tauxEffortPct === null) {
+                <p class="aide" data-test="effort-a-calculer">{{ saisies().revenus.trim() ? 'Précisez à quoi correspond le montant du logement.' : 'Indiquez vos revenus pour le connaître.' }}</p>
+              }
+              @if (r.alerteEffort) {
+                <p class="alerte" role="status" data-test="alerte-effort">{{ r.alerteEffort }}</p>
+              }
+              @if (dansEspace) {
+                <p class="aide" data-test="enregistree">Cette simulation est enregistrée avec les taux du jour.</p>
+              }
+            </section>
+          }
+
+          <section class="carte simulateur" data-test="hypotheses">
+            <h2>Hypothèses utilisées</h2>
+            <ul>
+              @for (t of h.taux; track t.durees) { <li>Taux fixe, {{ t.durees }} : {{ taux(t.tauxPct) }}</li> }
+              <li>Assurance : {{ taux(h.tauxAssurancePct) }} par an du capital emprunté</li>
+              <li>Frais de dossier : {{ euros(h.fraisDossier) }}</li>
+              <li>Frais de garantie : {{ taux(h.garantiePct) }} du montant du prêt</li>
+            </ul>
+            @for (m of h.mentions; track m) {
+              <p class="mentions" data-test="mention">{{ m }}</p>
+            }
+          </section>
+        </div>
+      </div>
+    } @else {
+      <section class="carte">
+        <p class="erreur" role="alert" data-test="message">{{ message() }}</p>
+        <button class="btn p" type="button" data-test="reessayer" (click)="charger()">Réessayer</button>
+      </section>
+    }
+  </div>
+</div>

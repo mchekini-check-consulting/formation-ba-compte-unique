@@ -131,12 +131,17 @@ html {
   .bubble { padding: 12px 15px; border-radius: 16px; font-size: 14.5px; line-height: 1.5; max-width: 92%; }
   .bubble.ai { background: #fff; color: var(--ink); border-bottom-left-radius: 4px; }
   .bubble.me { background: linear-gradient(120deg, var(--mint), #00d4a0); color: var(--navy); justify-self: end; border-bottom-right-radius: 4px; font-weight: 600; }
-  .sim-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 28px; }
+  .sim-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 28px; }
   .sim { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 22px; text-decoration: none; display: block; transition: transform .15s, box-shadow .15s; }
   .sim:hover { transform: translateY(-3px); box-shadow: 0 18px 40px rgba(15, 27, 51, .09); }
+  div.sim:hover { transform: none; box-shadow: none; }
   .sim h3 { margin: 10px 0 6px; font-size: 17px; color: var(--navy); }
   .sim p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.55; }
   .sim .go { display: inline-block; margin-top: 12px; font-weight: 800; color: var(--blue); font-size: 14px; }
+  /* CU-589 : bouton « Bientôt » d'une carte, mêmes couleurs que dans l'espace. */
+  .sim button.go { padding: 0; border: 0; background: none; font-family: inherit; text-align: left; color: var(--muted); cursor: not-allowed; }
+  .sim .badge-bientot { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: #fff3dc; color: #8a5300; font-size: 11px; text-transform: uppercase; }
+  .sim .phrase-bientot { font-size: 13px; color: var(--muted); }
 
   .soon { display: grid; grid-template-columns: auto 1fr; gap: 24px; align-items: center; background: #fff; border: 1px dashed #b9c8e4; border-radius: 24px; padding: 28px; }
   .soon h3 { margin: 0 0 6px; color: var(--navy); }

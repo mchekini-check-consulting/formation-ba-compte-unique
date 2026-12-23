@@ -52,6 +52,7 @@ app:
     ldds: ${FONCTIONNALITE_LDDS:false}
     cel: ${FONCTIONNALITE_CEL:false}
     simulateur-credit: ${FONCTIONNALITE_SIMULATEUR_CREDIT:false}
+    simulateur-credit-immo: ${FONCTIONNALITE_SIMULATEUR_CREDIT_IMMO:false}
     demande-credit-conso: ${FONCTIONNALITE_DEMANDE_CREDIT_CONSO:false}
     demande-credit-immo: ${FONCTIONNALITE_DEMANDE_CREDIT_IMMO:false}
     demande-rachat-credits: ${FONCTIONNALITE_DEMANDE_RACHAT_CREDITS:false}

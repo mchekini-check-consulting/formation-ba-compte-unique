@@ -499,6 +499,15 @@ describe('Landing', () => {
     expect(page.querySelector('[data-test="outils-recette"]')?.getAttribute('href')).toBe('/test');
   });
 
+  it('CU-589 : carte « Simulateur de prêt immobilier » : « Bientôt » sans lien, puis vers le simulateur s’il est livré', async () => {
+    const bouton = () => page.querySelector<HTMLElement>('[data-fonctionnalite="simulateur-credit-immo"]')!;
+    expect([bouton().tagName, bouton().getAttribute('data-etat')]).toEqual(['BUTTON', 'bientot']);
+    TestBed.inject(HttpTestingController).match('/api/backend/fonctionnalites').forEach((r) => r.flush({ 'simulateur-credit-immo': true }));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(bouton().getAttribute('href')).toBe('/simulateur-credit-immobilier');
+  });
+
   it('CU-548 : carte « Simulateur assurance-vie » vers le simulateur sans connexion, seulement s’il est livré', async () => {
     expect(page.querySelector('[data-test="simulateur-av"]')).toBeNull();
     TestBed.inject(HttpTestingController).match('/api/backend/fonctionnalites').forEach((r) => r.flush({ 'simulateur-av': true }));
