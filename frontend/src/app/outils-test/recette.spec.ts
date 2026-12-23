@@ -40,6 +40,9 @@ async function ouvrir<C>(composant: Type<C>) {
   // CU-355 : et les taux du crédit (testés dans taux-credit-test.spec.ts).
   const credit = http.match((q) => q.url === T + '/taux-credit');
   credit.forEach((r) => r.flush({ enVigueur: { tauxNominalPct: 5.5, tauxAssurancePct: 0.3 }, produit: { tauxNominalPct: 5.5, tauxAssurancePct: 0.3 }, tauxDeTest: false, modifiable: true }));
+  // CU-584 : et les barèmes de crédit (testés dans baremes-credit-test.spec.ts).
+  const baremesCredit = http.match((q) => q.url === T + '/baremes-credit');
+  baremesCredit.forEach((r) => r.flush([]));
   // TECH-18 : et le calendrier des jours non ouvrés (testé dans jours-non-ouvres-test.spec.ts).
   const calendrier = http.match((q) => q.url === T + '/calendrier');
   calendrier.forEach((r) => r.flush([]));

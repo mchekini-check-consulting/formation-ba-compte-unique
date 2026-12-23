@@ -2,6 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
+import { BaremesCreditTest } from './baremes-credit-test';
 import { BaremeTest } from './fiscalite-test';
 import { TauxCreditTest } from './taux-credit-test';
 import { JoursNonOuvresTest } from './jours-non-ouvres-test';
@@ -21,7 +22,7 @@ const defautFonds = (valeur: number | null) => (valeur === null ? '' : `, fonds 
 // les mêmes paramètres que l'application, appliqués aux allocations suivantes sans redéploiement.
 @Component({
   selector: 'app-parametres-test',
-  imports: [RouterLink, BaremeTest, TauxCreditTest, TauxUsureTest, JoursNonOuvresTest, SimulateurAvTest],
+  imports: [RouterLink, BaremesCreditTest, BaremeTest, TauxCreditTest, TauxUsureTest, JoursNonOuvresTest, SimulateurAvTest],
   template: `
     <main>
       <a routerLink="/test">← Outils de recette</a>
@@ -118,6 +119,7 @@ const defautFonds = (valeur: number | null) => (valeur === null ? '' : `, fonds 
       }
       <app-taux-usure-test />
       <app-taux-credit-test />
+      <app-baremes-credit-test />
       <app-bareme-test />
       <app-simulateur-av-test />
       <app-simulateur-av-test chemin="simulateur-per" [sections]="sectionsPer" />
