@@ -28,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mock.env.MockEnvironment;
 
 import com.example.compteunique.alertes.AlertesEquipe;
@@ -65,7 +66,8 @@ class RemboursementVersementsTest {
 	private final DateMetier dateMetier = mock(DateMetier.class);
 	private final ConfigurationKafka configuration = new ConfigurationKafka(environnement());
 	private final RemboursementVersements lecteur = new RemboursementVersements(remboursements, versements, souscrits,
-			gestion, comptes, mouvements, alertes, evenements, configuration, dateMetier);
+			gestion, comptes, mouvements, alertes, evenements, configuration, dateMetier,
+			mock(ApplicationEventPublisher.class));
 	private final Compte compte = mock(Compte.class);
 	private final Map<UUID, Remboursement> base = new HashMap<>();
 	private final Set<UUID> dejaTraites = new HashSet<>();

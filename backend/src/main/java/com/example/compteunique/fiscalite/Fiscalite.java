@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -111,8 +112,9 @@ public class Fiscalite {
 			String origine, String methode, Long id) {
 	}
 
+	/** Versement signé ; CU-569 : montant d'origine, total remboursé et parts après remboursement. */
 	public record VersementAnnee(LocalDate dateEncaissement, String numeroContrat, BigDecimal montant,
-			BigDecimal partDeductible, BigDecimal partNonDeductible) {
+			BigDecimal montantRembourse, BigDecimal partDeductible, BigDecimal partNonDeductible) {
 	}
 
 	/** Page « Ma situation fiscale ». */
@@ -208,7 +210,7 @@ public class Fiscalite {
 		if (existant.isPresent() && existant.get().estSigne()) {
 			return estimation(existant.get());
 		}
-		Estimation estimation = calculer(cliente, naissance, origine, reference, montant, encaissement);
+		Estimation estimation = calculer(cliente, naissance, montant, encaissement);
 		enregistrer(existant.orElseGet(() -> new VersementPer(cliente, origine, reference)), estimation, numeroContrat);
 		return estimation;
 	}
@@ -239,7 +241,7 @@ public class Fiscalite {
 		if (existant.isPresent() && existant.get().estSigne()) {
 			return true;
 		}
-		Estimation estimation = calculer(cliente, naissance, origine, reference, montant, encaissement);
+		Estimation estimation = calculer(cliente, naissance, montant, encaissement);
 		if (existant.isPresent() && meme(existant.get(), estimation)) {
 			return true;
 		}
@@ -286,13 +288,38 @@ public class Fiscalite {
 		if (existant.isPresent() && existant.get().estSigne()) {
 			return false;
 		}
-		BigDecimal deja = versements.deductiblesSignes(v.cliente(), v.encaissement().getYear(), v.origine().name(),
-				v.reference());
+		BigDecimal deja = deductiblesSignes(v.cliente(), v.encaissement().getYear());
 		VersementPer ligne = existant.orElseGet(() -> new VersementPer(v.cliente(), v.origine(), v.reference()));
 		ligne.signer(v.numeroContrat());
 		enregistrer(ligne, calculer(v.montant(), v.encaissement(), naissance, situationLe(v.cliente(), v.signeLe()), deja),
 				v.numeroContrat());
 		return true;
+	}
+
+	/** CU-569 : versement PER débité puis remboursé, en tout ou partie, sur le compte courant. */
+	public record VersementRembourse(UUID cliente, Origine origine, String reference, BigDecimal montant,
+			OffsetDateTime le) {
+	}
+
+	/** CU-569 : total déjà compté comme remboursé, par référence de versement. */
+	@Transactional(readOnly = true)
+	public Map<String, BigDecimal> remboursementsComptes(Origine origine) {
+		return versements.rembourses(origine.name()).stream()
+				.collect(Collectors.toMap(VersementPer::getReference, VersementPer::getMontantRembourse));
+	}
+
+	/**
+	 * CU-569 : compte le total remboursé d'un versement signé, dans l'année de ce versement. Un total et non un ajout :
+	 * rejouable sans compter deux fois. Les autres versements ne sont pas recalculés. Vrai si le total a changé.
+	 */
+	@Transactional
+	public boolean rembourser(UUID cliente, Origine origine, String reference, BigDecimal total) {
+		if (!active()) {
+			return false;
+		}
+		versements.verrouillerCliente(cliente.toString());
+		return versements.verrouiller(origine.name(), reference).filter(VersementPer::estSigne)
+				.map(v -> v.rembourser(total)).orElse(false);
 	}
 
 	/**
@@ -406,7 +433,7 @@ public class Fiscalite {
 		}
 		BigDecimal restant = situation.plafondEuros().subtract(dejaDeductible).max(BigDecimal.ZERO);
 		BigDecimal deductible = Arrondi.euros(verse.min(restant));
-		BigDecimal economie = Arrondi.euros(deductible.multiply(BigDecimal.valueOf(situation.tmi())), CENT);
+		BigDecimal economie = economie(deductible, situation.tmi());
 		boolean anneePrecedente = situation.anneePlafond() == annee - 1;
 		return new Estimation(verse, encaissement, annee, deductible, verse.subtract(deductible), situation.tmi(),
 				Arrondi.euros(situation.plafondEuros()), situation.anneePlafond(), Arrondi.euros(restant), economie,
@@ -471,10 +498,20 @@ public class Fiscalite {
 				r.tmi(), profil.getValideLe(), QUESTIONNAIRE, null, null);
 	}
 
-	private Estimation calculer(UUID cliente, LocalDate naissance, Origine origine, String reference,
-			BigDecimal montant, LocalDate encaissement) {
-		BigDecimal deja = versements.deductiblesSignes(cliente, encaissement.getYear(), origine.name(), reference);
-		return calculer(montant, encaissement, naissance, enVigueur(cliente), deja);
+	private Estimation calculer(UUID cliente, LocalDate naissance, BigDecimal montant, LocalDate encaissement) {
+		return calculer(montant, encaissement, naissance, enVigueur(cliente),
+				deductiblesSignes(cliente, encaissement.getYear()));
+	}
+
+	/** Décision 1 : parts déductibles consommées dans l'année (après remboursement), tous les PER signés de la cliente. */
+	private BigDecimal deductiblesSignes(UUID cliente, int annee) {
+		return versements
+				.findByCustomerIdAndAnneeAndStatutOrderByDateEncaissementAscIdAsc(cliente, annee, VersementPer.SIGNE)
+				.stream().map(VersementPer::getPartDeductible).reduce(BigDecimal.ZERO, BigDecimal::add);
+	}
+
+	static BigDecimal economie(BigDecimal deductible, int tmi) {
+		return Arrondi.euros(deductible.multiply(BigDecimal.valueOf(tmi)), CENT);
 	}
 
 	private void enregistrer(VersementPer versement, Estimation estimation, String numeroContrat) {
@@ -492,14 +529,14 @@ public class Fiscalite {
 				.findByCustomerIdAndAnneeAndStatutOrderByDateEncaissementAscIdAsc(cliente, annee, VersementPer.SIGNE)
 				.stream()
 				.map(v -> new VersementAnnee(v.getDateEncaissement(), v.getNumeroContrat(), v.getMontant(),
-						v.getPartDeductible(), v.getPartNonDeductible()))
+						v.getMontantRembourse(), v.getPartDeductible(), v.getPartNonDeductible()))
 				.toList();
 		BigDecimal total = Arrondi.euros(
 				annee0.stream().map(VersementAnnee::partDeductible).reduce(BigDecimal.ZERO, BigDecimal::add));
 		// Même règle que pour un versement du jour : 70 ans, plafond non saisi ou de l'année précédente.
 		Estimation reference = calculer(BigDecimal.ZERO, aujourdhui, naissance, enVigueur, total);
 		BigDecimal economie = enVigueur == null || enVigueur.tmi() == null ? zero()
-				: Arrondi.euros(total.multiply(BigDecimal.valueOf(enVigueur.tmi())), CENT);
+				: economie(total, enVigueur.tmi());
 		return new Vue(enVigueur, historique, annee, annee0, total, reference.plafondRestant(), economie,
 				reference.message(), INFORMATION, reference.motif() == Motif.APRES_70_ANS);
 	}

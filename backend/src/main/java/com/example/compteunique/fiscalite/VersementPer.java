@@ -14,6 +14,8 @@ import jakarta.persistence.Table;
 
 // PER-08 (CU-315) : part déductible d'un versement PER. ESTIME : estimation du récapitulatif, remplacée à chaque
 // nouveau récapitulatif ; SIGNE : enregistrée à la signature (date d'encaissement, année de rattachement), définitive.
+// CU-569 : seul endroit où les parts et l'économie après remboursement sont calculées ; celles de la signature restent en
+// base et ne sont lues qu'ici.
 @Entity
 @Table(schema = "fiscalite", name = "versement_per")
 public class VersementPer {
@@ -66,6 +68,9 @@ public class VersementPer {
 	@Column(name = "economie_estimee")
 	private BigDecimal economieEstimee;
 
+	@Column(name = "montant_rembourse")
+	private BigDecimal montantRembourse = BigDecimal.ZERO;
+
 	private String motif;
 
 	@Column(name = "calcule_le")
@@ -104,6 +109,18 @@ public class VersementPer {
 			this.numeroContrat = numero;
 		}
 		this.statut = SIGNE;
+	}
+
+	/**
+	 * CU-569 : total remboursé, tous ordres confondus ; ne diminue jamais et ne dépasse pas le montant. Vrai s'il change.
+	 */
+	boolean rembourser(BigDecimal total) {
+		BigDecimal nouveau = total.min(montant);
+		if (nouveau.compareTo(montantRembourse) <= 0) {
+			return false;
+		}
+		this.montantRembourse = nouveau;
+		return true;
 	}
 
 	boolean estSigne() {
@@ -146,12 +163,18 @@ public class VersementPer {
 		return compartiment;
 	}
 
-	public BigDecimal getPartDeductible() {
-		return partDeductible;
+	public BigDecimal getMontantRembourse() {
+		return montantRembourse;
 	}
 
+	/** Après remboursement, qui réduit d'abord la part non déductible (décision PO). */
+	public BigDecimal getPartDeductible() {
+		return partDeductible.min(montant.subtract(montantRembourse));
+	}
+
+	/** Après remboursement. */
 	public BigDecimal getPartNonDeductible() {
-		return partNonDeductible;
+		return partNonDeductible.subtract(montantRembourse).max(BigDecimal.ZERO);
 	}
 
 	public Short getTmi() {
@@ -170,8 +193,9 @@ public class VersementPer {
 		return plafondRestant;
 	}
 
+	/** Après remboursement, avec la TMI de la signature. */
 	public BigDecimal getEconomieEstimee() {
-		return economieEstimee;
+		return tmi == null ? economieEstimee : Fiscalite.economie(getPartDeductible(), tmi);
 	}
 
 	public String getMotif() {

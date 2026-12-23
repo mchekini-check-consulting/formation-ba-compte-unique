@@ -301,11 +301,6 @@ class FiscaliteTest {
 				fiches.put(v.getOrigine() + "/" + v.getReference(), v);
 				return v;
 			});
-			when(versements.deductiblesSignes(eq(CLIENTE), anyInt(), anyString(), anyString())).thenAnswer(i -> fiches
-					.values().stream()
-					.filter(v -> v.estSigne() && v.getAnnee() == (int) i.getArgument(1)
-							&& !(v.getOrigine().equals(i.getArgument(2)) && v.getReference().equals(i.getArgument(3))))
-					.map(VersementPer::getPartDeductible).reduce(BigDecimal.ZERO, BigDecimal::add));
 			when(versements.findByCustomerIdAndAnneeAndStatutOrderByDateEncaissementAscIdAsc(eq(CLIENTE), anyInt(),
 					eq(VersementPer.SIGNE))).thenAnswer(i -> fiches.values().stream()
 							.filter(v -> v.estSigne() && v.getAnnee() == (int) i.getArgument(1))
@@ -430,6 +425,32 @@ class FiscaliteTest {
 			assertThat(repris.getEconomieEstimee()).isEqualByComparingTo("600");
 			// Le plafond actuel est dépassé : le plafond restant affiché n'est jamais négatif.
 			assertThat(service.situation("jeton").plafondRestant()).isEqualByComparingTo("0");
+		}
+
+		@Test
+		@DisplayName("CU-569 : plafond 5 000 €, versement 6 000 € → 600 € remboursés : 5 000 / 400 ; 2 000 € : 4 000 / 0")
+		void remboursementReduitDAbordLaPartNonDeductible() {
+			saisir("5000", 2026, 30);
+			VersementPer v = reprendre("1", "6000", LE_29_11, NEE_EN_1980);
+
+			assertThat(service.rembourser(CLIENTE, Origine.SOUSCRIPTION, "1", euros("600"))).isTrue();
+			assertThat(v.getPartDeductible()).isEqualByComparingTo("5000");
+			assertThat(v.getPartNonDeductible()).isEqualByComparingTo("400");
+			assertThat(v.getEconomieEstimee()).isEqualByComparingTo("1500");
+			saisir("5000", 2026, 41); // l'économie du versement garde la TMI de la signature
+			assertThat(service.rembourser(CLIENTE, Origine.SOUSCRIPTION, "1", euros("2000"))).isTrue();
+			assertThat(v.getPartDeductible()).isEqualByComparingTo("4000");
+			assertThat(v.getPartNonDeductible()).isEqualByComparingTo("0");
+			assertThat(v.getEconomieEstimee()).isEqualByComparingTo("1200");
+			assertThat(v.getMontant()).isEqualByComparingTo("6000");
+			// Reçu deux fois, ou total plus ancien : inchangé ; jamais plus que le montant versé.
+			assertThat(service.rembourser(CLIENTE, Origine.SOUSCRIPTION, "1", euros("2000"))).isFalse();
+			assertThat(service.rembourser(CLIENTE, Origine.SOUSCRIPTION, "1", euros("600"))).isFalse();
+			assertThat(service.rembourser(CLIENTE, Origine.SOUSCRIPTION, "1", euros("9000"))).isTrue();
+			assertThat(v.getPartDeductible()).isEqualByComparingTo("0");
+			assertThat(service.rembourser(CLIENTE, Origine.SOUSCRIPTION, "inconnu", euros("1"))).isFalse();
+			when(fonctionnalites.etats()).thenReturn(Map.of(Fiscalite.INTERRUPTEUR, false));
+			assertThat(service.rembourser(CLIENTE, Origine.SOUSCRIPTION, "1", euros("9000"))).isFalse();
 		}
 
 		private Vue saisir(String plafond, Integer annee, Integer tmi) {

@@ -43,6 +43,8 @@ export interface VersementAnnee {
   dateEncaissement: string;
   numeroContrat: string | null;
   montant: number;
+  /** CU-569 : total remboursé ; les parts sont celles après remboursement. */
+  montantRembourse?: number;
   partDeductible: number;
   partNonDeductible: number;
 }

@@ -81,6 +81,22 @@ describe('SituationFiscalePage (PER-08, CU-315)', () => {
     expect(texte(page, 'information-fiscale')).toBe(INFORMATION);
   });
 
+  it('CU-569 : versement remboursé : montant d’origine, mention sous le montant, parts après remboursement ; pas de colonne en plus', async () => {
+    const versement = { dateEncaissement: '2026-12-02', numeroContrat: 'PER-1', montant: 3000, partDeductible: 0, partNonDeductible: 0 };
+    const { page } = await chargee(situation({ versements: [
+      { ...versement, montantRembourse: 3000 },
+      { ...versement, montantRembourse: 400, partDeductible: 2600 },
+      { ...versement, montantRembourse: 0, partDeductible: 3000 },
+    ] }));
+    const lignes = [...page.querySelectorAll('[data-test="versements"] tbody tr')].map((l) =>
+      [...l.querySelectorAll('td')].map((c) => c.textContent?.replace(/\s+/g, ' ').trim()));
+    expect(lignes.map((l) => l.slice(2))).toEqual([
+      ['3 000,00 € Remboursé', '0,00 €', '0,00 €'],
+      ['3 000,00 € Remboursé en partie : 400,00 €', '2 600,00 €', '0,00 €'],
+      ['3 000,00 €', '3 000,00 €', '0,00 €'],
+    ]);
+  });
+
   it('décision C : libellé du champ année ; années proposées : celle de l’avis en cours et la précédente', async () => {
     const { page } = await chargee();
     expect(page.querySelector('label[for="annee"]')?.textContent).toContain(

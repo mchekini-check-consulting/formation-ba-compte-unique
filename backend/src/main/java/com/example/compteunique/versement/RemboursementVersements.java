@@ -9,6 +9,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,11 +55,13 @@ public class RemboursementVersements {
 	private final Evenements evenements;
 	private final ConfigurationKafka configuration;
 	private final DateMetier dateMetier;
+	private final ApplicationEventPublisher signaux;
 
 	@SuppressWarnings("java:S107") // un lecteur de module qui appelle plusieurs fonctions publiques (ADR-001)
 	public RemboursementVersements(RemboursementRepository remboursements, VersementLibreRepository versements,
 			ContratsSouscrits souscrits, ModeDeGestion gestion, CompteRepository comptes, MouvementRepository mouvements,
-			AlertesEquipe alertes, Evenements evenements, ConfigurationKafka configuration, DateMetier dateMetier) {
+			AlertesEquipe alertes, Evenements evenements, ConfigurationKafka configuration, DateMetier dateMetier,
+			ApplicationEventPublisher signaux) {
 		this.remboursements = remboursements;
 		this.versements = versements;
 		this.souscrits = souscrits;
@@ -69,6 +72,7 @@ public class RemboursementVersements {
 		this.evenements = evenements;
 		this.configuration = configuration;
 		this.dateMetier = dateMetier;
+		this.signaux = signaux;
 	}
 
 	@KafkaListener(id = "versement-remboursements", topics = "#{@configurationKafka.nomDe('ORDRES_EXECUTES')}",
@@ -129,8 +133,8 @@ public class RemboursementVersements {
 		compte.get().crediter(centimes, maintenant);
 		mouvements.save(Mouvement.remboursementEpargne(compte.get().getId(), centimes, libelle, numeroContrat,
 				maintenant));
-		remboursements.save(new Remboursement(ordreId, numeroContrat, montant, motifCourt, Remboursement.REMBOURSE,
-				compte.get().getId(), maintenant));
+		signaux.publishEvent(remboursements.save(new Remboursement(ordreId, numeroContrat, montant, motifCourt,
+				Remboursement.REMBOURSE, compte.get().getId(), maintenant))); // CU-569 : RepriseVersementsPer
 	}
 
 	/** V9 : ordres du contrat déjà remboursés sur le compte courant (suivi du contrat). */

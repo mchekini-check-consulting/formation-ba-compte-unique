@@ -5,6 +5,7 @@ import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { CartesGestion, MODES } from '../gestion/cartes-gestion';
 import { ModeGestion, PROFILS, ProfilGestion } from '../gestion/gestion';
 import { BrouillonSouscription } from '../tunnel/brouillon';
+import { SaisiesEnCours } from '../session/saisies-en-cours';
 import { CleEtape, Tunnel, lienEtape } from '../tunnel/tunnel';
 import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { EstimationFiscaleBloc } from '../fiscalite/estimation-fiscale';
@@ -313,6 +314,8 @@ const ligneComplete = (l: Ligne) =>
 export class SouscriptionPage {
   private readonly service = inject(SouscriptionService);
   private readonly brouillons = inject(BrouillonSouscription);
+  /** CU-571 : cliente connectée à l'ouverture de la page (vérifiée par la garde) ; ses saisies ne sont qu'à elle. */
+  private readonly cliente = inject(SaisiesEnCours).cliente;
   private readonly router = inject(Router);
   private readonly catalogue = inject(SupportsService);
   protected readonly produit: Produit =
@@ -417,7 +420,7 @@ export class SouscriptionPage {
   constructor() {
     effect(() => {
       if (this.donnees()?.etape === 'VERSEMENT' || this.ouverte() === 'versement') {
-        this.brouillons.garder(this.produit, { montant: this.montant(), origineFonds: this.origineFonds(), precision: this.precision(), lignes: this.lignes() });
+        this.brouillons.garder(this.cliente, this.produit, { montant: this.montant(), origineFonds: this.origineFonds(), precision: this.precision(), lignes: this.lignes() });
       }
     });
     effect(() => {
@@ -601,7 +604,7 @@ export class SouscriptionPage {
     this.donnees.set(donnees);
     this.ouverte.set(null);
     this.afficherGestion(donnees);
-    const brouillon = this.brouillons.lire(this.produit);
+    const brouillon = this.brouillons.lire(this.cliente, this.produit);
     if (donnees.etape === 'VERSEMENT' && donnees.montant === null && brouillon) {
       // D6 : saisie reprise après un retour arrière, tant que la session est ouverte.
       this.montant.set(brouillon.montant);
@@ -622,6 +625,7 @@ export class SouscriptionPage {
       this.montant.set(String(initialSimule).replace('.', ','));
     }
     if (donnees.etape === 'SIGNEE') {
+      this.brouillons.oublier(this.produit);
       // CU-548 / CU-555 : contrat souscrit, la simulation du produit gardée dans le navigateur est effacée.
       if (this.produit === 'AV') {
         effacerSimulation();
