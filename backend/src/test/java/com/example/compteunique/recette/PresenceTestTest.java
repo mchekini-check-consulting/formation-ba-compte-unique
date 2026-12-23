@@ -24,6 +24,8 @@ import org.springframework.web.server.ResponseStatusException;
 import com.example.compteunique.dossier.Categories.StatutDossier;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.dossier.RepriseDossier;
+import com.example.compteunique.dossier.RepriseDossierRepository;
 import com.example.compteunique.recette.BouchonSelfie.EnAttente;
 import com.example.compteunique.recette.PresenceTest.DossierEnAttente;
 
@@ -35,8 +37,9 @@ class PresenceTestTest {
 
 	private final BouchonSelfie bouchon = mock(BouchonSelfie.class);
 	private final DossierRepository dossiers = mock(DossierRepository.class);
+	private final RepriseDossierRepository reprises = mock(RepriseDossierRepository.class);
 	private final JournalRecette journal = mock(JournalRecette.class);
-	private final PresenceTest presence = new PresenceTest(bouchon, dossiers, journal);
+	private final PresenceTest presence = new PresenceTest(bouchon, dossiers, reprises, journal);
 
 	private static Dossier dossier(String reference, OffsetDateTime saisiLe) {
 		Dossier dossier = mock(Dossier.class);
@@ -60,6 +63,17 @@ class PresenceTestTest {
 		enAttente("ref-ancien", "annule-1", "ref-recent");
 		assertThat(presence.enAttente()).containsExactly(new DossierEnAttente("ref-recent", AUJOURDHUI),
 				new DossierEnAttente("ref-ancien", HIER));
+	}
+
+	@Test
+	@DisplayName("CU-573 : une reprise en attente du selfie est listée sous sa propre référence")
+	void repriseEnAttente() {
+		enAttente("annule-1");
+		RepriseDossier reprise = mock(RepriseDossier.class);
+		when(reprise.getReference()).thenReturn("annule-1");
+		when(reprise.getCreeeLe()).thenReturn(AUJOURDHUI);
+		when(reprises.findByReferenceInAndCreeeLeAfter(eq(List.of("annule-1")), any())).thenReturn(List.of(reprise));
+		assertThat(presence.enAttente()).containsExactly(new DossierEnAttente("annule-1", AUJOURDHUI));
 	}
 
 	@Test

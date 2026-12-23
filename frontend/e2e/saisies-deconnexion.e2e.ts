@@ -77,7 +77,7 @@ for (const produit of ['PER', 'AV'] as const) {
     await page.goto('/connexion');
     await page.evaluate(([c, s]) => localStorage.setItem(c, s), [cle, JSON.stringify({ ...simulation, expireLe: Date.now() + 3_600_000 })]);
     await page.goto(adresse);
-    await expect(page).toHaveURL(/\/connexion\?suite=/);
+    await expect(page).toHaveURL(/\/connexion$/);
     await seConnecter(page, '22222222');
 
     await expect(page.locator('[data-test="votre-simulation"]')).toBeVisible();

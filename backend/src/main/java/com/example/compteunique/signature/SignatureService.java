@@ -15,6 +15,7 @@ import org.springframework.web.server.ResponseStatusException;
 import com.example.compteunique.dossier.Categories.MotifAnnulation;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
+import com.example.compteunique.dossier.SignatureEnCours;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.messagerie.Messagerie;
 
@@ -24,7 +25,7 @@ import com.example.compteunique.messagerie.Messagerie;
 // statut du dossier) sont appliquées ici.
 @Service
 @Loggable
-public class SignatureService {
+public class SignatureService implements SignatureEnCours {
 
 	static final Duration VALIDITE_CODE = Duration.ofMinutes(5);
 	static final int CODES_FAUX_MAX = 3;
@@ -72,13 +73,26 @@ public class SignatureService {
 				.orElseGet(() -> SignatureReponse.aSigner(dossier.getStatut()));
 	}
 
+	@Override
+	@Transactional(readOnly = true)
+	public boolean signatureEnCours(Long dossierId) {
+		return signatures.findByDossierId(dossierId).map(SignatureConvention::getStatutEnveloppe)
+				.filter(s -> s == StatutEnveloppe.ENVOYEE || s == StatutEnveloppe.EXPIREE).isPresent();
+	}
+
+	@Override
+	@Transactional
+	public void invaliderCode(Long dossierId) {
+		signatures.findByDossierId(dossierId).ifPresent(SignatureConvention::aRenvoyer);
+	}
+
 	/** Enveloppe envoyée par Docusign (code SMS envoyé) : première demande ou nouveau code après expiration. */
 	@Transactional
 	public SignatureReponse enveloppeEnvoyee(String reference, String enveloppeId) {
 		if (enveloppeId == null || enveloppeId.isBlank()) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "enveloppeId obligatoire");
 		}
-		Dossier dossier = dossier(reference);
+		Dossier dossier = dossierVerrouille(reference);
 		if (!dossier.estPretASigner()) {
 			throw new ResponseStatusException(HttpStatus.CONFLICT, "convention non prête à signer");
 		}
@@ -88,6 +102,8 @@ public class SignatureService {
 		if (signature == null) {
 			signature = signatures.save(
 					new SignatureConvention(dossier.getId(), enveloppeId, Convention.EMPREINTE, maintenant));
+		} else if (signature.getStatutEnveloppe() == StatutEnveloppe.A_RENVOYER) {
+			signature.renvoyer(enveloppeId, maintenant);
 		} else if (signature.getStatutEnveloppe() == StatutEnveloppe.EXPIREE
 				&& signature.getRelances() < RELANCES_MAX) {
 			signature.relancer(enveloppeId, maintenant);
@@ -108,7 +124,7 @@ public class SignatureService {
 		if (resultat == null) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "resultat obligatoire");
 		}
-		Dossier dossier = dossier(reference);
+		Dossier dossier = dossierVerrouille(reference);
 		SignatureConvention signature = signatures.findByDossierId(dossier.getId())
 				.filter(s -> s.getStatutEnveloppe() == StatutEnveloppe.ENVOYEE
 						|| resultat == ResultatSignature.ANNULATION_DEMANDEE
@@ -156,8 +172,16 @@ public class SignatureService {
 	}
 
 	private Dossier dossier(String reference) {
-		return dossiers.findByReference(reference)
-				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "dossier inconnu"));
+		return dossiers.findByReference(reference).orElseThrow(SignatureService::dossierInconnu);
+	}
+
+	/** CU-573 : une reprise validée au même moment change la référence, et l'ancienne n'est alors plus acceptée. */
+	private Dossier dossierVerrouille(String reference) {
+		return dossiers.verrouillerParReference(reference).orElseThrow(SignatureService::dossierInconnu);
+	}
+
+	private static ResponseStatusException dossierInconnu() {
+		return new ResponseStatusException(HttpStatus.NOT_FOUND, "dossier inconnu");
 	}
 
 }

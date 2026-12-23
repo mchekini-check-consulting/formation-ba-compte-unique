@@ -56,16 +56,16 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
             <p class="info" role="status" data-test="message-fiscal">{{ s.message }}</p>
           }
           @if (s.versements.length) {
-            <table data-test="versements">
+            <table role="table" data-test="versements">
               <caption>Versements signés en {{ s.annee }}</caption>
-              <thead><tr><th scope="col">Date</th><th scope="col">Contrat</th><th scope="col">Montant</th><th scope="col">Part déductible</th><th scope="col">Part non déductible</th></tr></thead>
+              <thead><tr role="row"><th role="columnheader" scope="col">Date</th><th role="columnheader" scope="col">Contrat</th><th role="columnheader" scope="col">Montant</th><th role="columnheader" scope="col">Part déductible</th><th role="columnheader" scope="col">Part non déductible</th></tr></thead>
               <tbody>
                 @for (v of s.versements; track $index) {
-                  <tr><td>{{ jour(v.dateEncaissement) }}</td><td>{{ v.numeroContrat }}</td><td class="montant">{{ euros(v.montant) }}
+                  <tr role="row"><td role="cell" data-nom="Date">{{ jour(v.dateEncaissement) }}</td><td role="cell" data-nom="Contrat">{{ v.numeroContrat }}</td><td role="cell" data-nom="Montant" class="montant">{{ euros(v.montant) }}
                       @if (v.montantRembourse) {
                         <span class="rembourse" data-test="rembourse">{{ v.montantRembourse >= v.montant ? 'Remboursé' : 'Remboursé en partie : ' + euros(v.montantRembourse) }}</span>
                       }</td>
-                    <td class="montant">{{ euros(v.partDeductible) }}</td><td class="montant">{{ euros(v.partNonDeductible) }}</td></tr>
+                    <td role="cell" data-nom="Part déductible" class="montant">{{ euros(v.partDeductible) }}</td><td role="cell" data-nom="Part non déductible" class="montant">{{ euros(v.partNonDeductible) }}</td></tr>
                 }
               </tbody>
             </table>
@@ -129,13 +129,16 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
         @if (s.historique.length) {
           <section class="carte" data-test="historique">
             <h2>Historique</h2>
-            <table>
+            <table role="table">
               <caption>Valeurs successives, de la plus récente à la plus ancienne</caption>
-              <thead><tr><th scope="col">Date</th><th scope="col">Plafond</th><th scope="col">Versements concernés</th><th scope="col">TMI</th><th scope="col">Origine</th></tr></thead>
+              <thead><tr role="row"><th role="columnheader" scope="col">Date</th><th role="columnheader" scope="col">Plafond</th><th role="columnheader" scope="col">Versements concernés</th><th role="columnheader" scope="col">TMI</th><th role="columnheader" scope="col">Origine</th></tr></thead>
               <tbody>
                 @for (h of s.historique; track $index) {
-                  <tr><td>{{ quand(h.saisieLe) }}</td><td class="montant">{{ euros(h.plafondEuros) }}</td><td>{{ h.anneePlafond }}</td>
-                    <td>{{ h.tmi }} %</td><td>{{ origine(h) }}</td></tr>
+                  <tr role="row"><td role="cell" data-nom="Date">{{ quand(h.saisieLe) }}
+                      @if (estEnVigueur(h, $first)) {
+                        <span class="en-vigueur" data-test="ligne-en-vigueur">En vigueur</span>
+                      }</td><td role="cell" data-nom="Plafond" class="montant">{{ euros(h.plafondEuros) }}</td><td role="cell" data-nom="Versements concernés">{{ h.anneePlafond ?? '—' }}</td>
+                    <td role="cell" data-nom="TMI">{{ h.tmi === null ? '—' : h.tmi + ' %' }}</td><td role="cell" data-nom="Origine">{{ origine(h) }}</td></tr>
                 }
               </tbody>
             </table>
@@ -155,12 +158,28 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
     dd { margin: 0; }
     table { border-collapse: collapse; min-width: 280px; }
     caption { text-align: left; font-weight: 700; padding-bottom: 6px; }
+    .en-vigueur { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: #eef6ff; white-space: nowrap; }
     .rembourse { display: block; white-space: normal; font-size: 13px; }
     th, td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid #eef1f5; }
     .montant { white-space: nowrap; }
     .alerte { padding: 10px 14px; border-radius: 10px; background: #fef3f2; color: #b42318; font-weight: 700; }
     .info { padding: 10px 14px; border-radius: 10px; background: #eef6ff; }
     .information { font-size: 13px; color: #475467; }
+    /* CU-574 : sur téléphone, valeur sous son libellé et tableaux en liste, chaque valeur précédée de son nom. */
+    @media (max-width: 720px) {
+      .situation-fiscale, .carte, form, label { grid-template-columns: minmax(0, 1fr); }
+      .carte h2 { font-size: 24px; }
+      label, input, select { max-width: 100%; box-sizing: border-box; }
+      dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+      dd { margin-bottom: 8px; }
+      thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      table, caption, tbody { display: block; }
+      table { width: 100%; min-width: 0; }
+      tbody tr { display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border-bottom: 1px solid #eef1f5; }
+      tbody td, tbody .montant { padding: 0; border: 0; white-space: normal; }
+      /* Le nom est déjà lu avec l'en-tête du tableau : pas répété aux lecteurs d'écran. */
+      tbody td::before { content: attr(data-nom) ' : ' / ''; font-weight: 700; }
+    }
   `,
 })
 export class SituationFiscalePage implements OnInit {
@@ -245,6 +264,12 @@ export class SituationFiscalePage implements OnInit {
   }
 
   /** CU-545 : origine affichée dans l'historique. */
+  /** CU-576 : la saisie ou l'avis en vigueur ; sans aucun des deux, le questionnaire le plus récent (première ligne). */
+  protected estEnVigueur(h: Situation, premiere: boolean): boolean {
+    const enVigueur = this.situation()?.enVigueur;
+    return !!enVigueur && (enVigueur.origine === 'QUESTIONNAIRE' ? premiere : h.id === enVigueur.id);
+  }
+
   protected origine(h: Situation): string {
     switch (h.origine) {
       case 'QUESTIONNAIRE':

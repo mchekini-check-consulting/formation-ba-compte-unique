@@ -1,6 +1,9 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, input, output, signal } from '@angular/core';
+import { Observable } from 'rxjs';
 import { scenarioChoisi } from '../outils-test/scenarios';
-import { BouchonsIdentiteService } from './bouchons-identite';
+import { BouchonsIdentiteService, Suite } from './bouchons-identite';
+import { DossierService, messageSansReponse } from './dossier';
 import {
   Identite,
   MESSAGE_ANNULATION,
@@ -36,9 +39,12 @@ export const SCENARIOS_PIECE = [
 })
 export class EtapePiece {
   private readonly bouchons = inject(BouchonsIdentiteService);
+  private readonly dossiers = inject(DossierService);
 
   readonly dossierId = input.required<string>();
   readonly identite = input.required<Identite>();
+  /** CU-573 : reprise d'un dossier ; la pièce est vérifiée par le serveur, avec la saisie qu'il a gardée. */
+  readonly reprise = input(false);
   readonly valide = output<void>();
   readonly annule = output<string>();
   readonly retour = output<void>();
@@ -102,38 +108,39 @@ export class EtapePiece {
     const identite = this.identite();
     this.enCours.set(true);
     this.message.set(null);
-    this.bouchons
-      .verifierDocument(this.dossierId(), this.scenario(), {
-        nomNaissance: identite.nomNaissance.trim(),
-        prenoms: identite.prenoms.trim(),
-        dateNaissance: versIso(identite.dateNaissance),
-        dateExpiration: versIso(identite.dateExpiration),
-        typePiece: identite.typePiece,
-        nationalite: identite.nationalite,
-      })
-      .subscribe({
-        next: (reponse) => {
-          this.enCours.set(false);
-          switch (reponse.suite) {
-            case 'POURSUIVRE':
-              this.valide.emit();
-              break;
-            case 'ANNULER':
-              this.annule.emit(
-                (reponse.motif ? `Motif : ${reponse.motif}. ` : '') + (reponse.message ?? MESSAGE_ANNULATION),
-              );
-              break;
-            default:
-              this.message.set({
-                type: 'warn',
-                texte: reponse.message ?? reponse.motif ?? MESSAGE_INDISPONIBLE,
-              });
-          }
-        },
-        error: () => {
-          this.enCours.set(false);
-          this.message.set({ type: 'warn', texte: MESSAGE_INDISPONIBLE });
-        },
-      });
+    const verification: Observable<{ suite: Suite; motif: string | null; message: string | null }> = this.reprise()
+      ? this.dossiers.verifierPieceReprise(this.dossierId(), this.scenario())
+      : this.bouchons.verifierDocument(this.dossierId(), this.scenario(), {
+          nomNaissance: identite.nomNaissance.trim(),
+          prenoms: identite.prenoms.trim(),
+          dateNaissance: versIso(identite.dateNaissance),
+          dateExpiration: versIso(identite.dateExpiration),
+          typePiece: identite.typePiece,
+          nationalite: identite.nationalite,
+        });
+    verification.subscribe({
+      next: (reponse) => {
+        this.enCours.set(false);
+        switch (reponse.suite) {
+          case 'POURSUIVRE':
+            this.valide.emit();
+            break;
+          case 'ANNULER':
+            this.annule.emit(
+              (reponse.motif ? `Motif : ${reponse.motif}. ` : '') + (reponse.message ?? MESSAGE_ANNULATION),
+            );
+            break;
+          default:
+            this.message.set({
+              type: 'warn',
+              texte: reponse.message ?? reponse.motif ?? MESSAGE_INDISPONIBLE,
+            });
+        }
+      },
+      error: (erreur: HttpErrorResponse) => {
+        this.enCours.set(false);
+        this.message.set({ type: 'warn', texte: messageSansReponse(erreur, this.reprise()) });
+      },
+    });
   }
 }

@@ -1,9 +1,9 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
-import { ControleSanctionsReponse } from './bouchons-identite';
-import { Identite, versIso } from './regles';
+import { CasDeTest, ControleSanctionsReponse, Suite } from './bouchons-identite';
+import { Identite, MESSAGE_INDISPONIBLE, versIso } from './regles';
 
 // Dossier d'ouverture de compte, enregistré par le backend principal (CUB-8) :
 // PUT /dossiers/{reference}/identite puis PUT /dossiers/{reference}/controles.
@@ -42,9 +42,35 @@ export interface DossierReponse {
 export type CodeRefusOuverture = 'ESPACE_EXISTANT' | 'ACTIVATION_ATTENDUE' | 'OUVERTURE_ANNULEE' | 'OUVERTURE_EN_COURS';
 
 export interface RepriseOuverture {
+  /** SIGNATURE : référence du dossier ; IDENTITE : référence d'une reprise, le dossier ne change pas avant le selfie (CU-573). */
   reference: string;
-  /** IDENTITE : le dossier attend encore la cliente ; OUVERTURE : il attend la banque. */
-  etape: 'IDENTITE' | 'OUVERTURE';
+  etape: 'IDENTITE' | 'SIGNATURE';
+}
+
+/** CU-573 : où continuer quand le selfie d'une reprise est validé. */
+export type EtapeApresReprise = 'QUESTIONS' | 'SIGNATURE' | 'OUVERTURE';
+
+export interface ReponseReprise {
+  suite: Suite;
+  motif: string | null;
+  message: string | null;
+  controles: Controles | null;
+  /** Le dossier lui-même est annulé, pas seulement la reprise. */
+  dossierAnnule: boolean;
+  etape: EtapeApresReprise | null;
+}
+
+export const MESSAGE_REPRISE_INDISPONIBLE =
+  "La vérification de votre identité n'est pas disponible pour le moment. Votre ouverture de compte en cours n'a pas été modifiée. Réessayez plus tard.";
+export const MESSAGE_REPRISE_TERMINEE =
+  "Cette reprise n'est plus valable. Retournez à « Mon identité » pour recommencer. Votre ouverture de compte en cours n'a pas été modifiée.";
+
+/** Pièce ou selfie sans réponse : message selon qu'il s'agit d'une reprise (409 : plus valable) ou non. */
+export function messageSansReponse(erreur: HttpErrorResponse, reprise: boolean): string {
+  if (!reprise) {
+    return MESSAGE_INDISPONIBLE;
+  }
+  return erreur.status === 409 ? MESSAGE_REPRISE_TERMINEE : MESSAGE_REPRISE_INDISPONIBLE;
 }
 
 export interface RefusOuverture {
@@ -80,6 +106,25 @@ export class DossierService {
 
   enregistrerControles(reference: string, controles: Controles): Observable<DossierReponse> {
     return this.http.put<DossierReponse>(`${this.base}/${encodeURIComponent(reference)}/controles`, controles);
+  }
+
+  // CU-573 : reprise d'un dossier existant. Le serveur interroge lui-même les services et ne change le dossier qu'à la fin.
+  controlerReprise(reprise: string, casDeTest: CasDeTest): Observable<ReponseReprise> {
+    return this.reprise(reprise, 'controles', { casDeTest });
+  }
+
+  /** code : pièce de test du bouchon (aucune image n'est envoyée). */
+  verifierPieceReprise(reprise: string, code: string): Observable<ReponseReprise> {
+    return this.reprise(reprise, 'piece', { code });
+  }
+
+  /** code : selfie de test du bouchon ; null : selfie enregistré depuis /test/presence. */
+  verifierSelfieReprise(reprise: string, code: string | null): Observable<ReponseReprise> {
+    return this.reprise(reprise, 'selfie', { code });
+  }
+
+  private reprise(reference: string, etape: string, corps: object): Observable<ReponseReprise> {
+    return this.http.post<ReponseReprise>(`${this.base}/${encodeURIComponent(reference)}/reprise/${etape}`, corps);
   }
 
   /** CU-9 : annulation du dossier par un contrôle des étapes pièce, selfie ou questions. */

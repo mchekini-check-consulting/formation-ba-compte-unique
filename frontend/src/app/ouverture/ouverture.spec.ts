@@ -5,8 +5,7 @@ import { BouchonsIdentiteService } from '../identification/bouchons-identite';
 import {
   CLE_DOSSIER_EN_SIGNATURE,
   OuvertureService,
-  dossierEnSignature,
-  memoriserDossierEnSignature,
+  oublierDossierEnSignature,
 } from './ouverture';
 
 describe('OuvertureService et bouchon Docusign', () => {
@@ -43,24 +42,17 @@ describe('OuvertureService et bouchon Docusign', () => {
     http.expectOne('/api/bouchons-identite/docusign/enveloppes/e1/annulation').flush({});
   });
 
-  it('garde puis oublie le dossier en cours de signature', () => {
-    memoriserDossierEnSignature('d1');
-    expect(localStorage.getItem(CLE_DOSSIER_EN_SIGNATURE)).toBe('d1');
-    expect(dossierEnSignature()).toBe('d1');
-    memoriserDossierEnSignature(null);
-    expect(dossierEnSignature()).toBeNull();
+  it('CU-573 : oublie la référence gardée avant la correction', () => {
+    localStorage.setItem(CLE_DOSSIER_EN_SIGNATURE, 'd1');
+    oublierDossierEnSignature();
+    expect(localStorage.getItem(CLE_DOSSIER_EN_SIGNATURE)).toBeNull();
   });
 
   it('se passe du stockage quand le navigateur le refuse', () => {
-    const lecture = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    const effacement = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
       throw new Error('refusé');
     });
-    const ecriture = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('refusé');
-    });
-    expect(() => memoriserDossierEnSignature('d1')).not.toThrow();
-    expect(dossierEnSignature()).toBeNull();
-    lecture.mockRestore();
-    ecriture.mockRestore();
+    expect(() => oublierDossierEnSignature()).not.toThrow();
+    effacement.mockRestore();
   });
 });

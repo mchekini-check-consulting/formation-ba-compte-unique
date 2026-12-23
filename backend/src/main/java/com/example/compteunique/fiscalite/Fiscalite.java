@@ -462,23 +462,38 @@ public class Fiscalite {
 
 	/** Situation en vigueur : dernière saisie, sinon dernier questionnaire validé (B) ; null si aucune. */
 	Situation enVigueur(UUID cliente) {
-		List<Situation> historique = historique(cliente);
-		return historique.isEmpty() ? null : historique.get(0);
+		return saisies(cliente).stream().findFirst()
+				.or(() -> profils.derniereVersion(cliente).map(Fiscalite::duQuestionnaire)).orElse(null);
 	}
 
-	/** CU-570 : le questionnaire n'est pas répété si une ligne enregistrée a déjà ses valeurs. */
+	/**
+	 * CU-576 : saisies, avis et versions du questionnaire avec un plafond, du plus récent au plus ancien. Une version du
+	 * questionnaire est cachée si la ligne voisine a les mêmes valeurs ; entre versions, la plus ancienne reste. Une saisie
+	 * ou un avis n'est jamais caché.
+	 */
 	private List<Situation> historique(UUID cliente) {
-		List<Situation> saisies = saisies(cliente);
-		List<Situation> historique = new ArrayList<>(saisies);
-		profils.derniereVersion(cliente).map(Fiscalite::duQuestionnaire)
-				.filter(q -> saisies.stream().noneMatch(s -> memesValeurs(s, q))).ifPresent(historique::add);
+		List<Situation> toutes = new ArrayList<>(saisies(cliente));
+		profils.versionsDe(cliente).stream().map(Fiscalite::duQuestionnaire).filter(Objects::nonNull)
+				.forEach(toutes::add);
+		toutes.sort(Comparator.comparing(Situation::saisieLe).reversed());
+		List<Situation> historique = new ArrayList<>();
+		for (Situation ligne : toutes) {
+			boolean repetee = !historique.isEmpty() && memesValeurs(historique.getLast(), ligne);
+			if (repetee && QUESTIONNAIRE.equals(historique.getLast().origine())) {
+				historique.removeLast();
+			}
+			else if (repetee && QUESTIONNAIRE.equals(ligne.origine())) {
+				continue;
+			}
+			historique.add(ligne);
+		}
 		return historique;
 	}
 
-	private static boolean memesValeurs(Situation saisie, Situation questionnaire) {
-		return SituationDepuisProfil.eurosEntiers(saisie.plafondEuros()) == questionnaire.plafondEuros().longValue()
-				&& Objects.equals(saisie.anneePlafond(), questionnaire.anneePlafond())
-				&& Objects.equals(saisie.tmi(), questionnaire.tmi());
+	/** Même année, même TMI et même plafond à l'euro inférieur (CU-570). */
+	private static boolean memesValeurs(Situation a, Situation b) {
+		return SituationDepuisProfil.eurosEntiers(a.plafondEuros()) == SituationDepuisProfil.eurosEntiers(b.plafondEuros())
+				&& Objects.equals(a.anneePlafond(), b.anneePlafond()) && Objects.equals(a.tmi(), b.tmi());
 	}
 
 	/** Saisies et avis importés, du plus récent au plus ancien. */
@@ -521,8 +536,7 @@ public class Fiscalite {
 	}
 
 	private Vue vue(UUID cliente, LocalDate naissance) {
-		List<Situation> historique = historique(cliente);
-		Situation enVigueur = historique.isEmpty() ? null : historique.get(0);
+		Situation enVigueur = enVigueur(cliente);
 		LocalDate aujourdhui = dateMetier.aujourdhui();
 		int annee = aujourdhui.getYear();
 		List<VersementAnnee> annee0 = versements
@@ -537,7 +551,7 @@ public class Fiscalite {
 		Estimation reference = calculer(BigDecimal.ZERO, aujourdhui, naissance, enVigueur, total);
 		BigDecimal economie = enVigueur == null || enVigueur.tmi() == null ? zero()
 				: economie(total, enVigueur.tmi());
-		return new Vue(enVigueur, historique, annee, annee0, total, reference.plafondRestant(), economie,
+		return new Vue(enVigueur, historique(cliente), annee, annee0, total, reference.plafondRestant(), economie,
 				reference.message(), INFORMATION, reference.motif() == Motif.APRES_70_ANS);
 	}
 

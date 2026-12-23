@@ -3,6 +3,7 @@ import { inject } from '@angular/core';
 import { CanActivateFn, CanMatchFn, Router } from '@angular/router';
 import { catchError, map, of } from 'rxjs';
 import { ConnexionService } from '../connexion';
+import { SaisiesEnCours } from './saisies-en-cours';
 import { MOTIF_EXPIREE } from './suivi-session';
 
 // CU-18 : protection des pages de l'espace (accueil, compte courant, épargne, crédits, patrimoine,
@@ -22,20 +23,20 @@ export function destinationApresConnexion(suite: string | null): string {
 
 /**
  * Pages protégées : sans session, retour à la connexion (« Session expirée » si elle a expiré).
- * CU-27 : la page demandée (autre que l'accueil de l'espace) est transmise à la connexion, qui y
- * ramène la cliente une fois connectée.
+ * CU-27 : la page demandée (autre que l'accueil de l'espace) est rouverte une fois la cliente connectée.
+ * CU-577 : elle est retenue en mémoire, jamais dans l'adresse, et seulement pour la même cliente.
  */
 export const espaceProtege: CanActivateFn = (_route, etat) => {
   const router = inject(Router);
-  const suite = etat.url === '/espace' ? {} : { suite: etat.url };
+  const saisies = inject(SaisiesEnCours);
   return inject(ConnexionService)
     .session()
     .pipe(
       map(() => true),
       catchError((erreur: HttpErrorResponse) => {
         const expiree = erreur.status === 401 && erreur.error?.motif === 'EXPIREE';
-        const queryParams = { ...(expiree ? { motif: MOTIF_EXPIREE } : {}), ...suite };
-        return of(router.createUrlTree(['/connexion'], { queryParams }));
+        saisies.retenirPage(etat.url, expiree);
+        return of(router.createUrlTree(['/connexion'], expiree ? { queryParams: { motif: MOTIF_EXPIREE } } : {}));
       }),
     );
 };
@@ -55,11 +56,12 @@ export const visiteur: CanMatchFn = () =>
 /** CU-18 critère 6 : déjà connectée, la page de connexion renvoie vers l'espace (CU-27 : ou vers la page demandée). */
 export const connexionPublique: CanActivateFn = (route) => {
   const router = inject(Router);
-  const destination = destinationApresConnexion(route.queryParamMap.get('suite'));
+  const saisies = inject(SaisiesEnCours);
+  const suite = route.queryParamMap.get('suite');
   return inject(ConnexionService)
     .session()
     .pipe(
-      map(() => router.parseUrl(destination)),
+      map(({ identifiant }) => router.parseUrl(destinationApresConnexion(suite ?? saisies.reprendrePage(identifiant)))),
       catchError(() => of(true)),
     );
 };

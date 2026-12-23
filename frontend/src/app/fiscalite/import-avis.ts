@@ -153,6 +153,16 @@ const ESTIMATION =
     progress { width: 280px; }
     .alerte { padding: 10px 14px; border-radius: 10px; background: #fef3f2; color: #b42318; font-weight: 700; }
     .info { padding: 10px 14px; border-radius: 10px; background: #eef6ff; }
+    @media (max-width: 720px) {
+      .import, form, .aide-versement, label { grid-template-columns: minmax(0, 1fr); }
+      h2 { font-size: 24px; }
+      label, input, select, progress { max-width: 100%; box-sizing: border-box; }
+      .btn.fichier { display: grid; white-space: normal; }
+      .fichier input { width: 100%; }
+      fieldset { max-width: 100%; min-width: 0; box-sizing: border-box; }
+      .actions { flex-wrap: wrap; }
+      dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+    }
   `,
 })
 export class ImportAvis {

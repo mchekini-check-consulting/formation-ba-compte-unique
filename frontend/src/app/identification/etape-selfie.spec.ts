@@ -8,6 +8,7 @@ import { DELAI_SONDAGE_MS, EtapeSelfie } from './etape-selfie';
 import { MESSAGE_ANNULATION, MESSAGE_INDISPONIBLE } from './regles';
 
 const URL = '/api/bouchons-identite/stripe-identity/verifications-selfie';
+const REPRISE = '/api/backend/dossiers/dossier-1/reprise/selfie';
 const DERNIER = `${URL}/dossier-1/dernier`;
 
 describe('EtapeSelfie', () => {
@@ -15,6 +16,7 @@ describe('EtapeSelfie', () => {
   let page: HTMLElement;
   let http: HttpTestingController;
   let validee: boolean;
+  let suite: string | null;
   let annulation: string | undefined;
   const arret = vi.fn();
   const getUserMedia = vi.fn();
@@ -52,7 +54,10 @@ describe('EtapeSelfie', () => {
     fixture.componentRef.setInput('dossierId', 'dossier-1');
     validee = false;
     annulation = undefined;
-    fixture.componentInstance.valide.subscribe(() => (validee = true));
+    fixture.componentInstance.valide.subscribe((etape) => {
+      validee = true;
+      suite = etape;
+    });
     fixture.componentInstance.annule.subscribe((m) => (annulation = m));
     await fixture.whenStable();
     page = fixture.nativeElement as HTMLElement;
@@ -75,6 +80,17 @@ describe('EtapeSelfie', () => {
     requete.flush(reponse('POURSUIVRE', null));
     expect(validee).toBe(true);
     expect(arret).toHaveBeenCalled();
+  });
+
+  it('CU-573 : reprise, selfie vérifié par le serveur, qui donne l’étape où continuer', async () => {
+    fixture.componentRef.setInput('reprise', true);
+    await cliquer('Démarrer la caméra');
+    await cliquer('Vérifier mon selfie');
+    const requete = http.expectOne(REPRISE);
+    expect(requete.request.body).toEqual({ code: 'SELFIE_CONFORME' });
+    requete.flush({ ...reponse('POURSUIVRE', null), etape: 'SIGNATURE' });
+    expect(validee).toBe(true);
+    expect(suite).toBe('SIGNATURE');
   });
 
   it('annule la demande si le selfie ne correspond pas', async () => {
@@ -144,6 +160,18 @@ describe('EtapeSelfie', () => {
       // Une seule fois : plus aucune lecture ensuite.
       await vi.advanceTimersByTimeAsync(DELAI_SONDAGE_MS * 3);
       http.expectNone(DERNIER);
+    });
+
+    it('CU-573 : reprise, le serveur relit lui-même le selfie enregistré avant de continuer', async () => {
+      fixture.componentRef.setInput('reprise', true);
+      await activerOutilsDeTest();
+      await vi.advanceTimersByTimeAsync(DELAI_SONDAGE_MS);
+      http.expectOne(DERNIER).flush({ resultat: 'CORRESPONDANCE' });
+      expect(validee).toBe(false);
+      const requete = http.expectOne(REPRISE);
+      expect(requete.request.body).toEqual({ code: null });
+      requete.flush({ ...reponse('POURSUIVRE', null), etape: 'QUESTIONS' });
+      expect(suite).toBe('QUESTIONS');
     });
 
     it('rien ne change à l’écran ; une erreur de lecture ou un autre résultat sont ignorés', async () => {

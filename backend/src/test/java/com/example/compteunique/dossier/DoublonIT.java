@@ -25,6 +25,9 @@ import com.example.compteunique.dossier.Categories.StatutDossier;
 import com.example.compteunique.dossier.Categories.TypePiece;
 import com.example.compteunique.dossier.OuvertureRefuseeException.EtapeReprise;
 import com.example.compteunique.dossier.OuvertureRefuseeException.Refus;
+import com.example.compteunique.signature.ResultatSignature;
+import com.example.compteunique.signature.SignatureReponse;
+import com.example.compteunique.signature.SignatureService;
 
 // CU-9 contre un vrai PostgreSQL (requête de normalisation, migration V15, tâche d'inactivité).
 // Chaque test utilise sa propre identité et sa propre pièce : la base est partagée.
@@ -38,6 +41,9 @@ class DoublonIT {
 
 	@Autowired
 	private DossierService dossiers;
+
+	@Autowired
+	private SignatureService signatures;
 
 	@Autowired
 	private InactiviteDossiers inactivite;
@@ -111,12 +117,69 @@ class DoublonIT {
 				() -> dossiers.renseignerIdentite(ref(), identite("Martin", "Alice", "Nantes", "GH000001")));
 
 		assertThat(refus.getRefus()).isEqualTo(Refus.OUVERTURE_EN_COURS);
-		assertThat(refus.getReferenceReprise()).isEqualTo(existante);
+		assertThat(refus.getReferenceReprise()).isNotEqualTo(existante); // CU-573 : référence d'une reprise
 		assertThat(refus.getEtapeReprise()).isEqualTo(EtapeReprise.IDENTITE);
 		assertThat(base.queryForObject("select count(*) from dossier", Integer.class)).isEqualTo(dossiersAvant);
-		// La reprise sur la référence existante est acceptée.
+		// La cliente peut toujours corriger sa saisie pendant sa propre ouverture.
 		assertThat(dossiers.renseignerIdentite(existante, identite("Martin", "Alice", "Nantes", "GH000001"))
 				.reference()).isEqualTo(existante);
+	}
+
+	private OuvertureRefuseeException reprise(IdentiteRequete identite) {
+		return assertThrows(OuvertureRefuseeException.class, () -> dossiers.renseignerIdentite(ref(), identite));
+	}
+
+	/** CU-573 : dossier dont le code SMS a été demandé, avec deux codes faux déjà saisis. */
+	private String enSignature(IdentiteRequete identite) {
+		String reference = ref();
+		dossiers.renseignerIdentite(reference, identite);
+		dossiers.enregistrerControles(reference, new ControlesRequete(ResultatControle.OK, ResultatControle.OK));
+		assertThat(reprise(identite).getEtapeReprise()).isEqualTo(EtapeReprise.IDENTITE); // aucun code demandé
+		signatures.enveloppeEnvoyee(reference, "env-" + reference);
+		signatures.enregistrerResultat(reference, ResultatSignature.CODE_FAUX);
+		signatures.enregistrerResultat(reference, ResultatSignature.CODE_FAUX);
+		return reference;
+	}
+
+	@Test
+	void cu573LaSignatureSeReprendAvecUnSeulEssaiRestantEtLeDossierNeChangePas() {
+		String reference = enSignature(identite("Garnier", "Zoe", "Nice", "QR000001"));
+		String colonnes = "select d::text from dossier d where reference = ?";
+		String avant = base.queryForObject(colonnes, String.class, reference);
+
+		OuvertureRefuseeException reprise = reprise(identite("GARNIER", "zoe", "Nice", "qr 000001"));
+
+		assertThat(reprise.getEtapeReprise()).isEqualTo(EtapeReprise.SIGNATURE);
+		assertThat(reprise.getReferenceReprise()).isEqualTo(reference);
+		SignatureReponse signature = signatures.etat(reference);
+		assertThat(signature.essaisRestants()).isEqualTo(1);
+		assertThat(signature.etat()).isEqualTo("ENVOYEE");
+		// Une autre personne ouvre sa propre demande.
+		dossiers.renseignerIdentite(ref(), identite("Lopez", "Eva", "Nice", "QR000009"));
+		assertThat(base.queryForObject(colonnes, String.class, reference)).isEqualTo(avant);
+	}
+
+	@Test
+	void cu573PieceRenouveleeOuCodeExpire() {
+		String reference = enSignature(identite("Girard", "Nina", "Nice", "QR000002"));
+		assertThat(reprise(identite("Girard", "Nina", "Nice", "QR000003")).getEtapeReprise())
+				.isEqualTo(EtapeReprise.IDENTITE);
+		signatures.enregistrerResultat(reference, ResultatSignature.CODE_EXPIRE);
+		assertThat(reprise(identite("Girard", "Nina", "Nice", "QR000002")).getEtapeReprise())
+				.isEqualTo(EtapeReprise.SIGNATURE);
+	}
+
+	@Test
+	void cu573SignatureTermineeRegleDeCu9() {
+		String signee = enSignature(identite("Blanc", "Rose", "Nice", "QR000004"));
+		base.update("update dossier set statut = 'CONVENTION_SIGNEE' where reference = ?", signee);
+		assertThat(reprise(identite("Blanc", "Rose", "Nice", "QR000004")).getEtapeReprise())
+				.isEqualTo(EtapeReprise.IDENTITE);
+
+		String annulee = enSignature(identite("Noir", "Jade", "Nice", "QR000005"));
+		signatures.enregistrerResultat(annulee, ResultatSignature.ANNULATION_DEMANDEE);
+		assertThat(dossiers.renseignerIdentite(ref(), identite("Noir", "Jade", "Nice", "QR000005")).statut())
+				.isEqualTo(StatutDossier.EN_COURS_DE_VERIFICATION);
 	}
 
 	@Test

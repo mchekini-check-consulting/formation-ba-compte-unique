@@ -8,6 +8,7 @@ import { BrouillonProfil } from '../profil/brouillon-profil';
 import { garderSimulation, lireSimulation } from '../simulateur-av/simulateur-av';
 import { garderSimulationPer, lireSimulationPer } from '../simulateur-per/simulateur-per';
 import { BrouillonSouscription } from '../tunnel/brouillon';
+import { SaisiesEnCours } from './saisies-en-cours';
 import { sessionFermee } from './session-fermee';
 import { SuiviSession } from './suivi-session';
 
@@ -69,9 +70,12 @@ describe('Saisies en cours et fermeture de session', () => {
   it('« Me déconnecter » efface tout, même si le serveur ne répond pas', () => {
     connecter();
     saisir();
+    const enCours = TestBed.inject(SaisiesEnCours);
+    enCours.retenirPage('/suivi?contrat=PER-1', true);
     suivi.deconnecter();
     http.expectOne('/api/backend/connexion/deconnexion').error(new ProgressEvent('panne'));
     toutEstEfface();
+    expect(enCours.reprendrePage('CLIENTE1')).toBeNull(); // CU-577 : accueil à la connexion suivante
   });
 
   it("fin de session après 10 minutes d'inactivité : tout est effacé", () => {

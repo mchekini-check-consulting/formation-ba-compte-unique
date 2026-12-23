@@ -7,14 +7,26 @@ import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import com.example.compteunique.dossier.Categories.StatutDossier;
 
+import jakarta.persistence.LockModeType;
+
 public interface DossierRepository extends JpaRepository<Dossier, Long> {
 
 	Optional<Dossier> findByReference(String reference);
+
+	/** CU-573 : verrouillé jusqu'à la fin de la transaction, pour qu'une saisie et une reprise ne se croisent pas. */
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select d from Dossier d where d.reference = :reference")
+	Optional<Dossier> verrouillerParReference(@Param("reference") String reference);
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select d from Dossier d where d.id = :id")
+	Optional<Dossier> verrouiller(@Param("id") Long id);
 
 	/** Outils de recette (/test/presence) : dossiers parmi ces références, dans ce statut. */
 	List<Dossier> findByReferenceInAndStatut(Collection<String> references, StatutDossier statut);

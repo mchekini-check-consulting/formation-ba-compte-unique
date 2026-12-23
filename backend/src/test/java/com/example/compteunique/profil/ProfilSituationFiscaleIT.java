@@ -2,6 +2,7 @@ package com.example.compteunique.profil;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
@@ -132,6 +133,14 @@ class ProfilSituationFiscaleIT {
 		fiscalite.importer(JETON, new Import(plafond, annee, tmi, "TEXTE"));
 	}
 
+	/** Heure métier à la seconde : sans cela, deux actions du test auraient la même date (CU-576). */
+	private void uneMinutePlusTard() {
+		sql.update("update fiscalite.situation_fiscale set saisie_le = saisie_le - interval '1 minute' where customer_id = ?",
+				cliente);
+		sql.update("update profil_client.profil_kyc set valide_le = valide_le - interval '1 minute' where customer_id = ?",
+				cliente);
+	}
+
 	private List<Map<String, Object>> lignes() {
 		return sql.queryForList(
 				"select plafond_euros, tmi, origine from fiscalite.situation_fiscale where customer_id = ? order by id", cliente);
@@ -149,6 +158,7 @@ class ProfilSituationFiscaleIT {
 	@DisplayName("Valeur modifiée : TMI 30 % → 41 % dans le profil, 41 % en vigueur et 30 % dans l'historique")
 	void valeurModifiee() {
 		importer("4710.60", 30);
+		uneMinutePlusTard();
 
 		assertThat(valider(4710, 41, lue()).information()).isNull();
 
@@ -178,7 +188,9 @@ class ProfilSituationFiscaleIT {
 	@DisplayName("Avis à 4 710 €, profil validé sans changement, puis avis à 6 000 € : deux lignes dans l'historique")
 	void ligneDuQuestionnaireMasquee() {
 		importer("4710", 30);
+		uneMinutePlusTard();
 		valider(4710, 30, lue());
+		uneMinutePlusTard();
 		importer("6000", 30);
 
 		assertThat(fiscalite.situation(JETON).historique()).extracting(Situation::plafondEuros)
@@ -214,12 +226,29 @@ class ProfilSituationFiscaleIT {
 	@DisplayName("Sans situation fiscale enregistrée : aucune ligne ajoutée, le questionnaire reste la valeur par défaut")
 	void sansSituationFiscale() {
 		assertThat(valider(3000, 30, lue()).information()).isNull();
+		uneMinutePlusTard();
 		assertThat(valider(5000, 41, lue()).information()).isNull();
 
 		assertThat(lignes()).isEmpty();
-		assertThat(fiscalite.situation(JETON).historique()).singleElement()
-				.satisfies(s -> assertThat(s.plafondEuros()).isEqualByComparingTo("5000"));
+		assertThat(fiscalite.situation(JETON).enVigueur().plafondEuros()).isEqualByComparingTo("5000");
+		// CU-576 : l'ancienne version reste dans l'historique.
+		assertThat(fiscalite.situation(JETON).historique()).extracting(Situation::plafondEuros)
+				.containsExactly(euros("5000.00"), euros("3000.00"));
 		assertThat(versions()).isEqualTo(2);
+	}
+
+	@Test
+	@DisplayName("CU-576 : questionnaire à 5 000 €, avis à 4 710 €, retour à 5 000 € par le profil : trois lignes")
+	void retourAuPremierPlafond() {
+		valider(5000, 30, lue());
+		uneMinutePlusTard();
+		importer("4710", 30);
+		uneMinutePlusTard();
+		valider(5000, 30, lue());
+
+		assertThat(fiscalite.situation(JETON).historique()).extracting(Situation::plafondEuros, Situation::origine)
+				.containsExactly(tuple(euros("5000.00"), "SAISIE"), tuple(euros("4710.00"), "AVIS_IMPOSITION"),
+						tuple(euros("5000.00"), "QUESTIONNAIRE"));
 	}
 
 	@Test
@@ -286,6 +315,25 @@ class ProfilSituationFiscaleIT {
 		assertThat(versions()).isEqualTo(1);
 		assertThat(routes.etat(JETON).statut()).isEqualTo(Statut.VALIDE);
 		assertThat(lignes()).hasSize(1);
+	}
+
+	@Test
+	@DisplayName("CU-576 : saisies ou questionnaires illisibles : une erreur, jamais un historique incomplet")
+	void historiqueIllisible() {
+		valider(5000, 30, null);
+		importer("4710", 30);
+		int completes = fiscalite.situation(JETON).historique().size();
+		for (String table : List.of("fiscalite.situation_fiscale", "profil_client.profil_kyc")) {
+			String absente = table.substring(table.indexOf('.') + 1) + "_absente";
+			sql.execute("alter table " + table + " rename to " + absente);
+			try {
+				assertThatThrownBy(() -> fiscalite.situation(JETON)).isInstanceOf(DataAccessException.class);
+			} finally {
+				sql.execute("alter table " + table.substring(0, table.indexOf('.') + 1) + absente + " rename to "
+						+ table.substring(table.indexOf('.') + 1));
+			}
+		}
+		assertThat(fiscalite.situation(JETON).historique()).hasSize(completes);
 	}
 
 	@Test

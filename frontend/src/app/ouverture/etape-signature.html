@@ -10,6 +10,9 @@
 
     @switch (s.etat) {
       @case ('A_SIGNER') {
+        @if (message()) {
+          <div class="notice warn" role="alert">{{ message() }}</div>
+        }
         <div class="actions">
           <button type="button" class="pbtn ghost" (click)="retour.emit()">Retour</button>
           <button type="button" class="pbtn" [disabled]="enCours()" (click)="recevoirCode()">Recevoir mon code par SMS</button>

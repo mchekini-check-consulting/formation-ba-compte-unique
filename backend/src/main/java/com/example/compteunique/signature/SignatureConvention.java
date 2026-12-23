@@ -63,9 +63,18 @@ public class SignatureConvention {
 	/** Nouvelle enveloppe après un code expiré : c'est une relance. Les codes faux restent comptés. */
 	void relancer(String nouvelleEnveloppe, OffsetDateTime maintenant) {
 		relances++;
+		renvoyer(nouvelleEnveloppe, maintenant);
+	}
+
+	/** CU-573 : code au mobile validé par une reprise ; ne compte pas comme relance. Les codes faux restent comptés. */
+	void renvoyer(String nouvelleEnveloppe, OffsetDateTime maintenant) {
 		enveloppeId = nouvelleEnveloppe;
 		codeEnvoyeLe = maintenant;
 		statutEnveloppe = StatutEnveloppe.ENVOYEE;
+	}
+
+	void aRenvoyer() {
+		statutEnveloppe = StatutEnveloppe.A_RENVOYER;
 	}
 
 	void codeFaux() {

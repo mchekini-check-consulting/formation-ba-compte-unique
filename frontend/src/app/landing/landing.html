@@ -272,9 +272,11 @@
 
         @if (annulation(); as message) {
           <div class="pv on">
-            <h2>Ouverture annulée</h2>
+            <h2>{{ dossierInchange() ? 'Vérification non aboutie' : 'Ouverture annulée' }}</h2>
             <div class="ident">
-              <div class="status"><span>Statut du dossier</span><span class="pill ko">Annulé</span></div>
+              @if (!dossierInchange()) {
+                <div class="status"><span>Statut du dossier</span><span class="pill ko">Annulé</span></div>
+              }
               @if (controlesAnnulation(); as controles) {
                 <div class="checklist" aria-label="Résultat des contrôles">
                   <div><span>Contrôle sanctions</span><span class="pill" [class.ok]="controles.sanctions === 'OK'" [class.ko]="controles.sanctions === 'NOK'">{{ controles.sanctions }}</span></div>
@@ -289,17 +291,17 @@
           @switch (etape()) {
             @case (1) {
               <div class="pv on">
-                <app-etape-identite [dossierId]="dossierId" [initiale]="identite()" (valide)="identiteValidee($event)" (annule)="annuler($event.message, $event.controles)" (reprise)="reprendreLeDossier($event)" (retour)="precedent()" (modifiee)="saisieCommencee.set(true)" />
+                <app-etape-identite [dossierId]="dossierId" [initiale]="identite()" (valide)="identiteValidee($event)" (annule)="identiteAnnulee($event)" (reprise)="reprendreLeDossier($event)" (retour)="precedent()" (modifiee)="saisieCommencee.set(true)" />
               </div>
             }
             @case (2) {
               <div class="pv on">
-                <app-etape-piece [dossierId]="dossierId" [identite]="identite()!" (valide)="suivant()" (annule)="annulerParControle($event)" (retour)="precedent()" />
+                <app-etape-piece [dossierId]="dossierId" [identite]="identite()!" [reprise]="repriseEnCours()" (valide)="suivant()" (annule)="annulerParControle($event)" (retour)="precedent()" />
               </div>
             }
             @case (3) {
               <div class="pv on">
-                <app-etape-selfie [dossierId]="dossierId" (valide)="suivant()" (annule)="annulerParControle($event)" (retour)="precedent()" />
+                <app-etape-selfie [dossierId]="dossierId" [reprise]="repriseEnCours()" (valide)="selfieValide($event)" (annule)="annulerParControle($event)" (retour)="precedent()" />
               </div>
             }
             @case (4) {

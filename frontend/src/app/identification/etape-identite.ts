@@ -6,7 +6,7 @@ import { RouterLink } from '@angular/router';
 import { map, switchMap } from 'rxjs';
 import { scenarioChoisi } from '../outils-test/scenarios';
 import { BouchonsIdentiteService, CasDeTest } from './bouchons-identite';
-import { Controles, DossierService, RefusOuverture, RepriseOuverture, controlesDe } from './dossier';
+import { Controles, DossierService, MESSAGE_REPRISE_INDISPONIBLE, RefusOuverture, RepriseOuverture, controlesDe } from './dossier';
 import {
   CHAMPS_CONTROLES_EN_DIRECT,
   ChampIdentite,
@@ -54,7 +54,11 @@ const VIDE: Identite = {
 export interface AnnulationControles {
   message: string;
   controles: Controles;
+  /** CU-573 : reprise refusée, le dossier existant n'a pas changé. */
+  dossierInchange?: boolean;
 }
+
+const INDISPONIBLE = "Vérification impossible, réessayez plus tard. Rien n'a été créé ni débité.";
 
 /** Cas de test du bouchon US-B7 (maquette, écran 5). */
 export const CAS_DE_TEST: { code: CasDeTest; libelle: string }[] = [
@@ -97,11 +101,9 @@ export class EtapeIdentite {
   protected readonly resultat = signal<string | null>(null);
   protected readonly enCours = signal(false);
   /** Écran 4 : le contrôle sanctions/PEP ou l'enregistrement n'a pas répondu. */
-  protected readonly indisponible = signal(false);
+  protected readonly indisponible = signal<string | null>(null);
   /** CU-9 : nouvelle ouverture refusée, la personne est déjà connue (réponse du backend). */
   protected readonly refus = signal<RefusOuverture | null>(null);
-  /** Dossier sur lequel la saisie est enregistrée : celui du parcours, ou le dossier repris (CU-9). */
-  private readonly reference = linkedSignal(() => this.dossierId());
   /** D4 : cas du bouchon US-B7 choisi sur /test/scenarios, lu à l'envoi (jamais affiché à la cliente). */
   private readonly cas = (): CasDeTest => scenarioChoisi('ouverture.identite', CAS_DE_TEST);
 
@@ -159,21 +161,40 @@ export class EtapeIdentite {
   }
 
   /**
-   * CU-9 critère 4 : « Reprendre » le dossier en cours de la même personne. S'il attend encore la
-   * cliente, la saisie est enregistrée sur ce dossier et le parcours continue ; sinon le parcours
-   * passe au suivi de l'ouverture. Aucun nouveau dossier n'est créé.
+   * CU-9 critère 4 : « Reprendre » le dossier en cours de la même personne, sans nouveau dossier. CU-573 : accès direct
+   * à la signature, ou reprise. La saisie d'une reprise est déjà gardée par le serveur, à part du dossier ; il lance les
+   * contrôles, puis viennent la pièce et le selfie.
    */
   protected reprendre(): void {
     const reprise = this.refus()?.reprise;
     if (!reprise) {
       return;
     }
-    this.refus.set(null);
-    this.reprise.emit(reprise);
-    if (reprise.etape === 'IDENTITE') {
-      this.reference.set(reprise.reference);
-      this.envoyer();
+    if (reprise.etape === 'SIGNATURE') {
+      this.reprise.emit(reprise);
+      return;
     }
+    this.enCours.set(true);
+    this.dossiers.controlerReprise(reprise.reference, this.cas()).subscribe({
+      next: (reponse) => {
+        this.enCours.set(false);
+        if (reponse.suite === 'ANNULER') {
+          this.annule.emit({
+            message: reponse.message ?? MESSAGE_ANNULATION,
+            controles: reponse.controles!,
+            dossierInchange: !reponse.dossierAnnule,
+          });
+          return;
+        }
+        this.reprise.emit(reprise);
+        this.valide.emit(this.identite());
+      },
+      error: () => {
+        this.enCours.set(false);
+        this.refus.set(null);
+        this.indisponible.set(MESSAGE_REPRISE_INDISPONIBLE);
+      },
+    });
   }
 
   private envoyer(): void {
@@ -188,7 +209,7 @@ export class EtapeIdentite {
     }
     this.resultat.set(null);
     this.enCours.set(true);
-    const reference = this.reference();
+    const reference = this.dossierId();
     this.dossiers
       .enregistrerIdentite(reference, identite)
       .pipe(
@@ -227,7 +248,7 @@ export class EtapeIdentite {
             return;
           }
           // CUB-8 : pas de relance automatique, le dossier reste « En cours de vérification ».
-          this.indisponible.set(true);
+          this.indisponible.set(INDISPONIBLE);
         },
       });
   }

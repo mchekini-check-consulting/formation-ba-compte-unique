@@ -47,6 +47,7 @@ class SignatureServiceTest {
 	void dossierPretASigner() {
 		dossier = ExempleDossier.pretASigner(REF, ResultatControle.OK);
 		when(dossiers.findByReference(REF)).thenReturn(Optional.of(dossier));
+		when(dossiers.verrouillerParReference(REF)).thenReturn(Optional.of(dossier));
 		when(signatures.findByDossierId(dossier.getId())).thenAnswer(invocation -> Optional.ofNullable(enregistree));
 		when(signatures.save(any(SignatureConvention.class))).thenAnswer(invocation -> {
 			enregistree = invocation.getArgument(0);
@@ -145,6 +146,26 @@ class SignatureServiceTest {
 	}
 
 	@Test
+	void cu573CodeInvalideParUneRepriseValidee() {
+		maintenant().invaliderCode(dossier.getId()); // aucun code demandé : sans effet
+		maintenant().enveloppeEnvoyee(REF, "env-1");
+		saisir(ResultatSignature.CODE_FAUX);
+		maintenant().invaliderCode(dossier.getId());
+
+		SignatureReponse etat = maintenant().etat(REF);
+		assertThat(etat.etat()).isEqualTo("A_SIGNER");
+		assertThat(etat.codeAEnvoyer()).isTrue();
+		assertThat(maintenant().signatureEnCours(dossier.getId())).isFalse();
+		assertThat(assertThrows(ResponseStatusException.class, () -> saisir(ResultatSignature.SIGNATURE_VALIDE))
+				.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+
+		SignatureReponse nouveau = maintenant().enveloppeEnvoyee(REF, "env-2");
+		assertThat(nouveau.essaisRestants()).isEqualTo(2);
+		assertThat(nouveau.codeAEnvoyer()).isFalse();
+		assertThat(saisir(ResultatSignature.CODE_EXPIRE).nouveauCodePossible()).isTrue(); // relance pas consommée
+	}
+
+	@Test
 	void uneSeuleRelancePossible() {
 		maintenant().enveloppeEnvoyee(REF, "env-1");
 		ResponseStatusException refus = assertThrows(ResponseStatusException.class,
@@ -201,6 +222,7 @@ class SignatureServiceTest {
 	void conventionNonPreteASignerSiUnControleEstEnEchec() {
 		dossier = ExempleDossier.pretASigner(REF, ResultatControle.NOK);
 		when(dossiers.findByReference(REF)).thenReturn(Optional.of(dossier));
+		when(dossiers.verrouillerParReference(REF)).thenReturn(Optional.of(dossier));
 		ResponseStatusException refus = assertThrows(ResponseStatusException.class,
 				() -> maintenant().enveloppeEnvoyee(REF, "env-1"));
 		assertThat(refus.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);

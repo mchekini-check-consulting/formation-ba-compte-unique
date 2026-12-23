@@ -56,7 +56,7 @@ public class DossierService {
 	public DossierReponse renseignerIdentite(String reference, IdentiteRequete requete) {
 		String ref = obligatoire(reference, CHAMP_REFERENCE);
 		IdentiteRequete identite = controler(requete);
-		Dossier dossier = dossiers.findByReference(ref).orElseGet(() -> new Dossier(ref));
+		Dossier dossier = dossiers.verrouillerParReference(ref).orElseGet(() -> new Dossier(ref));
 		if (dossier.getStatut() == StatutDossier.ANNULE) {
 			throw new ResponseStatusException(HttpStatus.CONFLICT, "dossier annulé");
 		}
@@ -65,6 +65,7 @@ public class DossierService {
 		}
 		OffsetDateTime maintenant = OffsetDateTime.now(horloge);
 		doublons.verifier(ref, identite, maintenant);
+		doublons.verifierVerrou(dossier, identite, maintenant);
 		dossier.renseignerIdentite(identite, maintenant);
 		return DossierReponse.de(dossiers.save(dossier));
 	}
@@ -147,7 +148,7 @@ public class DossierService {
 	}
 
 	private Dossier dossierExistant(String reference) {
-		return dossiers.findByReference(obligatoire(reference, CHAMP_REFERENCE))
+		return dossiers.verrouillerParReference(obligatoire(reference, CHAMP_REFERENCE))
 				.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "dossier inconnu"));
 	}
 

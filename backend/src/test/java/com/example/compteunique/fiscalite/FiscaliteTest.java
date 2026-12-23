@@ -314,7 +314,111 @@ class FiscaliteTest {
 			when(reponses.plafondRetraiteAnnee()).thenReturn(annee);
 			when(reponses.tmi()).thenReturn(tmi);
 			when(profil.getReponses()).thenReturn(reponses);
-			when(profils.derniereVersion(CLIENTE)).thenReturn(Optional.of(profil));
+			when(profil.getValideLe()).thenReturn(MAINTENANT.minusDays(30).toOffsetDateTime());
+			questionnaires(profil);
+		}
+
+		/** Versions du questionnaire, de la plus récente à la plus ancienne, comme en base. */
+		private void questionnaires(ProfilKyc... versions) {
+			when(profils.derniereVersion(CLIENTE)).thenReturn(Optional.of(versions[0]));
+			when(profils.versionsDe(CLIENTE)).thenReturn(List.of(versions));
+		}
+
+		private List<String> lignes() {
+			return service.situation("jeton").historique().stream()
+					.map(s -> s.origine() + " " + s.plafondEuros().stripTrailingZeros().toPlainString() + " " + s.anneePlafond()
+							+ " " + s.tmi() + " " + s.saisieLe().getDayOfMonth())
+					.toList();
+		}
+
+		private void saisirLe(ZonedDateTime le, String plafond, int tmi) {
+			maintenant.set(le);
+			saisir(plafond, 2026, tmi);
+		}
+
+		@Test
+		@DisplayName("CU-576 : toutes les versions du questionnaire, triées par date avec les saisies ; sans plafond, absente")
+		void historiqueToutesLesVersions() {
+			ProfilKyc premiere = version(5_000L, 2026, 11, LE_29_11.minusDays(8));
+			ProfilKyc sansPlafond = version(null, null, null, LE_29_11.minusDays(6));
+			ProfilKyc incomplete = version(3_000L, null, null, LE_29_11.minusDays(4));
+			ProfilKyc derniere = version(7_000L, 2026, 41, LE_29_11);
+			questionnaires(derniere, incomplete, sansPlafond, premiere);
+			saisirLe(LE_29_11.minusDays(2), "6000", 30);
+
+			assertThat(lignes()).containsExactly("QUESTIONNAIRE 7000 2026 41 29", "SAISIE 6000 2026 30 27",
+					"QUESTIONNAIRE 3000 null null 25", "QUESTIONNAIRE 5000 2026 11 21");
+		}
+
+		@Test
+		@DisplayName("CU-576 : versions identiques de suite, une seule ligne, à la date la plus ancienne")
+		void historiqueVersionsIdentiques() {
+			questionnaires(version(5_000L, 2026, 30, LE_29_11), version(5_000L, 2026, 30, LE_29_11.minusDays(4)),
+					version(4_000L, 2026, 30, LE_29_11.minusDays(5)), version(5_000L, 2026, 30, LE_29_11.minusDays(8)));
+
+			assertThat(lignes()).containsExactly("QUESTIONNAIRE 5000 2026 30 25", "QUESTIONNAIRE 4000 2026 30 24",
+					"QUESTIONNAIRE 5000 2026 30 21");
+		}
+
+		@Test
+		@DisplayName("CU-576, a : questionnaire 5 000 €, avis 4 710 €, retour à 5 000 € par le profil → trois lignes")
+		void historiqueRetourAuPremierPlafond() {
+			saisirLe(LE_29_11.minusDays(2), "4710", 30);
+			saisirLe(LE_29_11, "5000", 30);
+			questionnaires(version(5_000L, 2026, 30, LE_29_11.plusSeconds(1)),
+					version(5_000L, 2026, 30, LE_29_11.minusDays(8)));
+
+			assertThat(lignes()).containsExactly("SAISIE 5000 2026 30 29", "SAISIE 4710 2026 30 27",
+					"QUESTIONNAIRE 5000 2026 30 21");
+		}
+
+		@Test
+		@DisplayName("CU-576, b : avis 4 710,60 €, profil validé sans changement, avis 6 000 € → deux lignes, à l'euro inférieur")
+		void historiqueProfilValideSansChangement() {
+			saisirLe(LE_29_11.minusDays(4), "4710,60", 30);
+			questionnaires(version(4_710L, 2026, 30, LE_29_11.minusDays(2)));
+			saisirLe(LE_29_11, "6000", 30);
+
+			assertThat(lignes()).containsExactly("SAISIE 6000 2026 30 29", "SAISIE 4710.6 2026 30 25");
+		}
+
+		@Test
+		@DisplayName("CU-576, c : TMI changée dans le profil → une seule ligne pour ce changement")
+		void historiqueTmiChangeeDansLeProfil() {
+			saisirLe(LE_29_11.minusDays(4), "4710", 30);
+			saisirLe(LE_29_11, "4710", 41);
+			questionnaires(version(4_710L, 2026, 41, LE_29_11));
+
+			assertThat(lignes()).containsExactly("SAISIE 4710 2026 41 29", "SAISIE 4710 2026 30 25");
+		}
+
+		@Test
+		@DisplayName("CU-576 : une saisie ou un avis n'est jamais caché, même répété")
+		void historiqueSaisiesJamaisCachees() {
+			saisirLe(LE_29_11.minusDays(4), "4710", 30);
+			saisirLe(LE_29_11, "4710", 30);
+
+			assertThat(lignes()).containsExactly("SAISIE 4710 2026 30 29", "SAISIE 4710 2026 30 25");
+		}
+
+		@Test
+		@DisplayName("CU-576 : questionnaire plus récent qu'un avis → l'avis reste en vigueur, parts et reprise CU-564 inchangées")
+		void enVigueurInchangee() {
+			saisirLe(LE_29_11.minusDays(4), "4710", 30);
+			questionnaires(version(9_000L, 2026, 41, LE_29_11));
+			maintenant.set(MAINTENANT);
+
+			Vue vue = service.situation("jeton");
+			assertThat(vue.historique().getFirst().origine()).isEqualTo(Fiscalite.QUESTIONNAIRE);
+			assertThat(vue.enVigueur().plafondEuros()).isEqualByComparingTo("4710");
+			assertThat(vue.plafondRestant()).isEqualByComparingTo("4710");
+			assertThat(service.estimer(CLIENTE, NEE_EN_1980, Origine.SOUSCRIPTION, "s1", null, euros("6000"), AUJOURDHUI))
+					.satisfies(e -> {
+						assertThat(e.partDeductible()).isEqualByComparingTo("4710");
+						assertThat(e.tmi()).isEqualTo(30);
+					});
+			assertThat(reprendre("ancien", "6000", LE_29_11.plusHours(1), NEE_EN_1980).getPartDeductible())
+					.isEqualByComparingTo("4710");
 		}
 
 		private ProfilKyc version(Long plafond, Integer annee, Integer tmi, ZonedDateTime valideLe) {
