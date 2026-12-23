@@ -173,7 +173,7 @@ const PAGES_DE_L_ESPACE: Routes = [
   {
     path: 'versement-libre',
     loadComponent: () => import('./versement-libre/versement-libre-page').then((m) => m.VersementLibrePage),
-    data: ariane({ rubrique: 'Épargne et placements', page: 'Verser sur mon contrat', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }),
+    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Verser sur mon contrat', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }), recreerSi: 'contrat' },
   },
   // AV-08 (CU-339) / PER-12 (CU-319) : arbitrer sur son contrat (?contrat=<numéro>), bouton « Arbitrer » de l'espace.
   {
