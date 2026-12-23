@@ -323,7 +323,7 @@ class ProfilSituationFiscaleIT {
 		valider(5000, 30, null);
 		importer("4710", 30);
 		int completes = fiscalite.situation(JETON).historique().size();
-		for (String table : List.of("fiscalite.situation_fiscale", "profil_client.profil_client")) {
+		for (String table : List.of("fiscalite.situation_fiscale", "profil_client.profil_kyc")) {
 			String absente = table.substring(table.indexOf('.') + 1) + "_absente";
 			sql.execute("alter table " + table + " rename to " + absente);
 			try {
