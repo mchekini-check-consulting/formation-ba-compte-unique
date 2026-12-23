@@ -109,14 +109,8 @@ public class RepriseVersementsPer {
 				avertir(e, "reprise des versements PER : une cliente en erreur, les autres continuent");
 			}
 		}
-		if (repris > 0) {
-			int total = repris;
-			journaliser(() -> log.info("reprise des versements PER : {} versements repris", total));
-		}
-		if (rembourses > 0) {
-			int total = rembourses;
-			journaliser(() -> log.info("reprise des versements PER : {} remboursements comptés", total));
-		}
+		annoncer("reprise des versements PER : {} versements repris", repris);
+		annoncer("reprise des versements PER : {} remboursements comptés", rembourses);
 		return repris;
 	}
 
@@ -168,6 +162,12 @@ public class RepriseVersementsPer {
 	private LocalDate naissance(UUID cliente) {
 		return comptes.findByCustomerId(cliente).stream().findFirst().map(Compte::getDossierId)
 				.flatMap(dossiers::findById).map(Dossier::getDateNaissance).orElseThrow(CompteInaccessibleException::new);
+	}
+
+	private static void annoncer(String message, int total) {
+		if (total > 0) {
+			journaliser(() -> log.info(message, total));
+		}
 	}
 
 	private static void avertir(RuntimeException e, String message) {
