@@ -206,6 +206,19 @@ describe('SituationFiscalePage (PER-08, CU-315)', () => {
     expect(element(page, 'formulaire')).not.toBeNull();
   });
 
+  it('CU-576 : situation illisible (erreur du serveur) : message, aucun historique, puis tout l’historique après « Réessayer »', async () => {
+    const { page, http, rafraichir } = await ouvrir();
+    http.expectOne(URL).flush(null, { status: 500, statusText: 'Erreur' });
+    await rafraichir();
+    expect(texte(page, 'erreur-page')).toBe('Votre situation fiscale n’a pas pu être chargée. Réessayez.');
+    expect(element(page, 'historique')).toBeNull();
+    element(page, 'reessayer')!.click();
+    http.expectOne(URL).flush(situation());
+    await rafraichir();
+    expect(element(page, 'historique')).not.toBeNull();
+    expect(element(page, 'erreur-page')).toBeNull();
+  });
+
   it('erreur sans message à l’enregistrement : message général en haut du formulaire', async () => {
     const { page, http, rafraichir } = await chargee();
     element(page, 'formulaire')!.dispatchEvent(new Event('submit'));

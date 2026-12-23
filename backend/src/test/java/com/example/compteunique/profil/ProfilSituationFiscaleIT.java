@@ -318,6 +318,25 @@ class ProfilSituationFiscaleIT {
 	}
 
 	@Test
+	@DisplayName("CU-576 : saisies ou questionnaires illisibles : une erreur, jamais un historique incomplet")
+	void historiqueIllisible() {
+		valider(5000, 30, null);
+		importer("4710", 30);
+		int completes = fiscalite.situation(JETON).historique().size();
+		for (String table : List.of("fiscalite.situation_fiscale", "profil_client.profil_client")) {
+			String absente = table.substring(table.indexOf('.') + 1) + "_absente";
+			sql.execute("alter table " + table + " rename to " + absente);
+			try {
+				assertThatThrownBy(() -> fiscalite.situation(JETON)).isInstanceOf(DataAccessException.class);
+			} finally {
+				sql.execute("alter table " + table.substring(0, table.indexOf('.') + 1) + absente + " rename to "
+						+ table.substring(table.indexOf('.') + 1));
+			}
+		}
+		assertThat(fiscalite.situation(JETON).historique()).hasSize(completes);
+	}
+
+	@Test
 	@DisplayName("Base en erreur à l'ajout de la ligne : ni profil, ni consentement, ni situation fiscale")
 	void ajoutRefuseParLaBase() {
 		fiscalite.saisir(JETON, new Saisie("4710", annee, 30));
