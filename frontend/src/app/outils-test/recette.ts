@@ -86,6 +86,13 @@ export interface ContratTest {
   profil: ProfilTest;
 }
 
+/** Bénéficiaire désigné par son rang dans la clause (à partir de 1). */
+export interface AcceptationTest {
+  rang: number;
+  quotePartPct: number;
+  accepte: boolean;
+}
+
 export interface FraisTest {
   numeroContrat: string;
   annee: number;
@@ -261,6 +268,15 @@ export class RecetteService {
 
   choisirControlePpe(identifiant: string, resultat: ResultatControle): Observable<{ resultat: ResultatControle }> {
     return this.http.put<{ resultat: ResultatControle }>(`${this.base}/controle-ppe`, { identifiant, resultat });
+  }
+
+  /** CU-343 / CU-620 : bénéficiaires de la clause en vigueur, sans leur nom. */
+  acceptations(contrat: string): Observable<AcceptationTest[]> {
+    return this.http.get<AcceptationTest[]>(`${this.base}/clauses-deces`, { params: { contrat } });
+  }
+
+  choisirAcceptation(numeroContrat: string, rang: number, accepte: boolean): Observable<AcceptationTest[]> {
+    return this.http.put<AcceptationTest[]>(`${this.base}/clauses-deces`, { numeroContrat, rang, accepte });
   }
 
   /** CU-543 scénario 3 : panne du prochain versement libre de la cliente (local, dev, qualif). */

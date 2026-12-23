@@ -78,6 +78,8 @@ function saisir(champ: HTMLInputElement, valeur: string) {
 const bouton = (page: HTMLElement, test: string) => page.querySelector<HTMLButtonElement>(`[data-test="${test}"]`)!;
 const champ = (page: HTMLElement, test: string) => page.querySelector<HTMLInputElement>(`[data-test="${test}"]`)!;
 
+const STANDARD = { version: '1', texte: 'mon conjoint ou partenaire de Pacs, à défaut mes enfants, à défaut mes héritiers' };
+
 describe('lireMontant', () => {
   it('lit les montants en euros (virgule, espaces) et refuse le reste', () => {
     expect(lireMontant('1 000,50')).toBe(1000.5);
@@ -142,7 +144,7 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
 
     page.querySelector<HTMLFormElement>('[data-test="versement"]')!.dispatchEvent(new Event('submit'));
     const envoi = http.expectOne(`${base}/versement`);
-    expect(envoi.request.body).toEqual({ montant: 500, origineFonds: 'AUTRE', originePrecision: 'Prime', beneficiaires: [] });
+    expect(envoi.request.body).toEqual({ montant: 500, origineFonds: 'AUTRE', originePrecision: 'Prime', typeClause: null, beneficiaires: [] });
     envoi.flush(enSignature({ origineFonds: 'AUTRE', originePrecision: 'Prime' }));
     await rafraichir();
     expect(page.querySelector('[data-test="signature"]')?.textContent).toContain('Autre : Prime');
@@ -190,6 +192,105 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
     envoi.flush(enSignature({ produit: 'AV', montant: 1000, beneficiaires: envoi.request.body.beneficiaires }));
     await rafraichir();
     expect(page.querySelector('[data-test="recap-clause"]')?.textContent).toContain('Léa Martin (60 %)');
+  });
+
+  it('CU-343, AV : trois choix ; clause standard envoyée puis rappelée en entier avant la signature', async () => {
+    const { http, page, rafraichir, base } = await ouvrirPage(etat({ produit: 'AV', clauseStandard: STANDARD }), 'AV');
+    const choix = (type: string) => page.querySelector<HTMLInputElement>(`[data-test="clause-${type}"]`)!;
+    expect(choix('AUCUN').checked).toBe(true);
+    expect(page.querySelector('[data-test="succession"]')?.textContent).toContain('entrera dans votre succession');
+    saisir(champ(page, 'montant'), '1000');
+    page.querySelector<HTMLInputElement>('input[name="origine"][value="EPARGNE"]')!.click();
+    choix('NOMMEE').click();
+    await rafraichir();
+    expect(page.querySelectorAll('[data-test="beneficiaire"]')).toHaveLength(1);
+    expect(bouton(page, 'continuer').disabled).toBe(true);
+    choix('STANDARD').click();
+    await rafraichir();
+    expect(page.querySelectorAll('[data-test="beneficiaire"]')).toHaveLength(0);
+    bouton(page, 'continuer').click();
+    const envoi = http.expectOne(`${base}/versement`);
+    expect(envoi.request.body).toMatchObject({ typeClause: 'STANDARD', beneficiaires: [] });
+    envoi.flush(enSignature({ produit: 'AV', typeClause: 'STANDARD', texteClause: STANDARD.texte, clauseStandard: STANDARD }));
+    await rafraichir();
+    expect(page.querySelector('[data-test="recap-clause"]')?.textContent).toContain(STANDARD.texte);
+  });
+
+  it('CU-343, précision 5 : interrupteur désactivé avant la signature : retour au versement, message du serveur, choix perdu annoncé', async () => {
+    const signee = enSignature({ produit: 'AV', codeEnvoyeLe: '2026-12-23T10:00:00+01:00', typeClause: 'STANDARD', texteClause: STANDARD.texte, clauseStandard: STANDARD });
+    const { http, page, rafraichir, base } = await ouvrirPage(signee, 'AV');
+    const code = page.querySelector<HTMLInputElement>('app-signature-sms input')!;
+    saisir(code, '123456');
+    await rafraichir();
+    page.querySelector('[data-test="formulaire-code"]')!.dispatchEvent(new Event('submit', { cancelable: true }));
+    http.expectOne(`${base}/signature`).flush({ message: 'Clause indisponible', etape: 'VERSEMENT' }, { status: 409, statusText: 'Refus' });
+    http.expectOne(base).flush({ ...signee, codeEnvoyeLe: null, clauseStandard: null });
+    await rafraichir();
+    expect(page.querySelector('[data-test="erreur-versement"]')?.textContent).toContain('Clause indisponible');
+    expect(page.querySelector('[data-test="clause-perdue"]')?.textContent).toContain('n’est plus disponible');
+    expect(page.querySelector('[data-test="clause-STANDARD"]')).toBeNull();
+    bouton(page, 'continuer').click();
+    const envoi = http.expectOne(`${base}/versement`);
+    expect(envoi.request.body).toMatchObject({ typeClause: null, beneficiaires: [] });
+    envoi.flush({ message: 'Clause indisponible', etape: 'VERSEMENT' }, { status: 409, statusText: 'Refus' });
+    http.expectOne(base).flush({ ...signee, clauseStandard: STANDARD });
+    await rafraichir();
+    expect(page.querySelector<HTMLInputElement>('[data-test="clause-STANDARD"]')!.checked).toBe(true);
+  });
+
+  it('CU-620, PER : mêmes trois choix ; deux personnes et leurs quotes-parts rappelées avant la signature', async () => {
+    const { http, page, rafraichir, base } = await ouvrirPage(etat({ clauseStandard: STANDARD }));
+    expect(page.querySelector<HTMLInputElement>('[data-test="clause-AUCUN"]')!.checked).toBe(true);
+    saisir(champ(page, 'montant'), '500');
+    page.querySelector<HTMLInputElement>('input[name="origine"][value="EPARGNE"]')!.click();
+    page.querySelector<HTMLInputElement>('[data-test="clause-NOMMEE"]')!.click();
+    await rafraichir();
+    bouton(page, 'ajouter').click();
+    await rafraichir();
+    [['Martin', 'Zoé', '2010-05-01', '60'], ['Durand', 'Paul', '2012-03-09', '40']].forEach((valeurs, i) =>
+      page.querySelectorAll('[data-test="beneficiaire"]')[i].querySelectorAll<HTMLInputElement>('input').forEach((c, j) => saisir(c, valeurs[j])));
+    await rafraichir();
+    bouton(page, 'continuer').click();
+    const envoi = http.expectOne(`${base}/versement`);
+    expect(envoi.request.body.typeClause).toBe('NOMMEE');
+    envoi.flush(enSignature({ clauseStandard: STANDARD, typeClause: 'NOMMEE', beneficiaires: envoi.request.body.beneficiaires }));
+    await rafraichir();
+    expect(page.querySelector('[data-test="recap-clause"]')?.textContent).toContain('Zoé Martin (60 %), Paul Durand (40 %)');
+  });
+
+  it('CU-620, précision 5 : PER avec personnes, interrupteur désactivé : choix perdu annoncé, plus aucune personne envoyée', async () => {
+    const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ typeClause: 'NOMMEE',
+      beneficiaires: [{ nom: 'Martin', prenom: 'Zoé', dateNaissance: '2010-05-01', quotePartPct: 100 }] }));
+    expect(page.querySelector('[data-test="recap-clause"]')?.textContent).toContain('Zoé Martin');
+    bouton(page, 'modifier-clause').click();
+    await rafraichir();
+    expect(page.querySelector('[data-test="clause-perdue"]')?.textContent).toContain('n’est plus disponible');
+    expect(page.querySelector('[data-test="clause"]')).toBeNull();
+    bouton(page, 'continuer').click();
+    const envoi = http.expectOne(`${base}/versement`);
+    expect(envoi.request.body).toMatchObject({ typeClause: null, beneficiaires: [] });
+    envoi.flush(enSignature());
+    await rafraichir();
+    expect(page.querySelector('[data-test="recap-clause"]')).toBeNull();
+  });
+
+  it('CU-343 : le refus du versement disparaît dès que la cliente change un montant, une origine ou sa clause', async () => {
+    const { http, page, rafraichir, base } = await ouvrirPage(etat({ produit: 'AV', clauseStandard: STANDARD }), 'AV');
+    const montant = champ(page, 'montant');
+    const changer = (el: Element, type: string) => el.dispatchEvent(new Event(type, { bubbles: true }));
+    saisir(montant, '1000');
+    page.querySelector<HTMLInputElement>('input[name="origine"][value="EPARGNE"]')!.click();
+    await rafraichir();
+    const clic = (selecteur: string) => () => page.querySelector<HTMLElement>(selecteur)!.click();
+    for (const changement of [() => changer(montant, 'input'), clic('input[name="origine"][value="REVENUS"]'), clic('[data-test="clause-STANDARD"]')]) {
+      bouton(page, 'continuer').click();
+      http.expectOne(`${base}/versement`).flush({ message: 'Refus du serveur' }, { status: 400, statusText: 'Refus' });
+      await rafraichir();
+      expect(page.querySelector('[data-test="erreur-versement"]')?.textContent).toContain('Refus du serveur');
+      changement();
+      await rafraichir();
+      expect(page.querySelector('[data-test="erreur-versement"]')).toBeNull();
+    }
   });
 
   it('AV : ligne retirée ; clause vide rappelée au moment de signer', async () => {
@@ -502,7 +603,7 @@ describe('SouscriptionPage : saisie en cours liée à la cliente (CU-571)', () =
   it.each<Produit>(['PER', 'AV'])('%s : signature du contrat : la saisie gardée en mémoire est effacée', async (produit) => {
     const saisie = () => TestBed.inject(BrouillonSouscription).lire('CLIENTE1', produit);
     const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ produit, codeEnvoyeLe: '2026-12-23T10:00:00+01:00' }), produit);
-    TestBed.inject(BrouillonSouscription).garder('CLIENTE1', produit, { montant: '777', origineFonds: 'REVENUS', precision: '', lignes: [] });
+    TestBed.inject(BrouillonSouscription).garder('CLIENTE1', produit, { montant: '777', origineFonds: 'REVENUS', precision: '', typeClause: 'AUCUN', lignes: [] });
     saisir(page.querySelector<HTMLInputElement>('[data-test="formulaire-code"] input')!, '123456');
     await rafraichir();
     expect(saisie()?.montant).toBe('777');

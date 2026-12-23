@@ -4,7 +4,7 @@ import { Observable } from 'rxjs';
 import { apiBase } from '../api';
 
 /** CU-34 : document signé de « Mes documents » (copie figée à la signature). */
-export type TypeDocument = 'CONVENTION_LIVRET_A' | 'EXPLICATION_REFUS_CREDIT' | 'OFFRE_PRET';
+export type TypeDocument = 'CONVENTION_LIVRET_A' | 'EXPLICATION_REFUS_CREDIT' | 'OFFRE_PRET' | 'CLAUSE_BENEFICIAIRES_DECES';
 
 /** CU-367, CU-368 : « Signée le » (convention), « Établie le » (courrier), « Envoyée le » (offre de prêt). */
 export function libelleDate(type: TypeDocument): string {

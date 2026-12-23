@@ -35,6 +35,17 @@ export function pageSuivante(cle: CleEtape): string | null {
 
 const PROFIL: Record<EtatSouscription['profil'], string> = { VALIDE: 'Validé', A_COMPLETER: 'À compléter', A_REVALIDER: 'À revalider' };
 
+/** Clause choisie ; vide avant le versement, ou pour un PER quand les trois choix ne sont pas ouverts (CU-620). */
+function resumeBeneficiaires(e: EtatSouscription): string | null {
+  if (e.montant == null || (e.produit !== 'AV' && !e.clauseStandard)) {
+    return null;
+  }
+  if (e.typeClause === 'STANDARD') {
+    return 'Clause standard';
+  }
+  return e.beneficiaires.length === 0 ? 'Aucun (succession)' : `${e.beneficiaires.length} bénéficiaire(s)`;
+}
+
 // Lot 5 : cadre commun des étapes du tunnel (PER et assurance vie) : indicateur « Étape X sur N », repris dans la
 // colonne « Ma souscription » toujours visible, qui résume les choix déjà faits, lien « Contacter mon conseiller » (« Bientôt » tant
 // qu'il n'est pas livré). Le contenu de l'étape est projeté ; inactif (actif = false), seul le contenu s'affiche.
@@ -131,8 +142,7 @@ export class Tunnel {
       profil: PROFIL[e.profil],
       documents: e.documentsLus ? 'Lus' : 'À lire',
       versement: e.montant == null ? null : `${eurosAuCentime(e.montant)}${origine ? ` · ${origine}` : ''}`,
-      beneficiaires:
-        e.produit !== 'AV' || e.montant == null ? null : e.beneficiaires.length === 0 ? 'Aucun (succession)' : `${e.beneficiaires.length} bénéficiaire(s)`,
+      beneficiaires: resumeBeneficiaires(e),
       gestion: g ? `${LIBELLE_MODE[g.mode]}${g.profil ? `, profil ${PROFILS[g.profil]}` : ''}` : null,
       supports: g?.mode !== 'LIBRE' || g.repartition.length === 0 ? null : g.repartition.map((l) => l.nom).join(', '),
       contrat: e.numeroContrat,

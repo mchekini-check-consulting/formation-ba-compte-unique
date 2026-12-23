@@ -187,6 +187,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     loadComponent: () => import('./rachat/rachat-page').then((m) => m.RachatPage),
     data: ariane({ rubrique: 'Épargne et placements', page: 'Racheter', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }),
   },
+  // CU-343 / CU-620 : bénéficiaires en cas de décès d'un contrat (?contrat=<numéro>), ouvert depuis la ligne du contrat.
+  {
+    path: 'beneficiaires-deces',
+    loadComponent: () => import('./clause-deces/beneficiaires-deces-page').then((m) => m.BeneficiairesDecesPage),
+    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Bénéficiaires en cas de décès', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }), recreerSi: 'contrat' },
+  },
   // CU-34 : copie d'un document signé, bouton « Consulter » de « Mes documents ».
   {
     path: 'documents/:reference',

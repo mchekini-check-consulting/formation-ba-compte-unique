@@ -73,6 +73,7 @@ app:
     rachat: ${FONCTIONNALITE_RACHAT:false}
     cloture-assurance-vie: ${FONCTIONNALITE_CLOTURE_ASSURANCE_VIE:false}
     patrimoine: ${FONCTIONNALITE_PATRIMOINE:false}
+    beneficiaires-deces: ${FONCTIONNALITE_BENEFICIAIRES_DECES:false}
     outils-test: ${FONCTIONNALITE_OUTILS_TEST:true}
   conseiller:
     # CU-9 critère 8 : coordonnées affichées quand une ouverture en ligne est annulée par contrôle.

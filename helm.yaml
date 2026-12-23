@@ -252,6 +252,12 @@ applications:
       # Rachat total et clôture d'une assurance vie (AV-12, CU-341) : pas encore développé.
       - key: FONCTIONNALITE_CLOTURE_ASSURANCE_VIE
         value: "false"
+      # Bénéficiaires en cas de décès (AV-14 CU-343, PER-33 CU-620) ; PO 23/12/2026 : dev seulement. Avant de l'activer en
+      # preprod ou en prod, installer d'abord cette version PARTOUT dans l'environnement : l'ancienne version ne sait pas
+      # lire le nouveau type de document et « Mes documents » y tomberait en erreur. Texte de la clause standard à faire
+      # valider par le juridique avant toute ouverture hors dev.
+      - key: FONCTIONNALITE_BENEFICIAIRES_DECES
+        value: {dev: "true", qualif: "false", preprod: "false", prod: "false"}
       # CU-354 (vue 360, lot V1) : page /patrimoine et résumé « Mon patrimoine » de l'espace, en dev et qualif.
       - key: FONCTIONNALITE_PATRIMOINE
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}

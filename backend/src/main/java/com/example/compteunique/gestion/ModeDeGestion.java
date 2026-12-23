@@ -382,6 +382,16 @@ public class ModeDeGestion {
 		return contrats.findByNumeroContrat(numeroContrat).map(ContratGestion::getCustomerId);
 	}
 
+	/** CU-343 / CU-620 : contrat existant, avec sa titulaire et sa date d'ouverture. */
+	public record ContratOuvert(String numeroContrat, UUID customerId, Produit produit, OffsetDateTime ouvertLe) {
+	}
+
+	@Transactional(readOnly = true)
+	public Optional<ContratOuvert> contratOuvert(String numeroContrat) {
+		return contrats.findByNumeroContrat(numeroContrat == null ? "" : numeroContrat.strip())
+				.map(c -> new ContratOuvert(c.getNumeroContrat(), c.getCustomerId(), c.getProduit(), c.getCreeLe()));
+	}
+
 	/** Contrat de cette cliente ; {@link ContratIntrouvable} pour un contrat inconnu ou d'une autre cliente. */
 	@Transactional(readOnly = true)
 	public ContratVersement contratDe(UUID customerId, String numeroContrat) {

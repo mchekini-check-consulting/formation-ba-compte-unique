@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
+import type { Beneficiaire, ClauseStandard, TypeClause } from '../clause-deces/clause';
 import { EstimationFiscale } from '../fiscalite/fiscalite';
 import type { ModeGestion, ProfilGestion } from '../gestion/gestion';
 import { TypeFrais } from '../suivi/suivi';
@@ -26,14 +27,6 @@ export const ORIGINES: { code: OrigineFonds; libelle: string }[] = [
   { code: 'VENTE_BIEN', libelle: 'Vente d’un bien' },
   { code: 'AUTRE', libelle: 'Autre (à préciser)' },
 ];
-
-/** Bénéficiaire de la clause d'assurance vie ; dateNaissance au format AAAA-MM-JJ. */
-export interface Beneficiaire {
-  nom: string;
-  prenom: string;
-  dateNaissance: string;
-  quotePartPct: number;
-}
 
 /** Montant ou pourcentage saisi (virgule ou point, espaces acceptés) ; NaN si la saisie n'est pas un nombre. */
 export function lireMontant(saisie: string): number {
@@ -60,7 +53,7 @@ export interface GestionChoisie {
   regles: { profilInvestisseur: ProfilGestion; mandat: { tauxToutComprisPct: number; montantMinimum: number }; repartitionActive: boolean; minimumParSupport: number } | null;
 }
 
-export type EtapeACorriger = 'GESTION' | 'SUPPORTS';
+export type EtapeACorriger = 'VERSEMENT' | 'GESTION' | 'SUPPORTS';
 
 export interface DemandeGestion {
   mode: ModeGestion;
@@ -95,6 +88,11 @@ export interface EtatSouscription {
   gestion?: GestionChoisie | null;
   /** PER-08 (CU-315) : part déductible du versement initial PER ; null pour l'assurance vie. */
   estimationFiscale?: EstimationFiscale | null;
+  /** CU-343 : choix enregistré ; texteClause : clause standard choisie. */
+  typeClause?: TypeClause;
+  texteClause?: string | null;
+  /** CU-343 : clause standard proposée ; vide : les trois choix ne sont pas ouverts. */
+  clauseStandard?: ClauseStandard | null;
 }
 
 export interface FraisContrat {
@@ -106,6 +104,8 @@ export interface DemandeVersement {
   montant: number;
   origineFonds: OrigineFonds;
   originePrecision: string;
+  /** null : déduit des bénéficiaires (les trois choix ne sont pas ouverts). */
+  typeClause: TypeClause | null;
   beneficiaires: Beneficiaire[];
 }
 

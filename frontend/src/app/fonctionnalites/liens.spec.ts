@@ -44,7 +44,8 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
     // CU-548 : « Simuler mon assurance vie » s'ouvre depuis la rubrique Simulateurs et le lien « Simuler » de Découvrir.
     // AV-08 / PER-12 : « Arbitrer » s'ouvre depuis la ligne du contrat (Mes contrats).
     // AV-11 : « Racheter » s'ouvre depuis la ligne d'une assurance vie (Mes contrats).
-    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre', 'arbitrage', 'rachat', 'documents/:reference', 'situation-fiscale', 'mon-livret-a', 'livret-a', 'simulateur-credit', 'situation-financiere', 'simulateur-assurance-vie', 'simulateur-per'];
+    // CU-343 / CU-620 : « Bénéficiaires en cas de décès » s'ouvre depuis la ligne du contrat (Mes contrats).
+    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre', 'arbitrage', 'rachat', 'beneficiaires-deces', 'documents/:reference', 'situation-fiscale', 'mon-livret-a', 'livret-a', 'simulateur-credit', 'situation-financiere', 'simulateur-assurance-vie', 'simulateur-per'];
     for (const page of PAGES_CLIENTE.filter((p) => !horsMenu.includes(p))) {
       expect(relies.has(page), `/${page}`).toBe(true);
     }

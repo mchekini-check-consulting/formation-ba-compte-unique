@@ -4,14 +4,14 @@ import org.springframework.http.HttpStatus;
 
 import com.example.compteunique.beneficiaire.DemandeRefusee;
 
-/** CU-528 : gestion ou répartition refusée avant la signature, avec l'étape du tunnel où la cliente doit revenir. */
+/** CU-528, CU-343 : gestion, répartition ou clause refusée avant la signature, avec l'étape du tunnel où la cliente doit revenir. */
 public class GestionRefusee extends DemandeRefusee {
 
 	private static final long serialVersionUID = 1L;
 
 	/** Étape du tunnel à corriger. */
 	public enum EtapeACorriger {
-		GESTION, SUPPORTS
+		VERSEMENT, GESTION, SUPPORTS
 	}
 
 	private final EtapeACorriger etape;

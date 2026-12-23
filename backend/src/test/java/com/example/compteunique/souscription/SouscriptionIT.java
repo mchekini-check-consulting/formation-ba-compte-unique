@@ -10,13 +10,17 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -27,6 +31,10 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import com.example.compteunique.beneficiaire.CodesSms;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.compte.Compte;
+import com.example.compteunique.clausedeces.AcceptationTest;
+import com.example.compteunique.clausedeces.Beneficiaire;
+import com.example.compteunique.clausedeces.ClausesDeces;
+import com.example.compteunique.clausedeces.TypeClause;
 import com.example.compteunique.compte.CompteRepository;
 import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.compte.MouvementRepository;
@@ -37,10 +45,10 @@ import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
 import com.example.compteunique.dossier.Categories.Nationalite;
 import com.example.compteunique.gestion.ModeDeGestion;
+import com.example.compteunique.gestion.ModeDeGestion.ContratOuvert;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilKyc;
 import com.example.compteunique.profil.Reponses;
-import com.example.compteunique.souscription.SouscriptionService.Beneficiaire;
 import com.example.compteunique.souscription.SouscriptionService.DemandeVersement;
 import com.example.compteunique.souscription.SouscriptionService.Etape;
 import com.example.compteunique.souscription.SouscriptionService.Etat;
@@ -52,8 +60,9 @@ import com.example.compteunique.tarifs.TypeFrais;
 // CU-312 et CU-330 contre un vrai PostgreSQL : le service enregistre la souscription (CU-521 : montant et origine
 // présents dès l'insertion), la clause bénéficiaire et l'âge de la titulaire ; migrations V38 et V39 conformes aux
 // entités (ddl-auto: validate). Compte, profil, dossier, SMS et gestion sont simulés.
-@SpringBootTest
+@SpringBootTest(properties = { "FONCTIONNALITE_BENEFICIAIRES_DECES=true", "app.test.ordres-simules=true" })
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 class SouscriptionIT {
 
 	@Container
@@ -73,6 +82,12 @@ class SouscriptionIT {
 
 	@Autowired
 	private SouscriptionRepository souscriptions;
+
+	@Autowired
+	private ClausesDeces clausesDeces;
+
+	@Autowired
+	private AcceptationTest acceptation;
 
 	@Autowired
 	private JdbcTemplate base;
@@ -110,13 +125,30 @@ class SouscriptionIT {
 	@MockitoBean
 	private DocumentsProduits documents;
 
+	/** CU-343 / CU-620 : clause de la souscription lue par la page du contrat ; l'acceptation de test la copie telle quelle. */
+	private void clausesReprises(UUID cliente, String per, String av) {
+		OffsetDateTime ouvertLe = dateMetier.maintenant().toOffsetDateTime();
+		when(gestion.contratOuvert(per)).thenReturn(Optional.of(new ContratOuvert(per, cliente, Produit.PER, ouvertLe)));
+		when(gestion.contratOuvert(av)).thenReturn(Optional.of(new ContratOuvert(av, cliente, Produit.AV, ouvertLe)));
+		assertThat(clausesDeces.consulter(JETON, per).enVigueur().type()).isEqualTo(TypeClause.STANDARD);
+
+		var avant = clausesDeces.consulter(JETON, av);
+		assertThat(avant.enVigueur().beneficiaires()).extracting(b -> b.prenom()).containsExactly("Léa", "Hugo");
+		acceptation.choisir(av, 2, true);
+		var apres = clausesDeces.consulter(JETON, av);
+		assertThat(apres.nonModifiable()).isNotNull();
+		assertThat(apres.enVigueur().debut()).isEqualTo(avant.enVigueur().debut());
+		assertThat(apres.enVigueur().beneficiaires()).extracting(b -> b.accepte()).containsExactly(false, true);
+		assertThat(clausesDeces.consulter(JETON, per).nonModifiable()).isNull();
+	}
+
 	private Etat signer(Produit produit, Etat affiche) {
 		return service.signer(JETON, produit, "123456",
 				new VersionsVues(affiche.versionConditions(), affiche.gestion().version()));
 	}
 
 	@Test
-	void souscriptionsPerEtAssuranceVieEnregistreesEnBase() {
+	void souscriptionsPerEtAssuranceVieEnregistreesEnBase(CapturedOutput logs) {
 		UUID cliente = UUID.randomUUID();
 		Compte compte = mock(Compte.class);
 		when(compte.getCustomerId()).thenReturn(cliente);
@@ -144,18 +176,21 @@ class SouscriptionIT {
 
 		// CU-521 : la première saisie du PER (montant 500 €, salaire) est enregistrée sans erreur.
 		assertThat(service.choisirVersement(JETON, Produit.PER,
-				new DemandeVersement(new BigDecimal("500"), "REVENUS", null, null)).etape())
+				new DemandeVersement(new BigDecimal("500"), "REVENUS", null, TypeClause.STANDARD, null)).etape())
 				.isEqualTo(Etape.SIGNATURE);
 		assertThat(souscriptions.findByCustomerIdAndProduit(cliente, Produit.PER)).get()
 				.satisfies(s -> assertThat(s.getCompartiment()).isEqualTo((short) 1));
 
-		service.choisirVersement(JETON, Produit.AV, new DemandeVersement(new BigDecimal("1000"), "EPARGNE", null,
+		service.choisirVersement(JETON, Produit.AV, new DemandeVersement(new BigDecimal("1000"), "EPARGNE", null, null,
 				List.of(new Beneficiaire("Martin", "Léa", LocalDate.of(2010, 5, 1), new BigDecimal("70")),
 						new Beneficiaire("Martin", "Hugo", LocalDate.of(2012, 3, 9), new BigDecimal("30")))));
 		controlee.envoyerCode(JETON, Produit.AV);
 		var signe = signer(Produit.AV, service.etat(JETON, Produit.AV));
 
 		assertThat(signe.etape()).isEqualTo(Etape.SIGNEE);
+		// CU-343, règle 14 : la souscription est bien dans les logs, sans nom ni date de naissance de bénéficiaire.
+		assertThat(logs.getAll()).contains(signe.numeroContrat()).doesNotContainIgnoringCase("Martin")
+				.doesNotContain("Hugo", "2010-05-01", "2012-03-09");
 		assertThat(signe.beneficiaires()).extracting(Beneficiaire::prenom).containsExactly("Léa", "Hugo");
 		assertThat(souscriptions.findByCustomerIdAndProduit(cliente, Produit.AV)).get().satisfies(s -> {
 			assertThat(s.getCompartiment()).isNull();
@@ -189,6 +224,7 @@ class SouscriptionIT {
 			assertThat(signer(Produit.PER, nouvelAffichage).etape())
 					.isEqualTo(Etape.SIGNEE);
 			String per = souscriptions.findByCustomerIdAndProduit(cliente, Produit.PER).orElseThrow().getNumeroContrat();
+			clausesReprises(cliente, per, signe.numeroContrat());
 			assertThat(taux.taux(per, TypeFrais.UNITES_DE_COMPTE)).hasValueSatisfying(
 					t -> assertThat(t).isEqualByComparingTo("0.55"));
 			assertThat(taux.lire(per)).allSatisfy(

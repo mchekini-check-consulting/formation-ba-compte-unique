@@ -4,6 +4,7 @@ import java.util.Map;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,9 +31,9 @@ import com.example.compteunique.souscription.SouscriptionService.VersionsVues;
 
 // CU-312 (PER-04) et CU-330 (AV-01) : parcours de souscription de la cliente connectée (session obligatoire), produit
 // « per » ou « av ». GET /souscriptions/{produit} : état ; POST /versement {montant, origineFonds, originePrecision,
-// beneficiaires} ; POST /gestion {mode, profil, repartition} : choix avant signature (CU-528) ; POST /code : envoi du code SMS ; POST /signature {code, versionConditions} : contrat créé et premier
+// typeClause, beneficiaires} ; POST /gestion {mode, profil, repartition} : choix avant signature (CU-528) ; POST /code : envoi du code SMS ; POST /signature {code, versionConditions} : contrat créé et premier
 // versement placé, si les conditions (CU-539) et la répartition (CU-528) affichées sont toujours les mêmes.
-// Refus : {message, etape} ; etape : GESTION ou SUPPORTS, l'étape du tunnel à corriger, sinon vide.
+// Refus : {message, etape} ; etape : VERSEMENT, GESTION ou SUPPORTS, l'étape du tunnel à corriger, sinon vide.
 @RestController
 @RequestMapping("/souscriptions/{produit}")
 public class SouscriptionController {
@@ -65,7 +66,7 @@ public class SouscriptionController {
 	public Etat versement(@CookieValue(name = COOKIE, required = false) String jetonSession,
 			@PathVariable("produit") String produit, @RequestBody(required = false) DemandeVersement demande) {
 		return service.choisirVersement(jetonSession, produit(produit),
-				demande != null ? demande : new DemandeVersement(null, null, null, null));
+				demande != null ? demande : new DemandeVersement(null, null, null, null, null));
 	}
 
 	@PostMapping("/gestion")
@@ -110,6 +111,13 @@ public class SouscriptionController {
 	@ExceptionHandler({ SupportInadapte.class, ChoixRefuse.class, AllocationImpossible.class, RepartitionRefusee.class })
 	public ResponseEntity<Refus> inadapte(RuntimeException refus) {
 		return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(new Refus(refus.getMessage(), null));
+	}
+
+	/** Traité ici : sinon Spring écrirait la valeur illisible (une date de naissance de bénéficiaire) dans les logs. */
+	@ExceptionHandler(HttpMessageNotReadableException.class)
+	public ResponseEntity<Refus> illisible() {
+		return ResponseEntity.badRequest()
+				.body(new Refus("Demande illisible : vérifiez les montants et les dates saisis.", null));
 	}
 
 	@ExceptionHandler(ClienteNonConnecteeException.class)

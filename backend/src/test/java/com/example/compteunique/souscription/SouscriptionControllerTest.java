@@ -33,7 +33,7 @@ class SouscriptionControllerTest {
 	@Test
 	@DisplayName("Chaque route transmet la demande au service avec son produit et renvoie l'état du parcours")
 	void routes() {
-		DemandeVersement demande = new DemandeVersement(BigDecimal.TEN, "AUTRE", "Prime", List.of());
+		DemandeVersement demande = new DemandeVersement(BigDecimal.TEN, "AUTRE", "Prime", null, List.of());
 		when(service.etat("j", Produit.AV)).thenReturn(etat);
 		when(service.choisirVersement("j", Produit.PER, demande)).thenReturn(etat);
 		when(controlee.envoyerCode("j", Produit.AV)).thenReturn(etat);
@@ -53,7 +53,7 @@ class SouscriptionControllerTest {
 		verify(controlee).choisirGestion("j", Produit.AV, new DemandeGestion(null, null, null));
 		routes.signature("j", "per", null);
 
-		verify(service).choisirVersement("j", Produit.AV, new DemandeVersement(null, null, null, null));
+		verify(service).choisirVersement("j", Produit.AV, new DemandeVersement(null, null, null, null, null));
 		verify(service).signer("j", Produit.PER, null, new VersionsVues(null, null));
 		try {
 			routes.etat("j", "livret");

@@ -3,6 +3,7 @@ package com.example.compteunique.souscription;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -15,6 +16,8 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 import com.example.compteunique.catalogue.CatalogueService.Produit;
+import com.example.compteunique.clausedeces.Clause;
+import com.example.compteunique.clausedeces.TypeClause;
 import com.example.compteunique.gestion.ModeGestion;
 import com.example.compteunique.gestion.ProfilGestion;
 import com.example.compteunique.gestion.RepartitionGestionLibre.Choix;
@@ -83,6 +86,9 @@ public class Souscription {
 	@Enumerated(EnumType.STRING)
 	private Saisie saisieRepartition;
 
+	/** CU-343 : version du texte de la clause standard choisie ; vide : personnes nommées, ou aucun bénéficiaire. */
+	private String clauseStandardVersion;
+
 	protected Souscription() {
 	}
 
@@ -117,6 +123,19 @@ public class Souscription {
 	boolean memeVersement(BigDecimal montant, String origineFonds, String originePrecision) {
 		return this.montant.compareTo(montant) == 0 && this.origineFonds.equals(origineFonds)
 				&& Objects.equals(this.originePrecision, originePrecision);
+	}
+
+	void clauseStandard(String version) {
+		this.clauseStandardVersion = version;
+	}
+
+	/** Clause choisie, à partir des personnes nommées de la souscription. */
+	Clause clause(List<BeneficiaireClause> nommes) {
+		if (!nommes.isEmpty()) {
+			return new Clause(TypeClause.NOMMEE, null, nommes.stream().map(BeneficiaireClause::beneficiaire).toList());
+		}
+		return clauseStandardVersion == null ? Clause.AUCUNE
+				: new Clause(TypeClause.STANDARD, clauseStandardVersion, List.of());
 	}
 
 	/** CU-528 : mode de gestion choisi avant la signature, avec la date du choix. */
