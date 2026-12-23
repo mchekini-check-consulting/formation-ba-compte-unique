@@ -132,7 +132,7 @@ export class Tunnel {
       documents: e.documentsLus ? 'Lus' : 'À lire',
       versement: e.montant == null ? null : `${eurosAuCentime(e.montant)}${origine ? ` · ${origine}` : ''}`,
       beneficiaires:
-        e.produit !== 'AV' || e.montant == null ? null : e.beneficiaires.length === 0 ? 'Aucun (succession)' : `${e.beneficiaires.length} bénéficiaire(s)`,
+        e.produit !== 'AV' || e.montant == null ? null : e.typeClause === 'STANDARD' ? 'Clause standard' : e.beneficiaires.length === 0 ? 'Aucun (succession)' : `${e.beneficiaires.length} bénéficiaire(s)`,
       gestion: g ? `${LIBELLE_MODE[g.mode]}${g.profil ? `, profil ${PROFILS[g.profil]}` : ''}` : null,
       supports: g?.mode !== 'LIBRE' || g.repartition.length === 0 ? null : g.repartition.map((l) => l.nom).join(', '),
       contrat: e.numeroContrat,

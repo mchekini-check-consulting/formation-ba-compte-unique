@@ -15,8 +15,11 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -27,6 +30,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import com.example.compteunique.beneficiaire.CodesSms;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.compte.Compte;
+import com.example.compteunique.clausedeces.Beneficiaire;
 import com.example.compteunique.compte.CompteRepository;
 import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.compte.MouvementRepository;
@@ -40,7 +44,6 @@ import com.example.compteunique.gestion.ModeDeGestion;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilKyc;
 import com.example.compteunique.profil.Reponses;
-import com.example.compteunique.souscription.SouscriptionService.Beneficiaire;
 import com.example.compteunique.souscription.SouscriptionService.DemandeVersement;
 import com.example.compteunique.souscription.SouscriptionService.Etape;
 import com.example.compteunique.souscription.SouscriptionService.Etat;
@@ -54,6 +57,7 @@ import com.example.compteunique.tarifs.TypeFrais;
 // entités (ddl-auto: validate). Compte, profil, dossier, SMS et gestion sont simulés.
 @SpringBootTest
 @Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
 class SouscriptionIT {
 
 	@Container
@@ -116,7 +120,7 @@ class SouscriptionIT {
 	}
 
 	@Test
-	void souscriptionsPerEtAssuranceVieEnregistreesEnBase() {
+	void souscriptionsPerEtAssuranceVieEnregistreesEnBase(CapturedOutput logs) {
 		UUID cliente = UUID.randomUUID();
 		Compte compte = mock(Compte.class);
 		when(compte.getCustomerId()).thenReturn(cliente);
@@ -144,18 +148,21 @@ class SouscriptionIT {
 
 		// CU-521 : la première saisie du PER (montant 500 €, salaire) est enregistrée sans erreur.
 		assertThat(service.choisirVersement(JETON, Produit.PER,
-				new DemandeVersement(new BigDecimal("500"), "REVENUS", null, null)).etape())
+				new DemandeVersement(new BigDecimal("500"), "REVENUS", null, null, null)).etape())
 				.isEqualTo(Etape.SIGNATURE);
 		assertThat(souscriptions.findByCustomerIdAndProduit(cliente, Produit.PER)).get()
 				.satisfies(s -> assertThat(s.getCompartiment()).isEqualTo((short) 1));
 
-		service.choisirVersement(JETON, Produit.AV, new DemandeVersement(new BigDecimal("1000"), "EPARGNE", null,
+		service.choisirVersement(JETON, Produit.AV, new DemandeVersement(new BigDecimal("1000"), "EPARGNE", null, null,
 				List.of(new Beneficiaire("Martin", "Léa", LocalDate.of(2010, 5, 1), new BigDecimal("70")),
 						new Beneficiaire("Martin", "Hugo", LocalDate.of(2012, 3, 9), new BigDecimal("30")))));
 		controlee.envoyerCode(JETON, Produit.AV);
 		var signe = signer(Produit.AV, service.etat(JETON, Produit.AV));
 
 		assertThat(signe.etape()).isEqualTo(Etape.SIGNEE);
+		// CU-343, règle 14 : la souscription est bien dans les logs, sans nom ni date de naissance de bénéficiaire.
+		assertThat(logs.getAll()).contains(signe.numeroContrat()).doesNotContainIgnoringCase("Martin")
+				.doesNotContain("Hugo", "2010-05-01", "2012-03-09");
 		assertThat(signe.beneficiaires()).extracting(Beneficiaire::prenom).containsExactly("Léa", "Hugo");
 		assertThat(souscriptions.findByCustomerIdAndProduit(cliente, Produit.AV)).get().satisfies(s -> {
 			assertThat(s.getCompartiment()).isNull();

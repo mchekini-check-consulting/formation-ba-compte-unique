@@ -176,7 +176,7 @@ class GestionAvantSignatureIT {
 
 	private Etat verser(Produit produit, String montant) {
 		return service.choisirVersement(JETON, produit,
-				new DemandeVersement(new BigDecimal(montant), "REVENUS", null, null));
+				new DemandeVersement(new BigDecimal(montant), "REVENUS", null, null, null));
 	}
 
 	private Etat choisir(Produit produit, ModeGestion mode, ProfilGestion profil, Demande repartition) {

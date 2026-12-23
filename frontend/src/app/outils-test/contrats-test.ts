@@ -1,7 +1,8 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ProduitTest, RecetteService, STYLE_TEST, TYPES_FRAIS, TauxDuContrat, enJour, enTaux, messageRefus } from './recette';
+import { Observable } from 'rxjs';
+import { AcceptationTest, ProduitTest, RecetteService, STYLE_TEST, TYPES_FRAIS, TauxDuContrat, enJour, enTaux, messageRefus } from './recette';
 
 // CU-314 / CU-338 : page /test/contrats (local, dev et qualif), sans session. Crée un contrat de test PER ou assurance vie pour
 // la cliente dont l'identifiant est saisi, sans passer par la souscription : il démarre en gestion pilotée, profil équilibré
@@ -51,6 +52,26 @@ import { ProduitTest, RecetteService, STYLE_TEST, TYPES_FRAIS, TauxDuContrat, en
           </table>
         </div>
       }
+      <h2>Acceptation d’un bénéficiaire en cas de décès</h2>
+      <p class="aide">
+        Un bénéficiaire nommé qui a accepté bloque la modification de la clause. Les bénéficiaires sont désignés par leur
+        ordre dans la clause en vigueur, sans leur nom.
+      </p>
+      <form class="ligne" data-test="clause" (submit)="$event.preventDefault(); lireClause(contratClause.value)">
+        <label>Numéro de contrat <input #contratClause data-test="contrat-clause" autocomplete="off" maxlength="30" /></label>
+        <button type="submit" [disabled]="envoi()">Afficher les bénéficiaires</button>
+      </form>
+      @if (clauseLue()) {
+        <ul data-test="acceptations">
+          @for (b of acceptations(); track b.rang) {
+            <li class="ligne">Bénéficiaire {{ b.rang }} ({{ b.quotePartPct }} %) : {{ b.accepte ? 'a accepté' : 'n’a pas accepté' }}
+              <button type="button" [attr.data-test]="'acceptation-' + b.rang" [disabled]="envoi()" (click)="accepter(b)">
+                {{ b.accepte ? 'Annuler l’acceptation' : 'Marquer comme accepté' }}<span class="masque"> du bénéficiaire {{ b.rang }}</span></button></li>
+          } @empty {
+            <li>Aucune personne nommée dans la clause en vigueur de {{ clauseLue() }}.</li>
+          }
+        </ul>
+      }
     </main>
   `,
   styles: STYLE_TEST,
@@ -62,6 +83,8 @@ export class ContratsTest {
   protected readonly erreur = signal('');
   protected readonly taux = signal<TauxDuContrat[]>([]);
   protected readonly contratLu = signal('');
+  protected readonly acceptations = signal<AcceptationTest[]>([]);
+  protected readonly clauseLue = signal('');
   protected readonly types = TYPES_FRAIS;
   protected readonly enTaux = enTaux;
   protected readonly enJour = enJour;
@@ -81,6 +104,34 @@ export class ContratsTest {
         this.taux.set(taux);
       },
       error: (refus: HttpErrorResponse) => this.refuser(refus, 'Lecture impossible pour le moment.'),
+    });
+  }
+
+  protected lireClause(saisie: string): void {
+    this.effacer();
+    this.clauseLue.set('');
+    const numero = saisie.trim();
+    if (!numero) {
+      this.erreur.set('Saisissez le numéro du contrat.');
+      return;
+    }
+    this.afficherClause(numero, this.service.acceptations(numero));
+  }
+
+  protected accepter(b: AcceptationTest): void {
+    this.effacer();
+    this.afficherClause(this.clauseLue(), this.service.choisirAcceptation(this.clauseLue(), b.rang, !b.accepte));
+  }
+
+  private afficherClause(numero: string, appel: Observable<AcceptationTest[]>): void {
+    this.envoi.set(true);
+    appel.subscribe({
+      next: (acceptations) => {
+        this.envoi.set(false);
+        this.clauseLue.set(numero);
+        this.acceptations.set(acceptations);
+      },
+      error: (refus: HttpErrorResponse) => this.refuser(refus, 'Clause indisponible pour le moment.'),
     });
   }
 

@@ -19,6 +19,7 @@ import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
@@ -35,6 +36,10 @@ import com.example.compteunique.beneficiaire.CodesSms;
 import com.example.compteunique.beneficiaire.DemandeRefusee;
 import com.example.compteunique.catalogue.CatalogueService;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
+import com.example.compteunique.clausedeces.Beneficiaire;
+import com.example.compteunique.clausedeces.Clause;
+import com.example.compteunique.clausedeces.ClauseStandard;
+import com.example.compteunique.clausedeces.TypeClause;
 import com.example.compteunique.compte.Compte;
 import com.example.compteunique.compte.CompteRepository;
 import com.example.compteunique.compte.CompteService;
@@ -48,6 +53,7 @@ import com.example.compteunique.decouverte.DocumentsProduits;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
 import com.example.compteunique.fiscalite.Fiscalite;
+import com.example.compteunique.fonctionnalites.Fonctionnalites;
 import com.example.compteunique.gestion.ModeDeGestion;
 import com.example.compteunique.gestion.ModeDeGestion.ChoixRefuse;
 import com.example.compteunique.gestion.ModeDeGestion.LigneVersementLibre;
@@ -59,7 +65,6 @@ import com.example.compteunique.profil.ProfilClientService.Statut;
 import com.example.compteunique.profil.ProfilKyc;
 import com.example.compteunique.profil.Reponses;
 import com.example.compteunique.souscription.GestionAvantSignature.DemandeGestion;
-import com.example.compteunique.souscription.SouscriptionService.Beneficiaire;
 import com.example.compteunique.souscription.SouscriptionService.DemandeVersement;
 import com.example.compteunique.souscription.SouscriptionService.Etape;
 import com.example.compteunique.souscription.SouscriptionService.Etat;
@@ -111,9 +116,12 @@ class SouscriptionServiceTest {
 	private final GestionAvantSignature gestionChoisie = new GestionAvantSignature(gestion, libre, repartitions,
 			conformite, mock(CatalogueService.class), dateMetier);
 
+	/** CU-343 : interrupteur « beneficiaires-deces », désactivé par défaut comme avant ce lot. */
+	private final Fonctionnalites fonctionnalites = mock(Fonctionnalites.class);
+
 	private final SouscriptionService service = new SouscriptionService(comptes, comptesVerrouilles, mouvements,
 			dossiers, profils, gestion, gestionChoisie, codes, dateMetier, souscriptions, clauses, documents, conformite, tarifs,
-			fiscalite);
+			fiscalite, fonctionnalites);
 
 	@BeforeEach
 	void cliente() {
@@ -184,7 +192,7 @@ class SouscriptionServiceTest {
 
 	private static DemandeVersement versement(String montant, String origine, String precision,
 			Beneficiaire... beneficiaires) {
-		return new DemandeVersement(montant == null ? null : new BigDecimal(montant), origine, precision,
+		return new DemandeVersement(montant == null ? null : new BigDecimal(montant), origine, precision, null,
 				List.of(beneficiaires));
 	}
 
@@ -302,16 +310,16 @@ class SouscriptionServiceTest {
 		assertThat(refus(() -> verser(AV, versement("500", "REVENUS", null, beneficiaire("Martin", "60"),
 				beneficiaire("Durand", "30")))).getMessage()).isEqualTo("Les quotes-parts doivent totaliser 100 %");
 		assertThat(refus(() -> verser(AV, versement("500", "REVENUS", null, beneficiaire(" ", "100")))).getMessage())
-				.isEqualTo(SouscriptionService.BENEFICIAIRE_INCOMPLET);
+				.isEqualTo(Clause.BENEFICIAIRE_INCOMPLET);
 		assertThat(refus(() -> verser(AV, versement("500", "REVENUS", null,
 				new Beneficiaire("Martin", "Léa", null, new BigDecimal("100"))))).getMessage())
-				.isEqualTo(SouscriptionService.BENEFICIAIRE_INCOMPLET);
+				.isEqualTo(Clause.BENEFICIAIRE_INCOMPLET);
 		assertThat(refus(() -> verser(AV, versement("500", "REVENUS", null, beneficiaire("Martin", "0")))).getMessage())
-				.isEqualTo(SouscriptionService.BENEFICIAIRE_INCOMPLET);
+				.isEqualTo(Clause.BENEFICIAIRE_INCOMPLET);
 		Beneficiaire[] onze = new Beneficiaire[11];
 		java.util.Arrays.fill(onze, beneficiaire("Martin", "1"));
 		assertThat(refus(() -> verser(AV, versement("500", "REVENUS", null, onze))).getMessage())
-				.isEqualTo(SouscriptionService.TROP_DE_BENEFICIAIRES);
+				.isEqualTo(Clause.TROP_DE_BENEFICIAIRES);
 		assertThat(base).isEmpty();
 	}
 
@@ -328,6 +336,98 @@ class SouscriptionServiceTest {
 		service.envoyerCode(JETON, AV);
 		assertThat(signer(AV, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
 		assertThat(baseClauses).isEmpty();
+	}
+
+	private void interrupteur(boolean actif) {
+		when(fonctionnalites.etats()).thenReturn(Map.of("beneficiaires-deces", actif));
+	}
+
+	private static DemandeVersement avecClause(TypeClause type, Beneficiaire... beneficiaires) {
+		return new DemandeVersement(new BigDecimal("500"), "REVENUS", null, type, List.of(beneficiaires));
+	}
+
+	@Test
+	@DisplayName("CU-343 : interrupteur désactivé : l'assurance vie garde ses personnes nommées et ne propose pas la clause "
+			+ "standard ; la clause standard est refusée avec l'étape à corriger")
+	void clauseStandardFermee() {
+		interrupteur(false);
+		Etat etat = verser(AV, avecClause(null, beneficiaire("Martin", "100")));
+		assertThat(etat.typeClause()).isEqualTo(TypeClause.NOMMEE);
+		assertThat(etat.clauseStandard()).isNull();
+
+		DemandeRefusee refus = refus(() -> verser(AV, avecClause(TypeClause.STANDARD)));
+
+		assertThat(refus.getMessage()).isEqualTo(SouscriptionService.CLAUSE_INDISPONIBLE);
+		assertThat(((GestionRefusee) refus).getEtape()).isEqualTo(GestionRefusee.EtapeACorriger.VERSEMENT);
+	}
+
+	@Test
+	@DisplayName("CU-343 : clause standard choisie avec son texte ; changer de type annule le code et l'accord d'un "
+			+ "responsable ; renvoyer le même type ne change rien")
+	void typeDeClauseEtCode() {
+		interrupteur(true);
+		Etat etat = verser(AV, avecClause(TypeClause.STANDARD));
+		assertThat(etat.typeClause()).isEqualTo(TypeClause.STANDARD);
+		assertThat(etat.texteClause()).isEqualTo(ClauseStandard.ACTUELLE.texte());
+		assertThat(etat.clauseStandard()).isEqualTo(ClauseStandard.ACTUELLE);
+		service.envoyerCode(JETON, AV);
+
+		assertThat(verser(AV, avecClause(TypeClause.STANDARD)).codeEnvoyeLe()).isNotNull();
+		verify(conformite, never()).nouvelleSaisie(any());
+
+		Etat aucun = verser(AV, avecClause(TypeClause.AUCUN));
+		assertThat(aucun.typeClause()).isEqualTo(TypeClause.AUCUN);
+		assertThat(aucun.codeEnvoyeLe()).isNull();
+		verify(conformite).nouvelleSaisie(1L);
+	}
+
+	@Test
+	@DisplayName("Précision 3 : même clause sans tenir compte des accents ni de l'ordre : code conservé, orthographe à jour")
+	void memeClauseAutreOrthographe() {
+		interrupteur(true);
+		verser(AV, avecClause(TypeClause.NOMMEE, beneficiaire("Lefevre", "60"), beneficiaire("Martin", "40")));
+		service.envoyerCode(JETON, AV);
+
+		Etat etat = verser(AV, avecClause(null, beneficiaire("MARTIN", "40"), beneficiaire("Lefèvre", "60")));
+
+		assertThat(etat.codeEnvoyeLe()).isNotNull();
+		assertThat(etat.beneficiaires()).extracting(Beneficiaire::nom).containsExactly("MARTIN", "Lefèvre");
+		assertThat(baseClauses).hasSize(2);
+	}
+
+	@Test
+	@DisplayName("Nouveaux refus à la souscription, même interrupteur désactivé : date future, personne en double")
+	void nouveauxRefus() {
+		interrupteur(false);
+		assertThat(refus(() -> verser(AV, avecClause(null, new Beneficiaire("Martin", "Léa",
+				DEBUT.toLocalDate().plusDays(1), new BigDecimal("100"))))).getMessage()).isEqualTo(Clause.NAISSANCE_FUTURE);
+		assertThat(refus(() -> verser(AV, avecClause(null, beneficiaire("Martin", "50"), beneficiaire("martin", "50"))))
+				.getMessage()).isEqualTo(Clause.EN_DOUBLE);
+		assertThat(base).isEmpty();
+	}
+
+	@Test
+	@DisplayName("Précision 5 : interrupteur désactivé après le choix de la clause standard : ni code ni signature, retour au "
+			+ "versement, clause conservée tant que la cliente n'a pas refait son choix")
+	void interrupteurDesactiveEnCours() {
+		interrupteur(true);
+		verser(AV, avecClause(TypeClause.STANDARD));
+		service.envoyerCode(JETON, AV);
+		interrupteur(false);
+
+		for (Runnable action : List.<Runnable>of(() -> signer(AV, BON_CODE, VERSION),
+				() -> service.verifierAvantCode(JETON, AV))) {
+			assertThat(refus(action)).isInstanceOfSatisfying(GestionRefusee.class, r -> {
+				assertThat(r.getMessage()).isEqualTo(SouscriptionService.CLAUSE_INDISPONIBLE);
+				assertThat(r.getEtape()).isEqualTo(GestionRefusee.EtapeACorriger.VERSEMENT);
+			});
+		}
+		assertThat(service.etat(JETON, AV).typeClause()).isEqualTo(TypeClause.STANDARD);
+		verify(compte, never()).debiter(anyLong(), any());
+
+		verser(AV, avecClause(TypeClause.AUCUN));
+		service.envoyerCode(JETON, AV);
+		assertThat(signer(AV, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
 	}
 
 	@Test

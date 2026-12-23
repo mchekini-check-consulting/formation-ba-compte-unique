@@ -51,7 +51,7 @@ export const PAGES_DE_TEST: { parcours: string; note?: string; pages: PageDeTest
       { lien: '/test/scenarios', ancre: 'controle-ppe', libelle: 'Résultat du prochain contrôle gel des avoirs / PPE d’une cliente' },
       { lien: '/test/ppe', libelle: 'Responsable : accorder ou refuser une demande PPE' },
       { lien: '/test/sms', libelle: 'SMS envoyés : code de signature' },
-      { lien: '/test/contrats', libelle: 'Contrats de test et taux de frais d’un contrat' },
+      { lien: '/test/contrats', libelle: 'Contrats de test, taux de frais et acceptation d’un bénéficiaire en cas de décès' },
       { lien: '/test/scenarios', ancre: 'panne-versement', libelle: 'Erreur inattendue au prochain versement libre d’une cliente (Grafana)' },
     ],
   },

@@ -20,6 +20,11 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.compteunique.beneficiaire.CodesSms;
 import com.example.compteunique.beneficiaire.DemandeRefusee;
 import com.example.compteunique.catalogue.CatalogueService.Produit;
+import com.example.compteunique.clausedeces.Beneficiaire;
+import com.example.compteunique.clausedeces.Clause;
+import com.example.compteunique.clausedeces.ClauseStandard;
+import com.example.compteunique.clausedeces.ClausesDeces;
+import com.example.compteunique.clausedeces.TypeClause;
 import com.example.compteunique.compte.Compte;
 import com.example.compteunique.compte.CompteInaccessibleException;
 import com.example.compteunique.compte.CompteRepository;
@@ -35,6 +40,7 @@ import com.example.compteunique.dossier.DossierRepository;
 import com.example.compteunique.fiscalite.Fiscalite;
 import com.example.compteunique.fiscalite.Fiscalite.Estimation;
 import com.example.compteunique.fiscalite.Fiscalite.Origine;
+import com.example.compteunique.fonctionnalites.Fonctionnalites;
 import com.example.compteunique.gestion.ModeDeGestion;
 import com.example.compteunique.gestion.ModeGestion;
 import com.example.compteunique.gestion.ProfilGestion;
@@ -46,6 +52,7 @@ import com.example.compteunique.profil.ProfilClientService.Statut;
 import com.example.compteunique.profil.ProfilKyc;
 import com.example.compteunique.souscription.GestionAvantSignature.DemandeGestion;
 import com.example.compteunique.souscription.GestionAvantSignature.Proposition;
+import com.example.compteunique.souscription.GestionRefusee.EtapeACorriger;
 import com.example.compteunique.tarifs.TauxDuContrat;
 import com.example.compteunique.tarifs.TauxDuContrat.FraisAffiche;
 import com.example.compteunique.tarifs.TypeFrais;
@@ -59,8 +66,8 @@ import com.example.compteunique.tarifs.TypeFrais;
  * conservée.</li>
  * <li>Premier versement d'au moins 100 € depuis le compte courant Hi-Tech Bank (seule source : au nom de la cliente,
  * jamais en espèces), avec l'origine des fonds. PER : compartiment 1.</li>
- * <li>Assurance vie : clause bénéficiaire facultative (sans bénéficiaire, le capital entre dans la succession) ;
- * quotes-parts à 100 % ; âge de la titulaire enregistré avec le versement.</li>
+ * <li>Clause bénéficiaire facultative ({@link Clause}, CU-343) : sans bénéficiaire, le capital entre dans la
+ * succession. Assurance vie : âge de la titulaire enregistré avec le versement.</li>
  * <li>Signature par code SMS distincte de la convention : code valable 5 minutes, nouveau code possible ; au 3e code
  * erroné, signature bloquée 30 minutes (décision PO du 22/11/2026).</li>
  * <li>CU-528 : mode de gestion et supports choisis avant la signature ({@link GestionAvantSignature}), par défaut la
@@ -76,13 +83,10 @@ import com.example.compteunique.tarifs.TypeFrais;
 public class SouscriptionService {
 
 	static final BigDecimal MINIMUM = new BigDecimal("100");
-	static final BigDecimal CENT_POUR_CENT = new BigDecimal("100");
 	static final Duration BLOCAGE = Duration.ofMinutes(30);
 	static final String AUTRE = "AUTRE";
 	static final Set<String> ORIGINES = Set.of("REVENUS", "EPARGNE", "HERITAGE_DONATION", "VENTE_BIEN", AUTRE);
 	static final int PRECISION_LONGUEUR_MAX = 200;
-	static final int NOM_LONGUEUR_MAX = 70;
-	static final int BENEFICIAIRES_MAX = 10;
 	private static final int MONTANT_ECHELLE_MAX = 2;
 
 	// Pas de message dans PER-02 / AV-02 : l'écran renvoie d'abord vers Découvrir ; refus du serveur si l'adresse est forcée.
@@ -109,10 +113,9 @@ public class SouscriptionService {
 	static final String CODE_EXPIRE = "Code expiré : demandez un nouveau code.";
 	static final String CODE_INCORRECT = "Code incorrect : vérifiez-le ou demandez un nouveau code.";
 	static final String BLOQUEE = "Trois codes erronés : la signature est bloquée jusqu'à %s.";
-	static final String QUOTES_PARTS = "Les quotes-parts doivent totaliser 100 %";
-	static final String BENEFICIAIRE_INCOMPLET = "Indiquez le nom, le prénom, la date de naissance et la quote-part de "
-			+ "chaque bénéficiaire.";
-	static final String TROP_DE_BENEFICIAIRES = "10 bénéficiaires au plus.";
+	/** CU-343 / CU-620 (PO 23/12/2026) : interrupteur désactivé après le choix ; sa clause n'est jamais retirée sans elle. */
+	static final String CLAUSE_INDISPONIBLE = "Votre choix de bénéficiaires en cas de décès n'est plus disponible pour le "
+			+ "moment : refaites votre choix à l'étape du versement avant de signer.";
 
 	/** CU-543 (PO 09/12/2026) : code lisible de chaque refus, pour le champ motif de la ligne « souscription refusée ». */
 	private static final Map<String, String> MOTIFS = Map.ofEntries(Map.entry(DOCUMENTS_REQUIS, "DOCUMENTS_NON_LUS"),
@@ -122,24 +125,13 @@ public class SouscriptionService {
 			Map.entry(CODE_REQUIS, "CODE_NON_DEMANDE"), Map.entry(ESTIMATION_CHANGEE, "ESTIMATION_CHANGEE"),
 			Map.entry(FRAIS_MIS_A_JOUR, "FRAIS_MIS_A_JOUR"),
 			Map.entry(GESTION_CHANGEE, "REPARTITION_CHANGEE"), Map.entry(CODE_EXPIRE, "CODE_EXPIRE"),
-			Map.entry(CODE_INCORRECT, "CODE_SMS_FAUX"), Map.entry(QUOTES_PARTS, "QUOTES_PARTS_INVALIDES"),
-			Map.entry(BENEFICIAIRE_INCOMPLET, "BENEFICIAIRE_INCOMPLET"),
-			Map.entry(TROP_DE_BENEFICIAIRES, "TROP_DE_BENEFICIAIRES"));
+			Map.entry(CODE_INCORRECT, "CODE_SMS_FAUX"));
 
 	private static final Map<Produit, String> NOMS = Map.of(Produit.PER, "PER", Produit.AV, "assurance vie");
 	private static final DateTimeFormatter HEURE = DateTimeFormatter.ofPattern("H 'h' mm", Locale.FRENCH);
 
 	public enum Etape {
 		VERSEMENT, SIGNATURE, SIGNEE
-	}
-
-	/** Un bénéficiaire de la clause, tel que l'écran l'envoie et l'affiche. */
-	public record Beneficiaire(String nom, String prenom, LocalDate dateNaissance, BigDecimal quotePartPct) {
-
-		static Beneficiaire de(BeneficiaireClause b) {
-			return new Beneficiaire(b.getNom(), b.getPrenom(), b.getDateNaissance(), b.getQuotePartPct());
-		}
-
 	}
 
 	/** Souscription dont la cliente demande le code de signature. */
@@ -150,17 +142,21 @@ public class SouscriptionService {
 	public record VersionsVues(String conditions, String gestion) {
 	}
 
-	/** Demande de l'étape du premier versement ; bénéficiaires : assurance vie seulement (vide : succession). */
+	/** Demande de l'étape du premier versement ; typeClause vide : déduit des bénéficiaires (vides : succession). */
 	public record DemandeVersement(BigDecimal montant, String origineFonds, String originePrecision,
-			List<Beneficiaire> beneficiaires) {
+			TypeClause typeClause, List<Beneficiaire> beneficiaires) {
 	}
 
-	/** État du parcours, pour reprendre au même endroit ; CU-539 : frais du contrat montrés avant la signature. */
+	/**
+	 * État du parcours, pour reprendre au même endroit ; CU-539 : frais du contrat montrés avant la signature. CU-343 :
+	 * texteClause : clause standard choisie ; clauseStandard : proposée, vide si les trois choix ne sont pas ouverts.
+	 */
 	public record Etat(Produit produit, Statut profil, Etape etape, BigDecimal minimum, BigDecimal montant,
 			String origineFonds, String originePrecision, List<Beneficiaire> beneficiaires, OffsetDateTime codeEnvoyeLe,
 			OffsetDateTime bloqueeJusquAu, String numeroContrat, boolean documentsLus, ProfilGestion profilGestionParDefaut,
 			String statutControle, String messageControle, List<FraisAffiche> frais, String versionConditions,
-			Estimation estimationFiscale, GestionAvantSignature.Vue gestion) {
+			Estimation estimationFiscale, GestionAvantSignature.Vue gestion, TypeClause typeClause, String texteClause,
+			ClauseStandard clauseStandard) {
 	}
 
 	private final CompteService comptes;
@@ -178,13 +174,15 @@ public class SouscriptionService {
 	private final ControleConformite conformite;
 	private final TauxDuContrat tarifs;
 	private final Fiscalite fiscalite;
+	private final Fonctionnalites fonctionnalites;
 
 	@SuppressWarnings("java:S107") // un service de module qui appelle plusieurs fonctions publiques (ADR-001)
 	public SouscriptionService(CompteService comptes, CompteRepository comptesVerrouilles,
 			MouvementRepository mouvements, DossierRepository dossiers, ProfilClientService profils,
 			ModeDeGestion gestion, GestionAvantSignature gestionChoisie, CodesSms codes, DateMetier dateMetier, SouscriptionRepository souscriptions,
 			BeneficiaireClauseRepository clauses, DocumentsProduits documents,
-			ControleConformite conformite, TauxDuContrat tarifs, Fiscalite fiscalite) {
+			ControleConformite conformite, TauxDuContrat tarifs, Fiscalite fiscalite,
+			Fonctionnalites fonctionnalites) {
 		this.comptes = comptes;
 		this.comptesVerrouilles = comptesVerrouilles;
 		this.mouvements = mouvements;
@@ -200,6 +198,7 @@ public class SouscriptionService {
 		this.conformite = conformite;
 		this.tarifs = tarifs;
 		this.fiscalite = fiscalite;
+		this.fonctionnalites = fonctionnalites;
 	}
 
 	@Transactional // la lecture du profil peut enregistrer « à revalider » (CU-415)
@@ -217,16 +216,19 @@ public class SouscriptionService {
 			String contratExistant = contratExistant(cliente, produit);
 			return new Etat(produit, profil, contratExistant == null ? Etape.VERSEMENT : Etape.SIGNEE, MINIMUM, null,
 					null, null, List.of(), null, null, contratExistant, documentsLus, parDefaut, null, null,
-					tarifs.fraisASouscrire(produit, typesDeFrais(null)), tarifs.versionASouscrire(produit), null, null);
+					tarifs.fraisASouscrire(produit, typesDeFrais(null)), tarifs.versionASouscrire(produit), null, null,
+					TypeClause.AUCUN, null, clauseProposee(produit));
 		}
 		Souscription s = souscription.get();
+		Clause clause = clause(s);
 		Optional<Verdict> controle = s.estSignee() ? Optional.empty() : conformite.etatSouscription(s.getId());
 		return new Etat(produit, profil, s.estSignee() ? Etape.SIGNEE : Etape.SIGNATURE, MINIMUM, s.getMontant(),
 				s.getOrigineFonds(), s.getOriginePrecision(),
-				clause(s), s.getCodeEnvoyeLe(), s.getBloqueeJusquAu(), s.getNumeroContrat(), documentsLus, parDefaut,
+				clause.beneficiaires(), s.getCodeEnvoyeLe(), s.getBloqueeJusquAu(), s.getNumeroContrat(), documentsLus, parDefaut,
 				controle.map(v -> v.statut().name()).orElse(null), controle.map(Verdict::message).orElse(null),
 				tarifs.fraisASouscrire(produit, typesDeFrais(s.getModeGestion())), tarifs.versionASouscrire(produit),
-				estimationFiscale(compte, s), gestionChoisie.vue(s, kyc));
+				estimationFiscale(compte, s), gestionChoisie.vue(s, kyc), clause.type(),
+				ClauseStandard.texte(clause.versionTexte()), clauseProposee(produit));
 	}
 
 	/** CU-528 : frais du mode choisi ; mandat : taux tout compris ; surcoût seulement en gestion pilotée (défaut). */
@@ -286,7 +288,7 @@ public class SouscriptionService {
 		BigDecimal montant = montantValide(demande.montant(), produit).setScale(MONTANT_ECHELLE_MAX);
 		String origine = demande.origineFonds();
 		String precision = precisionValide(origine, demande.originePrecision());
-		List<Beneficiaire> beneficiaires = produit == Produit.AV ? beneficiaires(demande.beneficiaires()) : List.of();
+		Clause clause = clauseDemandee(compte, produit, demande);
 		if (centimes(montant) > compte.getSoldeCentimes()) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, SOLDE_INSUFFISANT);
 		}
@@ -296,22 +298,66 @@ public class SouscriptionService {
 		}
 		if (existante.isPresent()) {
 			Souscription s = existante.get();
-			boolean inchangee = s.memeVersement(montant, origine, precision) && clause(s).equals(beneficiaires);
+			boolean inchangee = s.memeVersement(montant, origine, precision) && clause(s).memeQue(clause);
 			if (!annulerSiModifiee(s, inchangee)) {
+				if (!clause(s).equals(clause)) {
+					enregistrer(s, clause); // orthographe ou ordre seulement : le code reste valable
+				}
 				return etat(jetonSession, produit);
 			}
 		}
 		// CU-521 : le montant et l'origine sont renseignés avant le premier enregistrement (colonnes obligatoires).
 		Souscription souscription = existante.orElseGet(() -> new Souscription(cliente, produit, maintenant()));
 		souscription.versement(montant, origine, precision);
-		Long id = souscriptions.saveAndFlush(souscription).getId();
-		clauses.supprimer(id);
-		for (int rang = 0; rang < beneficiaires.size(); rang++) {
-			Beneficiaire b = beneficiaires.get(rang);
-			clauses.save(new BeneficiaireClause(id, rang + 1, b.nom(), b.prenom(), b.dateNaissance(),
-					b.quotePartPct()));
-		}
+		enregistrer(souscriptions.saveAndFlush(souscription), clause);
 		return etat(jetonSession, produit);
+	}
+
+	private void enregistrer(Souscription souscription, Clause clause) {
+		Long id = souscription.getId();
+		souscription.clauseStandard(clause.versionTexte());
+		clauses.supprimer(id);
+		for (int rang = 0; rang < clause.beneficiaires().size(); rang++) {
+			clauses.save(new BeneficiaireClause(id, rang + 1, clause.beneficiaires().get(rang)));
+		}
+	}
+
+	/** Clause contrôlée ; sans l'interrupteur, seules des personnes nommées, pour l'assurance vie (comme avant CU-343). */
+	private Clause clauseDemandee(Compte compte, Produit produit, DemandeVersement demande) {
+		if (produit == Produit.PER) {
+			return Clause.AUCUNE;
+		}
+		boolean sansNom = demande.beneficiaires() == null || demande.beneficiaires().isEmpty();
+		TypeClause deduit = sansNom ? TypeClause.AUCUN : TypeClause.NOMMEE;
+		TypeClause type = demande.typeClause() == null ? deduit : demande.typeClause();
+		if (!clausePermise(produit, type)) {
+			throw clauseIndisponible();
+		}
+		Dossier titulaire = dossiers.findById(compte.getDossierId()).orElseThrow(CompteInaccessibleException::new);
+		return Clause.valider(type, demande.beneficiaires(), titulaire, dateMetier.maintenant().toLocalDate());
+	}
+
+	private boolean clausePermise(Produit produit, TypeClause type) {
+		return type == TypeClause.AUCUN || type == TypeClause.NOMMEE && produit == Produit.AV
+				|| clauseProposee(produit) != null;
+	}
+
+	/** Clause standard proposée à la souscription ; vide : les trois choix ne sont pas ouverts pour ce produit. */
+	private ClauseStandard clauseProposee(Produit produit) {
+		boolean ouverte = Boolean.TRUE.equals(fonctionnalites.etats().get(ClausesDeces.INTERRUPTEUR));
+		return ouverte && produit == Produit.AV ? ClauseStandard.ACTUELLE : null;
+	}
+
+	private static GestionRefusee clauseIndisponible() {
+		return new GestionRefusee(HttpStatus.CONFLICT, CLAUSE_INDISPONIBLE, EtapeACorriger.VERSEMENT,
+				"CLAUSE_INDISPONIBLE");
+	}
+
+	private void exigerClausePermise(Souscription souscription) {
+		if (!clausePermise(souscription.getProduit(), clause(souscription).type())) {
+			souscription.codeExpire();
+			throw clauseIndisponible();
+		}
 	}
 
 	/**
@@ -364,6 +410,7 @@ public class SouscriptionService {
 		UUID cliente = comptes.compteCourant(jetonSession).getCustomerId();
 		Souscription souscription = enCoursAvecVersement(cliente, produit);
 		refuserSiBloquee(souscription, maintenant());
+		exigerClausePermise(souscription);
 		gestionChoisie.proposer(souscription, exigerProfilValide(cliente));
 		return new DemandeSignature(cliente, souscription.getId());
 	}
@@ -417,7 +464,7 @@ public class SouscriptionService {
 		if (DEJA_SOUSCRIT.containsValue(message)) {
 			return "DEJA_SOUSCRIT";
 		}
-		return MOTIFS.getOrDefault(message, AUTRE);
+		return MOTIFS.getOrDefault(message, Clause.MOTIFS.getOrDefault(message, AUTRE));
 	}
 
 	private Etat signerControle(String jetonSession, Produit produit, String code, VersionsVues vues) {
@@ -428,6 +475,7 @@ public class SouscriptionService {
 		Souscription souscription = enCoursAvecVersement(cliente, produit);
 		OffsetDateTime maintenant = maintenant();
 		refuserSiBloquee(souscription, maintenant);
+		exigerClausePermise(souscription);
 		if (souscription.getCodeHache() == null) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, CODE_REQUIS);
 		}
@@ -511,48 +559,8 @@ public class SouscriptionService {
 		return proposition;
 	}
 
-	private List<Beneficiaire> clause(Souscription souscription) {
-		return clauses.findBySouscriptionIdOrderByRang(souscription.getId()).stream().map(Beneficiaire::de).toList();
-	}
-
-	/** Clause bénéficiaire facultative : chaque ligne complète, quotes-parts positives totalisant 100 %. */
-	private static List<Beneficiaire> beneficiaires(List<Beneficiaire> saisis) {
-		if (saisis == null || saisis.isEmpty()) {
-			return List.of();
-		}
-		if (saisis.size() > BENEFICIAIRES_MAX) {
-			throw new DemandeRefusee(HttpStatus.BAD_REQUEST, TROP_DE_BENEFICIAIRES);
-		}
-		List<Beneficiaire> valides = saisis.stream().map(SouscriptionService::beneficiaire).toList();
-		BigDecimal total = valides.stream().map(Beneficiaire::quotePartPct).reduce(BigDecimal.ZERO, BigDecimal::add);
-		if (total.compareTo(CENT_POUR_CENT) != 0) {
-			throw new DemandeRefusee(HttpStatus.BAD_REQUEST, QUOTES_PARTS);
-		}
-		return valides;
-	}
-
-	/** Une ligne de la clause, noms sans espaces superflus ; refusée si incomplète ou hors limites. */
-	private static Beneficiaire beneficiaire(Beneficiaire b) {
-		if (b == null) {
-			throw new DemandeRefusee(HttpStatus.BAD_REQUEST, BENEFICIAIRE_INCOMPLET);
-		}
-		String nom = nomValide(b.nom());
-		String prenom = nomValide(b.prenom());
-		BigDecimal part = b.quotePartPct();
-		if (nom == null || prenom == null || b.dateNaissance() == null || !partValide(part)) {
-			throw new DemandeRefusee(HttpStatus.BAD_REQUEST, BENEFICIAIRE_INCOMPLET);
-		}
-		return new Beneficiaire(nom, prenom, b.dateNaissance(), part.setScale(MONTANT_ECHELLE_MAX));
-	}
-
-	private static String nomValide(String saisi) {
-		String nom = saisi == null ? "" : saisi.strip();
-		return nom.isEmpty() || nom.length() > NOM_LONGUEUR_MAX ? null : nom;
-	}
-
-	private static boolean partValide(BigDecimal part) {
-		return part != null && part.signum() > 0 && part.compareTo(CENT_POUR_CENT) <= 0
-				&& part.stripTrailingZeros().scale() <= MONTANT_ECHELLE_MAX;
+	private Clause clause(Souscription souscription) {
+		return souscription.clause(clauses.findBySouscriptionIdOrderByRang(souscription.getId()));
 	}
 
 	private static BigDecimal montantValide(BigDecimal montant, Produit produit) {

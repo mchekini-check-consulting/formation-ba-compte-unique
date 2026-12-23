@@ -41,7 +41,9 @@ class InterrupteursHelmTest {
 			// AV-08 (CU-339) / PER-12 (CU-319) : page /arbitrage (BA, 21/12/2026), activée en dev seulement.
 			"FONCTIONNALITE_ARBITRAGE",
 			// AV-11 (CU-340) : page /rachat (PO, 22/12/2026), activée en dev seulement.
-			"FONCTIONNALITE_RACHAT");
+			"FONCTIONNALITE_RACHAT",
+			// AV-14 (CU-343) / PER-33 (CU-620) : page /beneficiaires-deces (PO, 23/12/2026), activée en dev seulement.
+			"FONCTIONNALITE_BENEFICIAIRES_DECES");
 
 	private static final Pattern INTERRUPTEUR = Pattern
 			.compile("- key: (FONCTIONNALITE_[A-Z_]+)\\s*\\n\\s*value: ([^\\n]+)");
@@ -57,11 +59,11 @@ class InterrupteursHelmTest {
 	}
 
 	@Test
-	@DisplayName("helm.yaml : 29 interrupteurs ; seuls ceux des fonctionnalités livrées peuvent être activés")
+	@DisplayName("helm.yaml : 30 interrupteurs ; seuls ceux des fonctionnalités livrées peuvent être activés")
 	void aucunBoutonBientotActive() throws IOException {
 		Map<String, String> valeurs = interrupteurs();
 
-		assertThat(valeurs).hasSize(29);
+		assertThat(valeurs).hasSize(30);
 		valeurs.forEach((cle, valeur) -> {
 			if (!LIVREES.contains(cle)) {
 				assertThat(valeur).as(cle + " : fonctionnalité sans page, interrupteur à laisser à \"false\"")
@@ -83,6 +85,13 @@ class InterrupteursHelmTest {
 		assertThat(interrupteurs().get("FONCTIONNALITE_RACHAT"))
 				.isEqualTo("{dev: \"true\", qualif: \"false\", preprod: \"false\", prod: \"false\"}");
 		assertThat(interrupteurs().get("FONCTIONNALITE_CLOTURE_ASSURANCE_VIE")).isEqualTo("\"false\"");
+	}
+
+	@Test
+	@DisplayName("CU-343 / CU-620 : bénéficiaires en cas de décès activés en dev seulement")
+	void beneficiairesDecesEnDevSeulement() throws IOException {
+		assertThat(interrupteurs().get("FONCTIONNALITE_BENEFICIAIRES_DECES"))
+				.isEqualTo("{dev: \"true\", qualif: \"false\", preprod: \"false\", prod: \"false\"}");
 	}
 
 	@Test

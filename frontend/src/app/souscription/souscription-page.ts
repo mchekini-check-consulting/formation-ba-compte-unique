@@ -18,11 +18,14 @@ import { SupportsDisponibles, SupportsService } from '../supports/supports';
 import { Repartition, SaisieRepartition } from '../versement-libre/saisie-repartition';
 import { effacerSimulation, lireSimulation } from '../simulateur-av/simulateur-av';
 import { effacerSimulationPer, lireSimulationPer } from '../simulateur-per/simulateur-per';
-import { Beneficiaire, DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EtapeACorriger, EtatSouscription, FRAIS_MIS_A_JOUR, GESTION_CHANGEE, ORIGINES, OrigineFonds, Produit, SouscriptionService, lireMontant } from './souscription';
+import { SaisieEnCours, enPart } from '../clause-deces/clause';
+import { SaisieClause } from '../clause-deces/saisie-clause';
+import { DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EtapeACorriger, EtatSouscription, FRAIS_MIS_A_JOUR, GESTION_CHANGEE, ORIGINES, OrigineFonds, Produit, SouscriptionService, lireMontant } from './souscription';
 
 type ZoneErreur = 'page' | 'versement' | 'gestion' | 'code';
 /** Étapes du tunnel saisies sur cette page. */
 type EtapeSaisie = 'versement' | 'gestion' | 'supports';
+const ETAPES: Record<EtapeACorriger, EtapeSaisie> = { VERSEMENT: 'versement', GESTION: 'gestion', SUPPORTS: 'supports' };
 type Etat = 'chargement' | 'affiche' | 'indisponible';
 
 const TEXTES: Record<Produit, { titre: string; nom: string; versement: string; minimum: string; compartiment: string }> = {
@@ -42,20 +45,7 @@ const TEXTES: Record<Produit, { titre: string; nom: string; versement: string; m
   },
 };
 
-const QUOTES_PARTS = 'Les quotes-parts doivent totaliser 100 %';
-
-/** Ligne de la clause en cours de saisie (quote-part en texte, comme saisie). */
-interface Ligne {
-  nom: string;
-  prenom: string;
-  dateNaissance: string;
-  quotePart: string;
-}
-
 export { lireMontant };
-
-const ligneComplete = (l: Ligne) =>
-  l.nom.trim() !== '' && l.prenom.trim() !== '' && l.dateNaissance !== '' && lireMontant(l.quotePart) > 0;
 
 // CU-312 (PER-04) et CU-330 (AV-01) : souscrire son PER ou son assurance vie (?produit=PER|AV) après « Continuer » sur
 // la page Découvrir. Profil non validé : renvoi vers le questionnaire. Premier versement (100 € au moins, depuis le
@@ -63,7 +53,7 @@ const ligneComplete = (l: Ligne) =>
 // puis signature par code SMS (valable 5 minutes ; 3 codes erronés : 30 minutes de blocage). Refus : message du backend.
 @Component({
   selector: 'app-souscription-page',
-  imports: [BoutonFonctionnalite, RouterLink, Tunnel, ErreurChamp, SignatureSms, EstimationFiscaleBloc, CartesGestion, SaisieRepartition, ListeSupports],
+  imports: [BoutonFonctionnalite, RouterLink, Tunnel, ErreurChamp, SignatureSms, EstimationFiscaleBloc, CartesGestion, SaisieRepartition, ListeSupports, SaisieClause],
   template: `
     <div class="page souscription">
       <app-tunnel [produit]="produit" [etape]="etapeTunnel()" [etat]="donnees()" [autonome]="false">
@@ -136,7 +126,7 @@ const ligneComplete = (l: Ligne) =>
                 }
               </section>
             }
-            <form class="carte" data-test="versement" (submit)="continuer($event)">
+            <form class="carte" data-test="versement" (submit)="continuer($event)" (input)="erreur.set('')" (change)="erreur.set('')">
               <h2>{{ textes.versement }}</h2>
               <p>Prélevé sur votre compte courant Hi-Tech Bank à la signature{{ textes.compartiment }}.</p>
               <label>Montant (€)
@@ -161,29 +151,12 @@ const ligneComplete = (l: Ligne) =>
                   <input data-test="precision" maxlength="200" [value]="precision()" (input)="precision.set(valeur($event))" />
                 </label>
               }
+              @if (clausePerdue()) {
+                <!-- CU-343, PO 23/12/2026 : interrupteur désactivé après son choix ; jamais retiré sans le lui dire. -->
+                <p class="info" data-test="clause-perdue">Votre choix de bénéficiaires n’est plus disponible pour le moment : si vous continuez sans désigner de personne, le capital entrera dans votre succession.</p>
+              }
               @if (produit === 'AV') {
-                <fieldset data-test="clause">
-                  <legend>Bénéficiaires en cas de décès (facultatif)</legend>
-                  @for (ligne of lignes(); track $index; let i = $index) {
-                    <div class="beneficiaire" data-test="beneficiaire">
-                      <label>Nom <input maxlength="70" [value]="ligne.nom" (input)="changer(i, 'nom', $event)" /></label>
-                      <label>Prénom <input maxlength="70" [value]="ligne.prenom" (input)="changer(i, 'prenom', $event)" /></label>
-                      <label>Date de naissance
-                        <input type="date" [value]="ligne.dateNaissance" (input)="changer(i, 'dateNaissance', $event)" />
-                      </label>
-                      <label>Quote-part (%)
-                        <input inputmode="decimal" [value]="ligne.quotePart" (input)="changer(i, 'quotePart', $event)" />
-                      </label>
-                      <button class="lien" type="button" (click)="retirer(i)">Retirer</button>
-                    </div>
-                  }
-                  <button class="btn o" type="button" data-test="ajouter" (click)="ajouter()">Ajouter un bénéficiaire</button>
-                  @if (lignes().length === 0) {
-                    <p>Sans bénéficiaire désigné, le capital entrera dans votre succession.</p>
-                  } @else if (!totalCent()) {
-                    <app-erreur-champ pour="clause" data-test="quotes-parts" [message]="quotesParts" />
-                  }
-                </fieldset>
+                <app-saisie-clause [etat]="clause" (modifiee)="erreur.set('')" />
               }
               <p>
                 <app-bouton-fonctionnalite cle="versements-programmes" classe="lien">Programmer des versements</app-bouton-fonctionnalite>
@@ -294,8 +267,6 @@ const ligneComplete = (l: Ligne) =>
     .boutons { display: flex; flex-wrap: wrap; gap: 12px; }
     label { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; min-width: 0; font-weight: 700; }
     .choix { display: flex; gap: 8px; align-items: center; font-weight: 400; }
-    .beneficiaire { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 8px; align-items: end;
-      padding: 8px; border: 1px solid #eef1f5; border-radius: 8px; }
     fieldset { min-width: 0; }
     table { border-collapse: collapse; }
     caption { text-align: left; font-weight: 700; padding-bottom: 6px; }
@@ -322,7 +293,6 @@ export class SouscriptionPage {
     inject(ActivatedRoute).snapshot.queryParamMap.get('produit') === 'AV' ? 'AV' : 'PER';
   protected readonly textes = TEXTES[this.produit];
   protected readonly origines = ORIGINES;
-  protected readonly quotesParts = QUOTES_PARTS;
   protected readonly eurosAuCentime = eurosAuCentime;
   /** Encadré « Votre simulation » : montants comme dans le simulateur (« 22 800 € »). */
   protected readonly euros = euros;
@@ -366,7 +336,10 @@ export class SouscriptionPage {
   protected readonly montant = signal('');
   protected readonly origineFonds = signal<OrigineFonds | null>(null);
   protected readonly precision = signal('');
-  protected readonly lignes = signal<Ligne[]>([]);
+  /** CU-343 : clause bénéficiaire, saisie par le composant partagé avec la page du contrat signé. */
+  protected readonly clause = new SaisieEnCours();
+  /** Choix enregistré qui ne peut plus être signé (interrupteur désactivé entre-temps). */
+  protected readonly clausePerdue = computed(() => !this.clause.standard() && this.clause.type() === 'STANDARD');
   protected readonly mode = signal<ModeGestion>('PILOTEE');
   protected readonly profil = signal<ProfilGestion>('EQUILIBRE');
   /** CAT-01B : supports éligibles, lus à l'étape « Mes supports » ; undefined : lecture en cours, null : en échec. */
@@ -398,29 +371,30 @@ export class SouscriptionPage {
     const montant = lireMontant(this.montant());
     return this.montant().trim() !== '' && (Number.isNaN(montant) || montant < (this.donnees()?.minimum ?? 100));
   });
-  // Centièmes entiers : 33,33 + 33,33 + 33,34 totalise exactement 100.
-  protected readonly totalCent = computed(() =>
-    this.lignes().reduce((total, l) => total + Math.round(lireMontant(l.quotePart) * 100), 0) === 10000);
   protected readonly peutContinuer = computed(() =>
     this.montant().trim() !== '' && !this.sousLeMinimum() && this.origineFonds() !== null
     && (this.origineFonds() !== 'AUTRE' || this.precision().trim() !== '')
-    && (this.lignes().length === 0 || (this.lignes().every(ligneComplete) && this.totalCent())));
+    && this.clause.valide());
   protected readonly libelleOrigine = computed(() => {
     const d = this.donnees();
     const libelle = ORIGINES.find((o) => o.code === d?.origineFonds)?.libelle.replace(' (à préciser)', '') ?? '';
     return d?.originePrecision ? `${libelle} : ${d.originePrecision}` : libelle;
   });
   protected readonly resumeClause = computed(() => {
-    const beneficiaires = this.donnees()?.beneficiaires ?? [];
+    const d = this.donnees();
+    if (d?.typeClause === 'STANDARD') {
+      return `Clause bénéficiaire standard : « ${d.texteClause} ».`;
+    }
+    const beneficiaires = d?.beneficiaires ?? [];
     return beneficiaires.length === 0
       ? 'Aucun bénéficiaire désigné : le capital entrera dans votre succession.'
-      : `Bénéficiaires : ${beneficiaires.map((b) => `${b.prenom} ${b.nom} (${String(b.quotePartPct).replace('.', ',')} %)`).join(', ')}.`;
+      : `Bénéficiaires : ${beneficiaires.map((b) => `${b.prenom} ${b.nom} (${enPart(b.quotePartPct)})`).join(', ')}.`;
   });
 
   constructor() {
     effect(() => {
       if (this.donnees()?.etape === 'VERSEMENT' || this.ouverte() === 'versement') {
-        this.brouillons.garder(this.cliente, this.produit, { montant: this.montant(), origineFonds: this.origineFonds(), precision: this.precision(), lignes: this.lignes() });
+        this.brouillons.garder(this.cliente, this.produit, { montant: this.montant(), origineFonds: this.origineFonds(), precision: this.precision(), typeClause: this.clause.type(), lignes: this.clause.lignes() });
       }
     });
     effect(() => {
@@ -486,19 +460,6 @@ export class SouscriptionPage {
     return (event.target as HTMLInputElement).value;
   }
 
-  protected ajouter(): void {
-    this.lignes.update((l) => [...l, { nom: '', prenom: '', dateNaissance: '', quotePart: '' }]);
-  }
-
-  protected retirer(index: number): void {
-    this.lignes.update((l) => l.filter((_, i) => i !== index));
-  }
-
-  protected changer(index: number, champ: keyof Ligne, event: Event): void {
-    const valeur = this.valeur(event);
-    this.lignes.update((l) => l.map((ligne, i) => (i === index ? { ...ligne, [champ]: valeur } : ligne)));
-  }
-
   protected ouvrir(etape: EtapeSaisie): void {
     this.ouverte.set(etape);
     this.message.set('');
@@ -510,12 +471,9 @@ export class SouscriptionPage {
     if (!this.peutContinuer()) {
       return;
     }
-    const beneficiaires: Beneficiaire[] = this.lignes().map((l) => ({
-      nom: l.nom.trim(), prenom: l.prenom.trim(), dateNaissance: l.dateNaissance, quotePartPct: lireMontant(l.quotePart),
-    }));
     this.appeler(this.service.versement(this.produit, {
       montant: lireMontant(this.montant()), origineFonds: this.origineFonds()!, originePrecision: this.precision().trim(),
-      beneficiaires,
+      typeClause: this.clause.standard() ? this.clause.type() : null, beneficiaires: this.clause.beneficiaires(),
     }), '', 'versement');
   }
 
@@ -578,13 +536,20 @@ export class SouscriptionPage {
         }
         this.erreur.set(refus.error?.message ?? 'Votre demande n’a pas pu être enregistrée. Réessayez.');
         const etape: EtapeACorriger | null = refus.error?.etape ?? null;
+        if (zone === 'versement' && etape === 'VERSEMENT') {
+          // CU-343 : les trois choix viennent d'être fermés ; la saisie reste affichée.
+          this.service.etat(this.produit).subscribe({ next: (donnees) => this.clause.standard.set(donnees.clauseStandard ?? null) });
+        }
         if (zone === 'code' && (etape || [ESTIMATION_CHANGEE, GESTION_CHANGEE].includes(refus.error?.message))) {
           // PER-08 (décision F) : nouvelle estimation, le code reçu reste valable. CU-528 : répartition changée, ou choix
           // qui ne convient plus : retour à l'étape à corriger, avec le message du serveur.
           this.service.etat(this.produit).subscribe({
             next: (donnees) => {
               this.afficher(donnees);
-              this.ouverte.set(etape === 'GESTION' ? 'gestion' : etape === 'SUPPORTS' ? 'supports' : null);
+              this.ouverte.set(etape && ETAPES[etape]);
+              if (etape === 'VERSEMENT') {
+                this.zoneErreur.set('versement');
+              }
             },
           });
         }
@@ -604,20 +569,20 @@ export class SouscriptionPage {
     this.donnees.set(donnees);
     this.ouverte.set(null);
     this.afficherGestion(donnees);
+    this.clause.standard.set(donnees.clauseStandard ?? null);
     const brouillon = this.brouillons.lire(this.cliente, this.produit);
     if (donnees.etape === 'VERSEMENT' && donnees.montant === null && brouillon) {
       // D6 : saisie reprise après un retour arrière, tant que la session est ouverte.
       this.montant.set(brouillon.montant);
       this.origineFonds.set(brouillon.origineFonds);
       this.precision.set(brouillon.precision);
-      this.lignes.set(brouillon.lignes);
+      this.clause.type.set(brouillon.typeClause);
+      this.clause.lignes.set(brouillon.lignes);
     } else if (donnees.montant !== null) {
       this.montant.set(String(donnees.montant).replace('.', ','));
       this.origineFonds.set(donnees.origineFonds);
       this.precision.set(donnees.originePrecision ?? '');
-      this.lignes.set((donnees.beneficiaires ?? []).map((b) => ({
-        nom: b.nom, prenom: b.prenom, dateNaissance: b.dateNaissance, quotePart: String(b.quotePartPct).replace('.', ','),
-      })));
+      this.clause.reprendre(donnees.typeClause ?? 'AUCUN', donnees.beneficiaires ?? []);
     }
     const initialSimule = this.simulation?.versementInitial ?? this.simulationPer?.versementInitial ?? 0;
     if (donnees.etape === 'VERSEMENT' && donnees.montant === null && !this.montant().trim() && initialSimule > 0) {

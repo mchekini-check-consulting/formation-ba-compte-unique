@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import type { LigneClause, TypeClause } from '../clause-deces/clause';
 import { OrigineFonds, Produit } from '../souscription/souscription';
 
 /** Saisie de l'étape « Mon versement », telle que tapée (pas encore envoyée). */
@@ -6,7 +7,8 @@ export interface Brouillon {
   montant: string;
   origineFonds: OrigineFonds | null;
   precision: string;
-  lignes: { nom: string; prenom: string; dateNaissance: string; quotePart: string }[];
+  typeClause: TypeClause;
+  lignes: LigneClause[];
 }
 
 // Lot 5 (D6) : le retour arrière conserve les saisies tant que la session est ouverte. Gardées en mémoire de

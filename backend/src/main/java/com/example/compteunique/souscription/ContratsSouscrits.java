@@ -3,6 +3,7 @@ package com.example.compteunique.souscription;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.compteunique.catalogue.CatalogueService.Produit;
+import com.example.compteunique.clausedeces.Clause;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.fiscalite.Fiscalite.Origine;
 import com.example.compteunique.fiscalite.Fiscalite.VersementSigne;
@@ -31,9 +33,22 @@ public class ContratsSouscrits {
 	private static final int LIGNES_MAX = 1000;
 
 	private final SouscriptionRepository souscriptions;
+	private final BeneficiaireClauseRepository beneficiaires;
 
-	public ContratsSouscrits(SouscriptionRepository souscriptions) {
+	public ContratsSouscrits(SouscriptionRepository souscriptions, BeneficiaireClauseRepository beneficiaires) {
 		this.souscriptions = souscriptions;
+		this.beneficiaires = beneficiaires;
+	}
+
+	/** Clause bénéficiaire choisie à la souscription, en vigueur depuis la signature du contrat. */
+	public record ClauseInitiale(Clause clause, OffsetDateTime signeeLe) {
+	}
+
+	/** CU-343 / CU-620 : clause initiale du contrat ; vide s'il ne vient pas d'une souscription signée. */
+	@Transactional(readOnly = true)
+	public Optional<ClauseInitiale> clauseInitiale(String numeroContrat) {
+		return souscriptions.findByNumeroContrat(numeroContrat).map(s -> new ClauseInitiale(
+				s.clause(beneficiaires.findBySouscriptionIdOrderByRang(s.getId())), s.getSigneeLe()));
 	}
 
 	/** Premier versement d'un contrat souscrit : son identifiant et le montant débité à la signature. */

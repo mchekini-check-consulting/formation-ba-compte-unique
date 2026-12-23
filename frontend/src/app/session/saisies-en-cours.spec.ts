@@ -15,7 +15,7 @@ import { SuiviSession } from './suivi-session';
 const SESSION = '/api/backend/connexion/session';
 const ACTIVITE = `${SESSION}/activite`;
 const NON_CONNECTEE = { status: 401, statusText: 'Unauthorized' };
-const SAISIE = { montant: '777', origineFonds: null, precision: '', lignes: [{ nom: 'DURAND', prenom: 'Léa', dateNaissance: '2001-02-03', quotePart: '100' }] };
+const SAISIE = { montant: '777', origineFonds: null, precision: '', typeClause: 'NOMMEE' as const, lignes: [{ nom: 'DURAND', prenom: 'Léa', dateNaissance: '2001-02-03', quotePart: '100' }] };
 
 // CU-571 : une saisie en cours n'est visible que par la cliente qui l'a tapée, et disparaît avec sa session.
 describe('Saisies en cours et fermeture de session', () => {

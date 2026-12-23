@@ -9,7 +9,9 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-// CU-330 (AV-01) : bénéficiaire de la clause de l'assurance vie, désignation initiale (version 1).
+import com.example.compteunique.clausedeces.Beneficiaire;
+
+// CU-330 (AV-01) : personne nommée dans la clause bénéficiaire, désignation initiale (version 1).
 @Entity
 @Table(schema = "souscription", name = "beneficiaire")
 public class BeneficiaireClause {
@@ -37,15 +39,18 @@ public class BeneficiaireClause {
 	protected BeneficiaireClause() {
 	}
 
-	BeneficiaireClause(Long souscriptionId, int rang, String nom, String prenom, LocalDate dateNaissance,
-			BigDecimal quotePartPct) {
+	BeneficiaireClause(Long souscriptionId, int rang, Beneficiaire b) {
 		this.souscriptionId = souscriptionId;
 		this.version = VERSION_INITIALE;
 		this.rang = rang;
-		this.nom = nom;
-		this.prenom = prenom;
-		this.dateNaissance = dateNaissance;
-		this.quotePartPct = quotePartPct;
+		this.nom = b.nom();
+		this.prenom = b.prenom();
+		this.dateNaissance = b.dateNaissance();
+		this.quotePartPct = b.quotePartPct();
+	}
+
+	Beneficiaire beneficiaire() {
+		return new Beneficiaire(nom, prenom, dateNaissance, quotePartPct);
 	}
 
 	public int getVersion() {

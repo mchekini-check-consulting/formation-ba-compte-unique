@@ -21,7 +21,8 @@ class ContratsSouscritsTest {
 	private static final String CONTRAT = "AV-0001";
 
 	private final SouscriptionRepository souscriptions = mock(SouscriptionRepository.class);
-	private final ContratsSouscrits contrats = new ContratsSouscrits(souscriptions);
+	private final ContratsSouscrits contrats = new ContratsSouscrits(souscriptions,
+			mock(BeneficiaireClauseRepository.class));
 
 	@Test
 	@DisplayName("Ordres du premier versement (calculés à partir du contrat) reconnus ; autre ordre ou contrat non souscrit : non")

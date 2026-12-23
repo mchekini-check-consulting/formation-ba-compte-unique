@@ -79,6 +79,41 @@ describe('ContratsTest (/test/contrats)', () => {
     expect(page.querySelector('[role="alert"]')?.textContent).toContain('Reprise impossible');
   });
 
+  it('CU-343 : marquer un bénéficiaire comme accepté puis annuler ; aucune personne ; refus', async () => {
+    const { http, page, rafraichir } = await ouvrirPage();
+    const CLAUSES = '/api/backend/test/clauses-deces';
+    const lire = async (numero: string) => {
+      page.querySelector<HTMLInputElement>('[data-test="contrat-clause"]')!.value = numero;
+      page.querySelector('[data-test="clause"]')!.dispatchEvent(new Event('submit', { cancelable: true }));
+      await rafraichir();
+    };
+    const liste = () => page.querySelector('[data-test="acceptations"]')?.textContent;
+    await lire(' ');
+    expect(page.textContent).toContain('Saisissez le numéro du contrat.');
+    await lire(' AV-1 ');
+    http.expectOne(`${CLAUSES}?contrat=AV-1`).flush([{ rang: 1, quotePartPct: 100, accepte: false }]);
+    await rafraichir();
+    expect(liste()).toContain('Bénéficiaire 1 (100 %) : n’a pas accepté');
+    for (const accepte of [true, false]) {
+      page.querySelector<HTMLButtonElement>('[data-test="acceptation-1"]')!.click();
+      const envoi = http.expectOne(CLAUSES);
+      expect(envoi.request.method).toBe('PUT');
+      expect(envoi.request.body).toEqual({ numeroContrat: 'AV-1', rang: 1, accepte });
+      envoi.flush([{ rang: 1, quotePartPct: 100, accepte }]);
+      await rafraichir();
+      expect(liste()).toContain(accepte ? 'Annuler l’acceptation' : 'Marquer comme accepté');
+    }
+    await lire('PER-1');
+    http.expectOne(`${CLAUSES}?contrat=PER-1`).flush([]);
+    await rafraichir();
+    expect(liste()).toContain('Aucune personne nommée');
+    await lire('X');
+    http.expectOne(`${CLAUSES}?contrat=X`).flush({ message: 'Contrat inconnu' }, { status: 404, statusText: 'Refus' });
+    await rafraichir();
+    expect(page.textContent).toContain('Contrat inconnu');
+    expect(liste()).toBeUndefined();
+  });
+
   it('identifiant vide sans appel ; refus du backend', async () => {
     const { http, page, rafraichir } = await ouvrirPage();
     page.querySelector<HTMLButtonElement>('[data-test="creer-PER"]')!.click();

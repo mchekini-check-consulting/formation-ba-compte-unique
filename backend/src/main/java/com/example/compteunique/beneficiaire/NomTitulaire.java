@@ -7,12 +7,12 @@ import java.util.Locale;
  * CU-145 critère 5 : comparaison du nom saisi avec celui du titulaire, avec la normalisation de US-02 (CU-84) :
  * majuscules, accents, espaces et tirets ignorés (« Hélène Marie-Claire » = « helene marie claire »).
  */
-final class NomTitulaire {
+public final class NomTitulaire {
 
 	private NomTitulaire() {
 	}
 
-	static String normaliser(String nom) {
+	public static String normaliser(String nom) {
 		if (nom == null) {
 			return "";
 		}
@@ -20,7 +20,7 @@ final class NomTitulaire {
 		return sansAccents.toUpperCase(Locale.ROOT).replaceAll("[\\s\\-]", "");
 	}
 
-	static boolean correspondent(String saisi, String titulaire) {
+	public static boolean correspondent(String saisi, String titulaire) {
 		String normalise = normaliser(saisi);
 		return !normalise.isEmpty() && normalise.equals(normaliser(titulaire));
 	}
