@@ -134,8 +134,11 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
               <thead><tr role="row"><th role="columnheader" scope="col">Date</th><th role="columnheader" scope="col">Plafond</th><th role="columnheader" scope="col">Versements concernés</th><th role="columnheader" scope="col">TMI</th><th role="columnheader" scope="col">Origine</th></tr></thead>
               <tbody>
                 @for (h of s.historique; track $index) {
-                  <tr role="row"><td role="cell" data-nom="Date">{{ quand(h.saisieLe) }}</td><td role="cell" data-nom="Plafond" class="montant">{{ euros(h.plafondEuros) }}</td><td role="cell" data-nom="Versements concernés">{{ h.anneePlafond }}</td>
-                    <td role="cell" data-nom="TMI">{{ h.tmi }} %</td><td role="cell" data-nom="Origine">{{ origine(h) }}</td></tr>
+                  <tr role="row"><td role="cell" data-nom="Date">{{ quand(h.saisieLe) }}
+                      @if (estEnVigueur(h, $first)) {
+                        <span class="en-vigueur" data-test="ligne-en-vigueur">En vigueur</span>
+                      }</td><td role="cell" data-nom="Plafond" class="montant">{{ euros(h.plafondEuros) }}</td><td role="cell" data-nom="Versements concernés">{{ h.anneePlafond ?? '—' }}</td>
+                    <td role="cell" data-nom="TMI">{{ h.tmi === null ? '—' : h.tmi + ' %' }}</td><td role="cell" data-nom="Origine">{{ origine(h) }}</td></tr>
                 }
               </tbody>
             </table>
@@ -155,6 +158,7 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
     dd { margin: 0; }
     table { border-collapse: collapse; min-width: 280px; }
     caption { text-align: left; font-weight: 700; padding-bottom: 6px; }
+    .en-vigueur { display: inline-block; font-size: 12px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: #eef6ff; white-space: nowrap; }
     .rembourse { display: block; white-space: normal; font-size: 13px; }
     th, td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid #eef1f5; }
     .montant { white-space: nowrap; }
@@ -260,6 +264,12 @@ export class SituationFiscalePage implements OnInit {
   }
 
   /** CU-545 : origine affichée dans l'historique. */
+  /** CU-576 : la saisie ou l'avis en vigueur ; sans aucun des deux, le questionnaire le plus récent (première ligne). */
+  protected estEnVigueur(h: Situation, premiere: boolean): boolean {
+    const enVigueur = this.situation()?.enVigueur;
+    return !!enVigueur && (enVigueur.origine === 'QUESTIONNAIRE' ? premiere : h.id === enVigueur.id);
+  }
+
   protected origine(h: Situation): string {
     switch (h.origine) {
       case 'QUESTIONNAIRE':

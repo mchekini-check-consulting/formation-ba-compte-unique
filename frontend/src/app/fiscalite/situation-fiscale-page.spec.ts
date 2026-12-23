@@ -233,6 +233,30 @@ describe('SituationFiscalePage (PER-08, CU-315)', () => {
     expect(element(page, 'retour-profil')?.getAttribute('href') ?? null).toBe(lien);
   });
 
+  it('CU-576 : « En vigueur » sur la ligne de l’avis, même après un questionnaire plus récent ; valeur manquante : « — »', async () => {
+    const avis = { id: 3, plafondEuros: 4710, anneePlafond: 2026, tmi: 30, saisieLe: '2026-12-11T10:00:00+01:00', origine: 'AVIS_IMPOSITION' as const };
+    const questionnaire = { ...avis, id: null, origine: 'QUESTIONNAIRE' as const };
+    const { page } = await chargee(situation({
+      enVigueur: avis,
+      historique: [{ ...questionnaire, plafondEuros: 9000, saisieLe: '2026-12-12T10:00:00+01:00' }, avis, { ...questionnaire, anneePlafond: null, tmi: null }],
+    }));
+    const lignes = [...page.querySelectorAll('[data-test="historique"] tbody tr')].map((l) => l.textContent!);
+    expect(lignes.map((l) => l.includes('En vigueur'))).toEqual([false, true, false]);
+    expect(lignes[2]).not.toMatch(/null|%/);
+    expect(lignes[2]).toContain('—');
+  });
+
+  it('CU-576 : questionnaires seuls, le plus récent est « En vigueur » ; sans valeur en vigueur, aucune mention', async () => {
+    const q = (plafondEuros: number, saisieLe: string) => ({ id: null, plafondEuros, anneePlafond: 2026, tmi: 30, saisieLe, origine: 'QUESTIONNAIRE' as const });
+    // Versions identiques regroupées : la ligne porte la date la plus ancienne, pas celle de la valeur en vigueur.
+    const historique = [q(5000, '2026-11-25T10:00:00+01:00'), q(4000, '2026-11-20T10:00:00+01:00')];
+    for (const [enVigueur, attendu] of [[q(5000, '2026-11-29T10:00:00+01:00'), [true, false]], [null, [false, false]]] as const) {
+      TestBed.resetTestingModule();
+      const { page } = await chargee(situation({ enVigueur, historique }));
+      expect([...page.querySelectorAll('[data-test="historique"] tbody tr')].map((l) => l.textContent!.includes('En vigueur'))).toEqual(attendu);
+    }
+  });
+
   it('CU-545 : carte d’import en haut de la page ; origine « avis d’imposition » (texte ou image) dans l’historique', async () => {
     const avis = { plafondEuros: 4710, anneePlafond: 2026, tmi: 30, saisieLe: '2026-12-11T10:00:00+01:00', origine: 'AVIS_IMPOSITION' as const };
     const { page } = await chargee(situation({

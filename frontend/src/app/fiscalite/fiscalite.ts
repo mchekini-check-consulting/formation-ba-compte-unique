@@ -26,7 +26,7 @@ export interface EstimationFiscale {
   information: string;
 }
 
-/** Une valeur de l'historique : saisie sur la page ou reprise du dernier questionnaire validé. */
+/** Une valeur de l'historique : saisie sur la page, avis importé ou questionnaire validé (année et TMI vides : non répondu). */
 export interface Situation {
   /** Ligne enregistrée (CU-570) ; vide pour le questionnaire. */
   id?: number | null;

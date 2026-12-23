@@ -105,6 +105,7 @@ for (const largeur of Object.keys(LARGEURS).map(Number)) {
     await expect(versements.getByRole('columnheader')).toHaveText(['Date', 'Contrat', 'Montant', 'Part déductible', 'Part non déductible']);
     await expect(versements.getByRole('row').nth(3).getByRole('cell')).toHaveCount(5);
     await expect(versements).toContainText('Remboursé en partie');
+    await expect(page.locator('[data-test="ligne-en-vigueur"]')).toHaveCount(1); // CU-576
     await parcourir(page, [largeur]);
   });
 }
