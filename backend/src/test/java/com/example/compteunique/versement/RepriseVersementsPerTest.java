@@ -1,6 +1,7 @@
 package com.example.compteunique.versement;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -44,10 +45,11 @@ class RepriseVersementsPerTest {
 	private final Fiscalite fiscalite = mock(Fiscalite.class);
 	private final ContratsSouscrits souscrits = mock(ContratsSouscrits.class);
 	private final VersementLibreRepository versements = mock(VersementLibreRepository.class);
+	private final RemboursementRepository remboursements = mock(RemboursementRepository.class);
 	private final CompteRepository comptes = mock(CompteRepository.class);
 	private final DossierRepository dossiers = mock(DossierRepository.class);
-	private final RepriseVersementsPer reprise = new RepriseVersementsPer(fiscalite, souscrits, versements, comptes,
-			dossiers);
+	private final RepriseVersementsPer reprise = new RepriseVersementsPer(fiscalite, souscrits, versements,
+			remboursements, comptes, dossiers);
 
 	@BeforeEach
 	void clientes() {
@@ -112,6 +114,13 @@ class RepriseVersementsPerTest {
 			assertThat(l.getMDCPropertyMap().toString()).doesNotContain("SECRET", LEA.toString());
 		});
 		assertThat(lignes.list.get(0).getMDCPropertyMap()).containsEntry("err", "IllegalStateException");
+	}
+
+	@Test
+	void lectureImpossibleApresUnRemboursementSansErreurPourLeRemboursement() {
+		when(souscrits.premiersVersementsPer()).thenThrow(new IllegalStateException("base indisponible"));
+
+		assertThatCode(reprise::apresRemboursement).doesNotThrowAnyException();
 	}
 
 	@Test

@@ -61,7 +61,10 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
               <thead><tr><th scope="col">Date</th><th scope="col">Contrat</th><th scope="col">Montant</th><th scope="col">Part déductible</th><th scope="col">Part non déductible</th></tr></thead>
               <tbody>
                 @for (v of s.versements; track $index) {
-                  <tr><td>{{ jour(v.dateEncaissement) }}</td><td>{{ v.numeroContrat }}</td><td class="montant">{{ euros(v.montant) }}</td>
+                  <tr><td>{{ jour(v.dateEncaissement) }}</td><td>{{ v.numeroContrat }}</td><td class="montant">{{ euros(v.montant) }}
+                      @if (v.montantRembourse) {
+                        <span class="rembourse" data-test="rembourse">{{ v.montantRembourse >= v.montant ? 'Remboursé' : 'Remboursé en partie : ' + euros(v.montantRembourse) }}</span>
+                      }</td>
                     <td class="montant">{{ euros(v.partDeductible) }}</td><td class="montant">{{ euros(v.partNonDeductible) }}</td></tr>
                 }
               </tbody>
@@ -152,6 +155,7 @@ const ENREGISTREMENT_IMPOSSIBLE = 'Votre situation fiscale n’a pas pu être en
     dd { margin: 0; }
     table { border-collapse: collapse; min-width: 280px; }
     caption { text-align: left; font-weight: 700; padding-bottom: 6px; }
+    .rembourse { display: block; white-space: normal; font-size: 13px; }
     th, td { text-align: left; padding: 4px 12px 4px 0; border-bottom: 1px solid #eef1f5; }
     .montant { white-space: nowrap; }
     .alerte { padding: 10px 14px; border-radius: 10px; background: #fef3f2; color: #b42318; font-weight: 700; }

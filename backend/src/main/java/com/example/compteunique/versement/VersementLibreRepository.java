@@ -13,6 +13,7 @@ import org.springframework.data.repository.query.Param;
 
 import jakarta.persistence.LockModeType;
 
+import com.example.compteunique.fiscalite.Fiscalite.VersementRembourse;
 import com.example.compteunique.fiscalite.Fiscalite.VersementSigne;
 
 public interface VersementLibreRepository extends JpaRepository<VersementLibre, UUID> {
@@ -60,6 +61,14 @@ public interface VersementLibreRepository extends JpaRepository<VersementLibre, 
 			+ "v.numeroContrat, v.montant, v.dateEncaissement, v.signeLe) from VersementLibre v "
 			+ "where v.produit = com.example.compteunique.catalogue.CatalogueService$Produit.PER and v.statut = 'SIGNE'")
 	List<VersementSigne> versementsPerSignes();
+
+	/** CU-569 : remboursements réellement faits (un par ordre) des versements libres PER ; en échec : exclus. */
+	@Query("select new com.example.compteunique.fiscalite.Fiscalite$VersementRembourse(v.customerId, "
+			+ "com.example.compteunique.fiscalite.Fiscalite$Origine.VERSEMENT_LIBRE, cast(v.id as string), "
+			+ "r.montant, r.le) from VersementLibre v join v.lignes l join Remboursement r on r.ordreId = l.ordreId "
+			+ "where v.produit = com.example.compteunique.catalogue.CatalogueService$Produit.PER and v.statut = 'SIGNE' "
+			+ "and r.statut in ('REMBOURSE', 'REPRIS_D6')")
+	List<VersementRembourse> versementsPerRembourses();
 
 	/** V9 : fiche signée dont une ligne a créé cet ordre (versement débité). */
 	@Query("select v from VersementLibre v join v.lignes l where l.ordreId = :ordre and v.statut = 'SIGNE'")

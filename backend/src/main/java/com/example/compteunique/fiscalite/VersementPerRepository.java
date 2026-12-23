@@ -1,6 +1,5 @@
 package com.example.compteunique.fiscalite;
 
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -29,11 +28,9 @@ interface VersementPerRepository extends JpaRepository<VersementPer, Long> {
 
 	Optional<VersementPer> findByOrigineAndReference(String origine, String reference);
 
-	/** Décision 1 : parts déductibles déjà consommées dans l'année, versements signés de tous les PER de la cliente. */
-	@Query("select coalesce(sum(v.partDeductible), 0) from VersementPer v where v.customerId = :cliente "
-			+ "and v.annee = :annee and v.statut = 'SIGNE' and not (v.origine = :origine and v.reference = :reference)")
-	BigDecimal deductiblesSignes(@Param("cliente") UUID cliente, @Param("annee") int annee,
-			@Param("origine") String origine, @Param("reference") String reference);
+	/** CU-569 : versements signés dont un remboursement est déjà compté. */
+	@Query("select v from VersementPer v where v.origine = :origine and v.statut = 'SIGNE' and v.montantRembourse > 0")
+	List<VersementPer> rembourses(@Param("origine") String origine);
 
 	List<VersementPer> findByCustomerIdAndAnneeAndStatutOrderByDateEncaissementAscIdAsc(UUID customerId, int annee,
 			String statut);
