@@ -1,3 +1,5 @@
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
@@ -6,6 +8,7 @@ import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
 import { vi } from 'vitest';
 import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
 import { ProfilService } from '../profil/profil';
+import { sessionFermee } from '../session/session-fermee';
 import { SuiviSession } from '../session/suivi-session';
 import { Ariane, GabaritEspace, MENU, depuisPatrimoine } from './gabarit-espace';
 
@@ -189,5 +192,40 @@ describe('GabaritEspace', () => {
   it('CU-359 : sans paramètre « patrimoine », le retour de la page est inchangé', () => {
     expect(depuisPatrimoine(VIREMENT, null)).toBe(VIREMENT);
     expect(depuisPatrimoine(null, 'produit-PER-1')).toBeNull();
+  });
+});
+
+// Défaut vu sur dev (24/12/2026) : le gabarit détruit suivait encore les navigations et renvoyait vers la connexion.
+describe('GabaritEspace, après « Me déconnecter »', () => {
+  it('une navigation vers l’accueil ne signale plus d’activité et l’accueil reste affiché', async () => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([
+          { path: '', pathMatch: 'full', component: PageTest },
+          { path: 'connexion', component: PageTest },
+          { path: '', component: GabaritEspace, children: [{ path: 'espace', component: PageTest }] },
+        ]),
+        provideHttpClient(withInterceptors([sessionFermee])),
+        provideHttpClientTesting(),
+        { provide: ProfilService, useValue: { lire: () => of({ prenom: 'Marie' }) } },
+        { provide: FonctionnalitesService, useValue: { etats: () => of({}) } },
+      ],
+    });
+    const http = TestBed.inject(HttpTestingController);
+    const router = TestBed.inject(Router);
+    const activite = '/api/backend/connexion/session/activite';
+    const refuser = () => http.match(activite).map((a) => a.flush('', { status: 401, statusText: 'Unauthorized' })).length;
+    const harness = await RouterTestingHarness.create();
+    await harness.navigateByUrl('/espace');
+    http.expectOne(activite).flush({ identifiant: 'ABC', expireDansSecondes: 600 });
+    TestBed.inject(SuiviSession).deconnecter();
+    http.expectOne('/api/backend/connexion/deconnexion').flush(null);
+    await vi.waitFor(() => expect(router.url).toBe('/connexion'));
+    refuser();
+    await harness.fixture.whenStable();
+    await harness.navigateByUrl('/');
+    expect(refuser()).toBe(0);
+    await harness.fixture.whenStable();
+    expect(router.url).toBe('/');
   });
 });
