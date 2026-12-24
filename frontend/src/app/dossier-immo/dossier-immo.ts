@@ -130,41 +130,42 @@ export function libelle<T extends string>(liste: { code: T; libelle: string }[],
 export const texteMontant = (n: number | null | undefined): string => (n === null || n === undefined ? '' : String(n).replace('.', ','));
 
 @Injectable({ providedIn: 'root' })
+// CU-417 : withCredentials pour envoyer le cookie de session au gateway (autre adresse que l’écran).
 export class DossierImmoService {
   private readonly http = inject(HttpClient);
   private readonly url = `${apiBase('backend')}/dossiers-credit-immo`;
 
   accueil(): Observable<AccueilDossiers> {
-    return this.http.get<AccueilDossiers>(this.url);
+    return this.http.get<AccueilDossiers>(this.url, { withCredentials: true });
   }
 
   commencer(depuisSimulation: boolean, autreProjet: boolean): Observable<Dossier> {
-    return this.http.post<Dossier>(this.url, { depuisSimulation, autreProjet });
+    return this.http.post<Dossier>(this.url, { depuisSimulation, autreProjet }, { withCredentials: true });
   }
 
   lire(id: number): Observable<Dossier> {
-    return this.http.get<Dossier>(`${this.url}/${id}`);
+    return this.http.get<Dossier>(`${this.url}/${id}`, { withCredentials: true });
   }
 
   /** version lue par l'écran : une version plus récente enregistrée ailleurs est refusée (412). */
   enregistrer(id: number, etape: EtapeProjetImmo, saisie: object): Observable<Dossier> {
-    return this.http.put<Dossier>(`${this.url}/${id}/${etape}`, saisie);
+    return this.http.put<Dossier>(`${this.url}/${id}/${etape}`, saisie, { withCredentials: true });
   }
 
   /** Situation de la cliente vue depuis ce dossier, avec le taux d'effort du projet. */
   situation(id: number): Observable<Situation> {
-    return this.http.get<Situation>(`${this.url}/${id}/situation`);
+    return this.http.get<Situation>(`${this.url}/${id}/situation`, { withCredentials: true });
   }
 
   declarer(id: number, partie: PartieSituation, saisie: object): Observable<Ensemble> {
-    return this.http.put<Ensemble>(`${this.url}/${id}/situation/${partie}`, saisie);
+    return this.http.put<Ensemble>(`${this.url}/${id}/situation/${partie}`, saisie, { withCredentials: true });
   }
 
   confirmer(id: number, version: number, versionSituation: number, exact: boolean): Observable<Ensemble> {
-    return this.http.post<Ensemble>(`${this.url}/${id}/confirmation`, { version, versionSituation, exact });
+    return this.http.post<Ensemble>(`${this.url}/${id}/confirmation`, { version, versionSituation, exact }, { withCredentials: true });
   }
 
   supprimer(id: number): Observable<void> {
-    return this.http.delete<void>(`${this.url}/${id}`);
+    return this.http.delete<void>(`${this.url}/${id}`, { withCredentials: true });
   }
 }

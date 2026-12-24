@@ -100,16 +100,17 @@ export interface ResultatImmo {
 }
 
 @Injectable({ providedIn: 'root' })
+// CU-417 : session envoyée au gateway (autre adresse que l’écran) pour la cliente connectée seulement.
 export class SimulateurImmoService {
   private readonly http = inject(HttpClient);
 
   hypotheses(cliente: boolean): Observable<HypothesesImmo> {
-    return this.http.get<HypothesesImmo>(this.url(cliente));
+    return this.http.get<HypothesesImmo>(this.url(cliente), { withCredentials: cliente });
   }
 
   /** Cliente connectée : la simulation est enregistrée ; visiteuse : rien ne l'est. */
   simuler(demande: DemandeImmo, cliente: boolean): Observable<ResultatImmo> {
-    return this.http.post<ResultatImmo>(`${this.url(cliente)}/simulations`, demande);
+    return this.http.post<ResultatImmo>(`${this.url(cliente)}/simulations`, demande, { withCredentials: cliente });
   }
 
   /** Même adresse pour la visiteuse et la cliente : rien n'est enregistré. */
