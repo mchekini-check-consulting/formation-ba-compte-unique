@@ -1,6 +1,6 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, ActivatedRouteSnapshot, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { filter, skip } from 'rxjs';
 import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
@@ -216,7 +216,7 @@ export class GabaritEspace {
     this.lirePage();
     this.ouvrir(true);
     // La première fin de navigation est celle qui a ouvert le gabarit (déjà signalée ci-dessus).
-    this.router.events.pipe(filter((e) => e instanceof NavigationEnd), skip(1)).subscribe(() => {
+    this.router.events.pipe(filter((e) => e instanceof NavigationEnd), skip(1), takeUntilDestroyed()).subscribe(() => {
       this.lirePage();
       // CU-17 critère 4 : un changement de page est une action ; le suivi repart si la page quittée l'a arrêté.
       this.ouvrir(false);
