@@ -233,6 +233,6 @@ describe('Simulateur de prêt immobilier', () => {
     await projet();
     await envoyer();
     await envoyer();
-    http.expectOne(`${PUBLIC}/simulations`);
+    expect(http.match(`${PUBLIC}/simulations`)).toHaveLength(1);
   });
 });

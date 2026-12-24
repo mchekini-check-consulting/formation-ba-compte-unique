@@ -3,6 +3,7 @@ package com.example.compteunique.credit;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.OffsetDateTime;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -47,6 +48,13 @@ public class SimulateurImmobilier {
 	static final String PLUS_LONGUE = " Une durée plus longue augmente le coût total.";
 	static final List<String> MENTIONS = List.of("Simulation indicative, qui ne vaut pas offre de prêt.",
 			"Un crédit vous engage et doit être remboursé. Vérifiez vos capacités de remboursement avant de vous engager.");
+
+	private static final String CHAMP_PRIX = "prix";
+	private static final String CHAMP_TRAVAUX = "travaux";
+	private static final String CHAMP_FRAIS = "frais";
+	private static final String CHAMP_APPORT = "apport";
+	private static final String CHAMP_DUREE = "dureeAns";
+	private static final List<String> CHAMPS_DU_PRET = List.of(CHAMP_PRIX, CHAMP_TRAVAUX, CHAMP_FRAIS, CHAMP_APPORT);
 
 	/** Durée totale possible avec un début de remboursement décalé (norme du HCSF). */
 	private static final int DUREE_DECALEE_MAX = 27;
@@ -254,34 +262,45 @@ public class SimulateurImmobilier {
 	/** Montant du prêt, si toute la saisie est valide. */
 	private static BigDecimal valider(Demande demande) {
 		Map<String, String> champs = new LinkedHashMap<>();
-		Projet saisi = demande == null || demande.projet() == null ? new Projet(null, null, null, null, null, null)
-				: demande.projet();
+		Demande recue = demande == null ? new Demande(null, null, null) : demande;
+		Projet saisi = recue.projet() == null ? new Projet(null, null, null, null, null, null) : recue.projet();
 		exiger(champs, "typeBien", saisi.typeBien() != null, CHOIX);
 		exiger(champs, "usage", saisi.usage() != null, CHOIX);
-		exiger(champs, "prix", saisi.prix() != null && saisi.prix().signum() > 0, PRIX);
-		exiger(champs, "prix", valide(saisi.prix()), MONTANT);
-		exiger(champs, "travaux", valide(saisi.travaux()), MONTANT);
-		exiger(champs, "frais", saisi.frais() != null, FRAIS);
-		exiger(champs, "frais", valide(saisi.frais()), MONTANT);
-		exiger(champs, "apport", valide(saisi.apport()), MONTANT);
-		validerCharges(champs, demande == null ? null : demande.charges());
-		boolean montants = !champs.containsKey("prix") && !champs.containsKey("travaux") && !champs.containsKey("frais")
-				&& !champs.containsKey("apport");
-		Projet projet = montants ? complet(saisi) : null;
-		validerDuree(champs, demande == null ? null : demande.dureeAns(),
-				saisi.typeBien() != null && (saisi.typeBien() != TypeBien.ANCIEN
-						|| projet != null && projet.debutDecalePossible()));
-		BigDecimal montant = montants ? projet.coutTotal().subtract(projet.apport()) : BigDecimal.ZERO;
-		if (montants && montant.signum() <= 0) {
-			champs.put("apport", AUCUN_PRET);
-		} else if (montants && (montant.compareTo(PretImmobilier.MONTANT_MIN) < 0
-				|| montant.compareTo(PretImmobilier.MONTANT_MAX) > 0)) {
-			champs.put("montant", LIMITES);
+		exiger(champs, CHAMP_PRIX, saisi.prix() != null && saisi.prix().signum() > 0, PRIX);
+		exiger(champs, CHAMP_PRIX, valide(saisi.prix()), MONTANT);
+		exiger(champs, CHAMP_TRAVAUX, valide(saisi.travaux()), MONTANT);
+		exiger(champs, CHAMP_FRAIS, saisi.frais() != null, FRAIS);
+		exiger(champs, CHAMP_FRAIS, valide(saisi.frais()), MONTANT);
+		exiger(champs, CHAMP_APPORT, valide(saisi.apport()), MONTANT);
+		validerCharges(champs, recue.charges());
+		// Vide si un montant du projet est refusé : le prêt n'est pas calculable.
+		Projet projet = Collections.disjoint(champs.keySet(), CHAMPS_DU_PRET) ? complet(saisi) : null;
+		validerDuree(champs, recue.dureeAns(), debutDecalePossible(saisi, projet));
+		BigDecimal montant = projet == null ? BigDecimal.ZERO : projet.coutTotal().subtract(projet.apport());
+		if (projet != null) {
+			validerMontant(champs, montant);
 		}
 		if (!champs.isEmpty()) {
 			throw new SimulationImmoRefusee("Vérifiez votre saisie.", champs);
 		}
 		return montant.setScale(2, RoundingMode.UNNECESSARY);
+	}
+
+	/** Pour un bien ancien, il faut connaître les montants (règle des 10 % de travaux). */
+	private static boolean debutDecalePossible(Projet saisi, Projet projet) {
+		if (projet == null) {
+			return saisi.typeBien() == TypeBien.NEUF || saisi.typeBien() == TypeBien.CONSTRUCTION;
+		}
+		return saisi.typeBien() != null && projet.debutDecalePossible();
+	}
+
+	private static void validerMontant(Map<String, String> champs, BigDecimal montant) {
+		if (montant.signum() <= 0) {
+			champs.put(CHAMP_APPORT, AUCUN_PRET);
+		} else if (montant.compareTo(PretImmobilier.MONTANT_MIN) < 0
+				|| montant.compareTo(PretImmobilier.MONTANT_MAX) > 0) {
+			champs.put("montant", LIMITES);
+		}
 	}
 
 	private static void validerCharges(Map<String, String> champs, Charges charges) {
@@ -296,11 +315,11 @@ public class SimulateurImmobilier {
 
 	private static void validerDuree(Map<String, String> champs, BigDecimal duree, boolean decalable) {
 		if (duree == null || duree.signum() <= 0 || duree.stripTrailingZeros().scale() > 0) {
-			champs.put("dureeAns", DUREE);
+			champs.put(CHAMP_DUREE, DUREE);
 		} else if (duree.compareTo(BigDecimal.valueOf(PretImmobilier.DUREE_MIN)) < 0) {
-			champs.put("dureeAns", DUREE_MIN);
+			champs.put(CHAMP_DUREE, DUREE_MIN);
 		} else if (duree.compareTo(BigDecimal.valueOf(PretImmobilier.DUREE_MAX)) > 0) {
-			champs.put("dureeAns", decalable && duree.compareTo(BigDecimal.valueOf(DUREE_DECALEE_MAX)) <= 0
+			champs.put(CHAMP_DUREE, decalable && duree.compareTo(BigDecimal.valueOf(DUREE_DECALEE_MAX)) <= 0
 					? DUREE_DECALEE : DUREE_MAX);
 		}
 	}
