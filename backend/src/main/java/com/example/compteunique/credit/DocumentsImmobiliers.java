@@ -46,6 +46,8 @@ public class DocumentsImmobiliers {
 	static final long MO = 1024 * 1024;
 	static final long DOSSIER_MAX = 100 * MO;
 
+	static final String PLUS_UTILE = "Ce document n'est plus utile pour votre dossier. Vous pouvez le supprimer.";
+
 	private static final int NOM_MAX = 150;
 	private static final DateTimeFormatter JOUR = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
@@ -113,7 +115,7 @@ public class DocumentsImmobiliers {
 	public record VueFichier(Long id, String nom, Format format, int taille, OffsetDateTime deposeLe) {
 	}
 
-	/** cle : à renvoyer pour déposer ; le : date du dernier dépôt ou de la décision. */
+	/** cle : à renvoyer pour déposer ; utilite : vide pour un document qui n'est plus demandé ; le : date du dernier dépôt ou de la décision. */
 	public record VueDocument(String cle, String titre, String aFournir, String utilite, EtatAffiche etat, String raison,
 			OffsetDateTime le, boolean depot, boolean suppression, List<VueFichier> fichiers) {
 	}
@@ -377,12 +379,27 @@ public class DocumentsImmobiliers {
 		int obligatoires = documents.size();
 		int recus = (int) documents.stream().filter(d -> d.etat() == EtatAffiche.RECU || d.etat() == EtatAffiche.ACCEPTE).count();
 		// Le reste a été déposé, mais n'est plus dans la liste.
-		ordre.stream().filter(deposes::containsValue).forEach(d -> documents.add(vue(dossier,
-				new Demande(d.getType(), d.getReference(), d.getType().titre, d.getType().aFournir), d, true, false, fichiers)));
+		List<DocumentImmobilier> retires = ordre.stream().filter(deposes::containsValue).toList();
+		retires.forEach(d -> documents.add(vue(dossier,
+				new Demande(d.getType(), d.getReference(), titreRetire(d, retires), d.getType().aFournir), d, true, false, fichiers)));
 		return new Vue(recus, obligatoires,
 				recus == obligatoires && dossier.getBien().avancement() != Avancement.JE_CHERCHE,
 				refus == null ? null : refus.message, protection.outilsTest, dossier.isAucunCompteAilleurs(),
 				refusDossier(dossier, compte) == null, documents);
+	}
+
+	/** Deux salaires retirés : « salaire retiré 1 » et « 2 », dans l'ordre des dépôts ; rien d'eux n'est gardé pour cela. */
+	private static String titreRetire(DocumentImmobilier document, List<DocumentImmobilier> retires) {
+		TypeDocument type = document.getType();
+		List<DocumentImmobilier> semblables = retires.stream().filter(d -> d.getType() == type).toList();
+		String objet = switch (type) {
+			case SALAIRE -> "salaire retiré";
+			case CREDIT -> "crédit retiré";
+			case EPARGNE -> "épargne retirée";
+			default -> null;
+		};
+		return objet == null || semblables.size() == 1 ? type.titre
+				: type.titre + " : " + objet + " " + (semblables.indexOf(document) + 1);
 	}
 
 	private VueDocument vue(DossierImmobilier dossier, Demande demande, DocumentImmobilier depose, boolean plusDemande,
@@ -402,8 +419,9 @@ public class DocumentsImmobiliers {
 		boolean placeLibre = depose.getEtat() == Etat.A_REMPLACER
 				|| depose.getEtat() == Etat.RECU && mesFichiers.size() < FICHIERS_MAX;
 		// Un document du logement déposé avant « Je cherche » garde son état.
-		return new VueDocument(cle, demande.titre(), demande.aFournir(), type.utilite,
-				plusDemande && !plusTard ? EtatAffiche.PLUS_DEMANDE : EtatAffiche.valueOf(depose.getEtat().name()),
+		boolean inutile = plusDemande && !plusTard;
+		return new VueDocument(cle, demande.titre(), inutile ? PLUS_UTILE : demande.aFournir(), inutile ? null : type.utilite,
+				inutile ? EtatAffiche.PLUS_DEMANDE : EtatAffiche.valueOf(depose.getEtat().name()),
 				depose.getRaison() == null ? null : depose.getRaison().texte, DateMetier.heureDeParis(depose.getModifieLe()),
 				depotPossible && !plusTard && placeLibre, refusSuppression(depose, plusTard, plusDemande) == null, mesFichiers);
 	}

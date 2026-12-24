@@ -24,7 +24,8 @@ export interface DocumentDemande {
   cle: string;
   titre: string;
   aFournir: string;
-  utilite: string;
+  /** Vide pour un document qui n'est plus demandé. */
+  utilite: string | null;
   etat: EtatDocument;
   raison: string | null;
   le: string | null;

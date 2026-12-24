@@ -33,7 +33,7 @@ const TROP_LOURD = 'Fichier trop lourd : 10 Mo maximum.';
               <span class="etat" [class]="d.etat" data-test="etat">{{ etats[d.etat] }}@if (d.etat === 'RECU' && d.le) { le {{ jour(d.le) }}}</span>
             </div>
             <p>{{ d.aFournir }}</p>
-            <p class="aide">{{ d.utilite }}</p>
+            @if (d.utilite) { <p class="aide">{{ d.utilite }}</p> }
             @if (d.raison) { <p class="alerte" data-test="raison">À remplacer : {{ d.raison }}</p> }
             @for (f of d.fichiers; track f.id) {
               <div class="fichier" data-test="fichier">
@@ -102,6 +102,8 @@ export class EtapeDocuments implements OnInit {
   readonly dossierId = input.required<number>();
   /** Un dépôt repousse la date d'effacement affichée par la page. */
   readonly depose = output<void>();
+  /** Liste à jour : la page en a besoin pour le récapitulatif et la suppression du dossier. */
+  readonly lue = output<Documents>();
 
   protected readonly etats = ETATS;
   protected readonly taille = tailleLisible;
@@ -238,7 +240,7 @@ export class EtapeDocuments implements OnInit {
 
   private lire(): void {
     this.service.documents(this.dossierId()).pipe(takeUntilDestroyed(this.fin)).subscribe({
-      next: (v) => this.vue.set(v),
+      next: (v) => this.montrer(v),
       error: (r: HttpErrorResponse) => {
         if (!this.erreur()) {
           this.erreur.set({ cle: '', texte: r.error?.message ?? IMPOSSIBLE });
@@ -254,7 +256,7 @@ export class EtapeDocuments implements OnInit {
   }
 
   private finir(v: Documents, annonce: string, ...cibles: string[]): void {
-    this.vue.set(v);
+    this.montrer(v);
     this.liberer();
     this.annonce.set(annonce);
     this.viser(...cibles);
@@ -267,6 +269,11 @@ export class EtapeDocuments implements OnInit {
     if (cible) {
       this.viser(cible);
     }
+  }
+
+  private montrer(v: Documents): void {
+    this.vue.set(v);
+    this.lue.emit(v);
   }
 
   private liberer(): void {

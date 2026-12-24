@@ -74,7 +74,7 @@ describe('Mes documents', () => {
         demande('CREDIT-5', 'Tableau', { etat: 'A_REMPLACER', raison: 'Le document est illisible.', fichiers: [{ ...FICHIER, id: 4, nom: null }] }),
         demande('PIECE-0', 'Pièce', { etat: 'ACCEPTE', depot: false, fichiers: [{ ...FICHIER, id: 5 }] }),
         demande('DEVIS-0', 'Devis', { etat: 'PLUS_TARD', depot: false }),
-        demande('EPARGNE-9', 'Relevé', { etat: 'PLUS_DEMANDE', depot: false, suppression: true, fichiers: [{ ...FICHIER, id: 6 }] }),
+        demande('EPARGNE-9', 'Relevé', { etat: 'PLUS_DEMANDE', depot: false, suppression: true, aFournir: 'Ce document n’est plus utile.', utilite: null, fichiers: [{ ...FICHIER, id: 6 }] }),
       ],
     });
     expect(texte('environnement-test')).toBe('Environnement de test : déposez uniquement des documents fictifs.');
@@ -89,6 +89,7 @@ describe('Mes documents', () => {
     expect(el('telecharger', document_('PIECE-0'))).not.toBeNull();
     expect(page.querySelector('#fichier-PIECE-0')).toBeNull();
     expect(el('supprimer-fichier', document_('EPARGNE-9'))).not.toBeNull();
+    expect([...document_('EPARGNE-9').querySelectorAll('p')].map((p) => p.textContent)).toEqual(['Ce document n’est plus utile.']);
     expect(page.querySelector('[data-fonctionnalite="envoi-dossier-immo"]')!.getAttribute('data-etat')).toBe('bientot');
     expect(el('complet')).toBeNull();
   });

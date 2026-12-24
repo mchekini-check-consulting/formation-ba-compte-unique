@@ -1,12 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, ElementRef, Injector, Signal, afterNextRender, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, Injector, Signal, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { dateLongue, eurosAuCentime } from '../livret-a/parametres';
 import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
 import { SaisiesEnCours } from '../session/saisies-en-cours';
 import { STYLE_SIMULATEUR } from '../simulateurs/style-simulateur';
 import { USAGES } from '../simulateur-immo/simulateur-immo-page';
 import { AVANCEMENTS, AccueilDossiers, CleEtape, DPES, Dossier, DossierImmoService, ETAPES, EtapeProjetImmo, NATURES_BIEN, ORIGINES_APPORT, libelle, texteMontant } from './dossier-immo';
+import { Documents } from './documents';
 import { EtapeCharges } from './etape-charges';
 import { EtapeCout } from './etape-cout';
 import { EtapeDocuments } from './etape-documents';
@@ -63,6 +64,8 @@ export class DossierImmoPage {
   protected readonly dossier = signal<Dossier | null>(null);
   /** CU-602 : lue à partir de l'étape des revenus ; relue quand le projet change (le taux d'effort en dépend). */
   protected readonly situation = signal<Situation | null>(null);
+  /** CU-604 : documents du dossier, vides tant qu'ils ne sont pas lus. */
+  protected readonly documents = signal<Documents | null>(null);
   protected readonly exact = signal(false);
   protected readonly id = idErreur;
   protected readonly etape = signal<CleEtape>('PROJET');
@@ -83,7 +86,18 @@ export class DossierImmoPage {
   protected readonly numero = computed(() => ETAPES.findIndex((e) => e.cle === this.etape()) + 1);
   protected readonly formulaireOuvert = computed(() => !this.dossier()?.compteRequis && !['RECAPITULATIF', 'DOCUMENTS'].includes(this.etape()));
 
+  /** Un fichier part : la question avant de quitter n'est pas celle d'une saisie non enregistrée. */
+  protected readonly envoiFichier = computed(() => this.etape() === 'DOCUMENTS' && !!this.ouverte()?.modifiee());
+
   constructor() {
+    // Envoi terminé pendant la question : elle se ferme et la cliente reste ; l'étape place elle-même le focus.
+    effect(() => {
+      const repondre = this.sortie();
+      if (repondre && this.etape() === 'DOCUMENTS' && !this.envoiFichier()) {
+        this.sortie.set(null);
+        repondre(false);
+      }
+    });
     this.charger(true);
   }
 
@@ -175,6 +189,7 @@ export class DossierImmoPage {
     this.reinitialiser();
     this.etape.set(etape);
     this.chargerSituation();
+    this.chargerDocuments();
     this.viser('[data-test="titre-etape"]');
   }
 
@@ -251,6 +266,12 @@ export class DossierImmoPage {
     return d.confirmeLe !== null || d.confirmationARefaire;
   }
 
+  /** Liste pas encore lue : la question avant de supprimer cite les documents, par prudence. */
+  protected avecDocuments(d: Dossier): boolean {
+    const lus = this.documents();
+    return this.envoiFichier() || (lus ? lus.documents.some((x) => x.fichiers.length > 0) : this.documentsOuverts(d));
+  }
+
   protected faite(d: Dossier, cle: CleEtape): boolean {
     return cle === 'RECAPITULATIF' ? d.confirmeLe !== null : cle !== 'DOCUMENTS' && !d.aCompleter.includes(cle);
   }
@@ -286,7 +307,9 @@ export class DossierImmoPage {
     this.etape.set(d.etape);
     this.situation.set(situation);
     this.exact.set(false);
+    this.documents.set(null);
     this.chargerSituation();
+    this.chargerDocuments();
     this.viser('[data-test="titre-etape"]');
   }
 
@@ -302,6 +325,22 @@ export class DossierImmoPage {
         }
       },
       error: (r: HttpErrorResponse) => this.echec(r),
+    });
+  }
+
+  /** À l'étape 8 et pour un compte clôturé, la liste vient de l'étape affichée. Illisible : les textes par défaut restent. */
+  private chargerDocuments(): void {
+    const d = this.dossier();
+    if (!d || d.compteRequis || this.etape() === 'DOCUMENTS' || !this.documentsOuverts(d)) {
+      return;
+    }
+    this.service.documents(d.id).subscribe({
+      next: (v) => {
+        if (this.dossier()?.id === d.id) {
+          this.documents.set(v);
+        }
+      },
+      error: () => undefined,
     });
   }
 

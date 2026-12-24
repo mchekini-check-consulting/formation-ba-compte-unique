@@ -354,6 +354,27 @@ class DocumentsImmobiliersTest {
 	}
 
 	@Test
+	@DisplayName("Recette : « n'est plus demandé », un seul texte ; deux salaires ou crédits retirés ont un titre différent")
+	void retires() {
+		demander(new Demande(TypeDocument.SALAIRE, 12, "Salaire 1", ""), new Demande(TypeDocument.SALAIRE, 13, "Salaire 2", ""),
+				new Demande(TypeDocument.CREDIT, 5, "Crédit 1", ""), new Demande(TypeDocument.CREDIT, 6, "Crédit 2", ""),
+				new Demande(TypeDocument.EPARGNE, 9, "Épargne", ""), new Demande(TypeDocument.IMPOTS));
+		for (String cle : List.of("SALAIRE-13", "SALAIRE-12", "CREDIT-5", "CREDIT-6", "EPARGNE-9", IMPOTS)) {
+			deposer(cle);
+		}
+		demander(new Demande(TypeDocument.IMPOTS));
+		List<VueDocument> vus = service.consulter(JETON, ID).documents();
+		assertThat(vus.get(0).utilite()).isNotBlank();
+		assertThat(vus.subList(1, 6)).allSatisfy(d -> {
+			assertThat(d.aFournir()).isEqualTo("Ce document n'est plus utile pour votre dossier. Vous pouvez le supprimer.");
+			assertThat(d.utilite()).isNull();
+			assertThat(d.suppression()).isTrue();
+		}).extracting(VueDocument::titre).containsExactly("Bulletins de salaire : salaire retiré 1",
+				"Bulletins de salaire : salaire retiré 2", "Tableau de remboursement : crédit retiré 1",
+				"Tableau de remboursement : crédit retiré 2", "Relevé d'épargne");
+	}
+
+	@Test
 	@DisplayName("« Je cherche » : documents du logement plus tard ; déjà déposés, ils sont gardés, sans ajout, et le dossier n'est pas complet")
 	void jeCherche() {
 		deposer("PROMESSE-0");
