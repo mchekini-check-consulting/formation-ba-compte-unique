@@ -495,7 +495,7 @@ public class SimulateurImmobilier {
 		return comptes.compteCourant(jetonSession).getCustomerId();
 	}
 
-	private void exigerActive() {
+	void exigerActive() {
 		if (!Boolean.TRUE.equals(fonctionnalites.etats().get(INTERRUPTEUR))) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, INDISPONIBLE);
 		}

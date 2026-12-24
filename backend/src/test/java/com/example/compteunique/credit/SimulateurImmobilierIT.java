@@ -311,6 +311,27 @@ class SimulateurImmobilierIT {
 	}
 
 	@Test
+	@DisplayName("CU-599 : page Découvrir sans session, exemple du jour ; barème périmé : aucun ancien exemple, une seule alerte")
+	void decouvrir() throws Exception {
+		mvc.perform(get("/decouverte-credit-immo")).andExpect(status().isOk())
+				.andExpect(jsonPath("$.avertissement", is("Texte provisoire, à valider par la conformité")))
+				.andExpect(jsonPath("$.versionDu", is("2026-12-24"))).andExpect(jsonPath("$.creeLe", is("2026-12-23")))
+				.andExpect(jsonPath("$.informations", hasSize(12))).andExpect(jsonPath("$.exemple.mensualite", is(1240.99)))
+				.andExpect(jsonPath("$.exemple.taegPct", is(4.58))).andExpect(jsonPath("$.exemple.coutTotal", is(101497.6)))
+				.andExpect(jsonPath("$.exempleIndisponible", nullValue()));
+
+		aujourdhui(LocalDate.of(2027, 1, 1));
+		mvc.perform(get(VISITEUSE)).andExpect(status().isServiceUnavailable());
+		for (int i = 0; i < 3; i++) {
+			mvc.perform(get("/decouverte-credit-immo")).andExpect(status().isOk()).andExpect(jsonPath("$.exemple", nullValue()))
+					.andExpect(jsonPath("$.creeLe", is("2027-01-01")))
+					.andExpect(jsonPath("$.exempleIndisponible", is("L'exemple chiffré est momentanément indisponible.")));
+		}
+		assertThat(sql.queryForList("select message from alertes.journal where origine = 'Barèmes de crédit'", String.class))
+				.hasSize(1);
+	}
+
+	@Test
 	@DisplayName("Les 27 valeurs du 4e trimestre 2026, avec leur source et une date de fin pour chaque taux d'usure")
 	void valeursDeDepart() throws Exception {
 		mvc.perform(get("/test/baremes-credit")).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(27)))

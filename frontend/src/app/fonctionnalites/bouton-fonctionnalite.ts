@@ -40,9 +40,12 @@ export class BoutonFonctionnalite {
   /** Paramètres de la page ouverte (ex. { contrat: 'AV-…' } pour « Suivre mon contrat »). */
   readonly parametres = input<Record<string, string> | null>(null);
 
+  /** Autre page du même interrupteur (CU-599 : « Découvrir le prêt immobilier » suit simulateur-credit-immo). */
+  readonly page = input<string | null>(null);
+
   private readonly etats = toSignal(inject(FonctionnalitesService).etats(), { initialValue: {} as EtatsFonctionnalites });
   protected readonly idPhrase = `bientot-${++suivant}`;
   protected readonly fonctionnalite = computed<Fonctionnalite>(() => FONCTIONNALITES[this.cle()]);
   /** Page à ouvrir si la fonctionnalité est livrée dans cet environnement ; sinon « Bientôt ». */
-  protected readonly lien = computed(() => (this.etats()[this.cle()] ? this.fonctionnalite().lien : undefined));
+  protected readonly lien = computed(() => (this.etats()[this.cle()] ? (this.page() ?? this.fonctionnalite().lien) : undefined));
 }

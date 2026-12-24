@@ -311,6 +311,9 @@
                   <h3>{{ produit.nom }}</h3>
                   <p>{{ produit.description }}</p>
                   <div class="foot">
+                    @if (produit.demande === 'demande-credit-immo') {
+                      <app-bouton-fonctionnalite cle="simulateur-credit-immo" page="/decouvrir-pret-immobilier" classe="go" [phraseVisible]="false">Découvrir</app-bouton-fonctionnalite>
+                    }
                     <app-bouton-fonctionnalite [cle]="produit.demande === 'demande-credit-immo' ? 'simulateur-credit-immo' : 'simulateur-credit'" classe="go">Simuler mon projet →</app-bouton-fonctionnalite>
                     <app-bouton-fonctionnalite [cle]="produit.demande!" classe="btn p sm">Faire une demande</app-bouton-fonctionnalite>
                   </div>
