@@ -2,7 +2,7 @@ import { Component, computed, input, linkedSignal, output } from '@angular/core'
 import { STYLE_SIMULATEUR } from '../simulateurs/style-simulateur';
 import { USAGES } from '../simulateur-immo/simulateur-immo-page';
 import { Departement } from '../simulateur-immo/simulateur-immo';
-import { ChampChoix, ChampJour, ChampSaisie, DATE_INVALIDE, MONTANT_INVALIDE, dateSaisie, montantSaisi, texteDate } from './champs';
+import { ChampChoix, ChampJour, ChampSaisie, DATE_INVALIDE, MONTANT_INVALIDE, dateSaisie, montantSaisi, saisieModifiee, texteDate } from './champs';
 import { AVANCEMENTS, Bien, DPES, Dossier, NATURES_BIEN, texteMontant } from './dossier-immo';
 
 const SURFACE_INVALIDE = 'Indiquez une surface en m², par exemple 72 ou 72,5';
@@ -57,6 +57,7 @@ export class EtapeProjet {
   protected readonly annee = computed(() => Number(this.dossier().modifieLe.slice(0, 4)));
   protected readonly listeDepartements = computed(() => this.departements().map((d) => ({ code: d.code, libelle: `${d.code} ${d.nom}` })));
   protected readonly facultatif = computed(() => (this.bien().avancement === 'JE_CHERCHE' ? ', facultatif' : ''));
+  readonly modifiee = saisieModifiee(() => this.dossier(), () => [this.bien(), this.surface(), this.loyerPrevu(), this.dateLimite()]);
 
   protected changer(champ: keyof Bien, valeur: string): void {
     this.bien.update((b) => ({ ...b, [champ]: valeur || null }));

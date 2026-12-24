@@ -332,9 +332,9 @@ class SimulateurImmobilierIT {
 	}
 
 	@Test
-	@DisplayName("Les 27 valeurs du 4e trimestre 2026, avec leur source et une date de fin pour chaque taux d'usure")
+	@DisplayName("Les 28 valeurs du 4e trimestre 2026, avec leur source et une date de fin pour chaque taux d'usure")
 	void valeursDeDepart() throws Exception {
-		mvc.perform(get("/test/baremes-credit")).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(27)))
+		mvc.perform(get("/test/baremes-credit")).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(28)))
 				.andExpect(jsonPath("$[0].type", is("USURE_CONSO_JUSQU_A_3000"))).andExpect(jsonPath("$[0].valeur", is(23.6)))
 				.andExpect(jsonPath("$[1].valeur", is(15.76))).andExpect(jsonPath("$[2].valeur", is(8.56)))
 				.andExpect(jsonPath("$[3].valeur", is(4.09))).andExpect(jsonPath("$[6].valeur", is(6.49)))

@@ -3,12 +3,16 @@ package com.example.compteunique.credit;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -17,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.compteunique.beneficiaire.DemandeRefusee;
 import com.example.compteunique.compte.Compte;
 import com.example.compteunique.compte.CompteService;
+import com.example.compteunique.credit.BanqueCliente.Banque;
 import com.example.compteunique.credit.Departements.Departement;
 import com.example.compteunique.credit.DossierImmobilier.Avancement;
 import com.example.compteunique.credit.DossierImmobilier.Bien;
@@ -31,13 +36,17 @@ import com.example.compteunique.credit.SimulateurImmobilier.Garantie;
 import com.example.compteunique.credit.SimulateurImmobilier.OrigineFrais;
 import com.example.compteunique.credit.SimulateurImmobilier.SimulationImmoRefusee;
 import com.example.compteunique.credit.SimulateurImmobilier.UsageBien;
+import com.example.compteunique.credit.SituationsDeclarees.SaisieCharges;
+import com.example.compteunique.credit.SituationsDeclarees.SaisieEpargnes;
+import com.example.compteunique.credit.SituationsDeclarees.SaisieRevenus;
+import com.example.compteunique.credit.SituationsDeclarees.VueSituation;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.fonctionnalites.Fonctionnalites;
 import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
 
 /**
- * CU-600 : la cliente décrit son projet dans un dossier enregistré à chaque étape. Coût, apport et durée suivent les
+ * CU-600 et CU-602 : la cliente décrit son projet dans un dossier enregistré à chaque étape. Coût, apport et durée suivent les
  * règles du simulateur ({@link SimulateurImmobilier#controler}). Un dossier n'est lu que par sa cliente ; compte
  * clôturé : lecture et suppression seulement. Une version dépassée (autre onglet) est refusée, jamais écrasée.
  */
@@ -65,7 +74,14 @@ public class DossiersImmobiliers {
 			+ "un délai supplémentaire au vendeur.";
 	static final String DELAI_PASSE = "Votre date limite est passée. Contactez votre notaire, puis mettez cette date à jour.";
 	static final int DELAI_COURT_JOURS = 30;
+	static final String BAREME_ABSENT = "Les taux du jour ne sont pas disponibles. Vos réponses sont enregistrées : revenez plus tard.";
+	static final String PROJET_INCOMPLET = "Complétez d'abord votre projet, son coût et votre apport.";
+	static final String CONFIRMATION = "Cochez cette case pour confirmer vos informations";
+	static final String CONFIRMATION_IMPOSSIBLE = "Complétez toutes les étapes avant de confirmer vos informations.";
+	static final String SOLDE_INSUFFISANT = "Le solde d'un de vos comptes a baissé : revoyez le montant utilisé à l'étape "
+			+ "« Épargne et foyer » avant de confirmer.";
 
+	private static final DateTimeFormatter JOUR = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 	private static final int COMMUNE_MAX = 200;
 	private static final BigDecimal SURFACE_MAX = new BigDecimal("10000");
 	private static final Set<String> CHAMPS_COUT = Set.of("typeBien", "usage", "departement", "prix", "travaux",
@@ -76,17 +92,19 @@ public class DossiersImmobiliers {
 	private final DossierImmobilierRepository dossiers;
 	private final SimulationImmobiliereRepository simulations;
 	private final SimulateurImmobilier simulateur;
+	private final SituationsDeclarees situations;
 	private final Baremes baremes;
 	private final DateMetier dateMetier;
 	private final Fonctionnalites fonctionnalites;
 
 	public DossiersImmobiliers(CompteService comptes, DossierImmobilierRepository dossiers,
-			SimulationImmobiliereRepository simulations, SimulateurImmobilier simulateur, Baremes baremes,
-			DateMetier dateMetier, Fonctionnalites fonctionnalites) {
+			SimulationImmobiliereRepository simulations, SimulateurImmobilier simulateur,
+			SituationsDeclarees situations, Baremes baremes, DateMetier dateMetier, Fonctionnalites fonctionnalites) {
 		this.comptes = comptes;
 		this.dossiers = dossiers;
 		this.simulations = simulations;
 		this.simulateur = simulateur;
+		this.situations = situations;
 		this.baremes = baremes;
 		this.dateMetier = dateMetier;
 		this.fonctionnalites = fonctionnalites;
@@ -116,14 +134,23 @@ public class DossiersImmobiliers {
 	public record SaisieFinancement(Long version, BigDecimal apport, Set<OrigineApport> origines, BigDecimal dureeAns) {
 	}
 
+	public record Confirmation(Long version, Long versionSituation, Boolean exact) {
+	}
+
+	/** Réponse des étapes de la situation. */
+	public record Ensemble(Vue dossier, VueSituation situation) {
+	}
+
 	/**
-	 * montant : vide tant que les étapes 2 et 3 ne sont pas valides. fraisACompleter : ancienne simulation sans détail.
+	 * confirmeLe : vide si rien n'est confirmé pour les réponses actuelles ; confirmationARefaire : une réponse a changé
+	 * depuis. messageSuppression : dernier dossier avec une situation déclarée, ce qu'elle devient. montant : vide tant que les étapes 2 et 3 ne sont pas valides. fraisACompleter : ancienne simulation sans détail.
 	 * messageUsure : information, jamais bloquante.
 	 */
 	public record Vue(Long id, long version, String statut, Etape etape, List<Etape> aCompleter, OffsetDateTime modifieLe,
 			LocalDate effaceLe, OffsetDateTime simuleeLe, boolean fraisACompleter, Bien bien, Cout cout,
 			OrigineFrais fraisNotaireOrigine, BigDecimal coutTotal, BigDecimal apport, Set<OrigineApport> origines,
-			Integer dureeAns, BigDecimal montant, String messageDateLimite, String messageUsure, String compteRequis) {
+			Integer dureeAns, BigDecimal montant, String messageDateLimite, String messageUsure, String compteRequis,
+			OffsetDateTime confirmeLe, boolean confirmationARefaire, String messageSuppression) {
 	}
 
 	@Transactional(readOnly = true)
@@ -206,6 +233,67 @@ public class DossiersImmobiliers {
 		refuserSi(controlerFinancement(dossier, apport, origines, recue.dureeAns()));
 		dossier.financer(apport, origines, recue.dureeAns().intValueExact());
 		return enregistrer(dossier, Etape.FINANCEMENT, compte);
+	}
+
+	/** banque : lue avant, hors de cette transaction ({@link BanqueCliente}). */
+	@Transactional
+	public VueSituation consulterSituation(String jetonSession, long id, Banque banque) {
+		return situation(dossiers.findByIdAndCustomerId(id, compte(jetonSession).getCustomerId())
+				.orElseThrow(DossiersImmobiliers::introuvable), banque);
+	}
+
+	/** Étape 4. */
+	@Transactional
+	@LogMetier(message = "revenus détaillés déclarés", messageEchec = "déclaration des revenus détaillés refusée")
+	public Ensemble declarerRevenus(String jetonSession, long id, SaisieRevenus saisie, Banque banque) {
+		return declarer(jetonSession, id, saisie.version(), Etape.REVENUS, banque,
+				dossier -> situations.declarerRevenus(dossier, saisie));
+	}
+
+	/** Étape 5. */
+	@Transactional
+	@LogMetier(message = "crédits et logement déclarés", messageEchec = "déclaration des crédits et du logement refusée")
+	public Ensemble declarerCharges(String jetonSession, long id, SaisieCharges saisie, Banque banque) {
+		return declarer(jetonSession, id, saisie.version(), Etape.CHARGES, banque,
+				dossier -> situations.declarerCharges(dossier, saisie));
+	}
+
+	/** Étape 6. */
+	@Transactional
+	@LogMetier(message = "épargne et foyer déclarés", messageEchec = "déclaration de l'épargne et du foyer refusée")
+	public Ensemble declarerEpargne(String jetonSession, long id, SaisieEpargnes saisie, Banque banque) {
+		return declarer(jetonSession, id, saisie.version(), Etape.EPARGNE, banque,
+				dossier -> situations.declarerEpargne(dossier, saisie, banque));
+	}
+
+	/** « Je confirme que ces informations sont exactes ». Le dossier reste en préparation. */
+	@Transactional
+	@LogMetier(message = "informations du dossier confirmées", messageEchec = "confirmation du dossier refusée")
+	public Ensemble confirmer(String jetonSession, long id, Confirmation saisie, Banque banque) {
+		Compte compte = compteActif(jetonSession);
+		DossierImmobilier dossier = modifiable(compte, id, saisie.version());
+		long versionSituation = situations.version(dossier.getCustomerId());
+		if (saisie.versionSituation() == null || saisie.versionSituation() != versionSituation) {
+			throw new DemandeRefusee(HttpStatus.PRECONDITION_FAILED, SituationsDeclarees.VERSION_DEPASSEE);
+		}
+		refuserSi(Boolean.TRUE.equals(saisie.exact()) ? Map.of() : Map.of("exact", CONFIRMATION));
+		if (!aCompleter(dossier).isEmpty()) {
+			throw new DemandeRefusee(HttpStatus.CONFLICT, CONFIRMATION_IMPOSSIBLE);
+		}
+		if (situations.soldeInsuffisant(dossier, banque)) {
+			throw new DemandeRefusee(HttpStatus.CONFLICT, SOLDE_INSUFFISANT);
+		}
+		dossier.confirmer(versionSituation, maintenant());
+		return new Ensemble(vue(dossier, compte), situation(dossier, banque));
+	}
+
+	/** Enregistrer la situation repousse aussi la date d'effacement du dossier. */
+	private Ensemble declarer(String jetonSession, long id, Long versionLue, Etape etape, Banque banque,
+			Consumer<DossierImmobilier> declaration) {
+		Compte compte = compteActif(jetonSession);
+		DossierImmobilier dossier = modifiable(compte, id, versionLue);
+		declaration.accept(dossier);
+		return new Ensemble(enregistrer(dossier, etape, compte), situation(dossier, banque));
 	}
 
 	/** Après confirmation à l'écran ; possible même si le compte est clôturé. */
@@ -334,7 +422,22 @@ public class DossiersImmobiliers {
 		valides.put(Etape.PROJET, controler(d.getBien()).isEmpty());
 		valides.put(Etape.COUT, coutValide);
 		valides.put(Etape.FINANCEMENT, financementValide);
-		return valides.entrySet().stream().filter(e -> !e.getValue()).map(Map.Entry::getKey).toList();
+		return Stream.concat(valides.entrySet().stream().filter(e -> !e.getValue()).map(Map.Entry::getKey),
+				situations.aCompleter(d).stream()).toList();
+	}
+
+	private VueSituation situation(DossierImmobilier d, Banque banque) {
+		BigDecimal montant = montant(d);
+		BigDecimal mensualite = offre(d, montant).map(o -> o.calcul().mensualite()).orElse(null);
+		String raison = montant == null ? PROJET_INCOMPLET : mensualite == null ? BAREME_ABSENT : null;
+		return situations.vue(d, mensualite, raison, banque);
+	}
+
+	/** Montant du prêt ; vide tant que le coût et le financement ne sont pas valides. */
+	private BigDecimal montant(DossierImmobilier d) {
+		List<Etape> manque = aCompleter(d);
+		return manque.contains(Etape.COUT) || manque.contains(Etape.FINANCEMENT) ? null
+				: d.projet(d.getCout()).coutTotal().subtract(d.getApport());
 	}
 
 	private Vue vue(DossierImmobilier d, Compte compte) {
@@ -343,13 +446,27 @@ public class DossiersImmobiliers {
 		boolean finance = chiffre && !aCompleter.contains(Etape.FINANCEMENT);
 		BigDecimal coutTotal = chiffre ? d.projet(d.getCout()).coutTotal() : null;
 		BigDecimal montant = finance ? coutTotal.subtract(d.getApport()) : null;
+		boolean confirme = d.estConfirme(situations.version(d.getCustomerId()));
 		return new Vue(d.getId(), d.getVersion(), d.getStatut(), d.getEtape(), aCompleter,
 				DateMetier.heureDeParis(d.getModifieLe()), d.getEffaceLe(),
 				d.getSimuleeLe() == null ? null : DateMetier.heureDeParis(d.getSimuleeLe()),
 				d.getSimuleeLe() != null && d.getFraisNotaireOrigine() == null, d.getBien(), d.getCout(),
 				d.getFraisNotaireOrigine(), coutTotal, d.getApport(), Set.copyOf(d.getOrigines()), d.getDureeAns(), montant,
-				messageDateLimite(d.getBien().dateLimite()), finance ? messageUsure(d, montant) : null,
-				compte.isActif() ? null : COMPTE_REQUIS);
+				messageDateLimite(d.getBien().dateLimite()), messageUsure(d, montant), compte.isActif() ? null : COMPTE_REQUIS,
+				confirme ? DateMetier.heureDeParis(d.getConfirmeLe()) : null, !confirme && d.getConfirmeLe() != null,
+				messageSuppression(d.getCustomerId()));
+	}
+
+	/** Seulement pour le dernier dossier : la situation déclarée est gardée 12 mois après la dernière déclaration. */
+	private String messageSuppression(UUID cliente) {
+		LocalDate effacee = situations.effaceeLe(cliente);
+		if (effacee == null || dossiers.findByCustomerIdOrderByIdDesc(cliente).size() > 1) {
+			return null;
+		}
+		return effacee.isAfter(dateMetier.aujourdhui())
+				? "Votre situation (revenus, crédits, épargne et foyer) est gardée jusqu'au " + effacee.format(JOUR)
+						+ " pour un prochain projet, puis effacée."
+				: "Votre situation (revenus, crédits, épargne et foyer), déclarée il y a plus de 12 mois, sera aussi effacée.";
 	}
 
 	private static Resume resume(DossierImmobilier d) {
@@ -371,10 +488,15 @@ public class DossiersImmobiliers {
 
 	/** Avec une caution, comme le simulateur sans autre choix. Barème absent ou périmé : aucun message. */
 	private String messageUsure(DossierImmobilier d, BigDecimal montant) {
-		return baremes.trouver(PretImmobilier.TYPES, Baremes.SIMULATEUR_INDISPONIBLE)
-				.map(valeurs -> new PretImmobilier(valeurs, Garantie.CAUTION, d.projet(d.getCout()).ancienSansTravaux())
-						.calculer(montant, d.getDureeAns()))
-				.filter(o -> o.calcul().taegPct().compareTo(o.tauxUsurePct()) > 0).map(DossiersImmobiliers::usure).orElse(null);
+		return offre(d, montant).filter(o -> o.calcul().taegPct().compareTo(o.tauxUsurePct()) > 0)
+				.map(DossiersImmobiliers::usure).orElse(null);
+	}
+
+	private Optional<Offre> offre(DossierImmobilier d, BigDecimal montant) {
+		return montant == null ? Optional.empty()
+				: baremes.trouver(PretImmobilier.TYPES, Baremes.SIMULATEUR_INDISPONIBLE)
+						.map(valeurs -> new PretImmobilier(valeurs, Garantie.CAUTION,
+								d.projet(d.getCout()).ancienSansTravaux()).calculer(montant, d.getDureeAns()));
 	}
 
 	private static String usure(Offre offre) {

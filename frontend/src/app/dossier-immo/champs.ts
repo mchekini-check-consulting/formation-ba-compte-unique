@@ -1,4 +1,4 @@
-import { Component, computed, input, output } from '@angular/core';
+import { Component, Signal, computed, effect, input, output, signal, untracked } from '@angular/core';
 import { ChampDate } from '../champ-date/champ-date';
 import { lireDate, versIso } from '../identification/regles';
 import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
@@ -97,4 +97,23 @@ export class ChampJour {
   readonly anneeMax = input.required<number>();
   readonly changement = output<string>();
   protected readonly decrit = computed(() => [this.erreur() ? idErreur(this.cle()) : '', this.aide() ? `${this.cle()}-aide` : ''].filter(Boolean).join(' ') || null);
+}
+
+/** Erreurs des montants illisibles, par champ. */
+export function illisibles(montants: Record<string, number | null>): Record<string, string> {
+  return Object.fromEntries(Object.entries(montants).filter(([, m]) => Number.isNaN(m)).map(([champ]) => [champ, MONTANT_INVALIDE]));
+}
+
+/** Une saisie rangée par clé (année, compte), avec sa nouvelle valeur. */
+export const avec = (saisies: Record<string, string>, cle: string | number, valeur: string): Record<string, string> => ({ ...saisies, [cle]: valeur });
+
+/** Vrai si la saisie diffère de celle reçue avec source (réponses enregistrées) ; une valeur remise comme avant ne compte pas. */
+export function saisieModifiee(source: () => unknown, saisie: () => unknown): Signal<boolean> {
+  const texte = computed(() => JSON.stringify(saisie()));
+  const depart = signal<string | null>(null);
+  effect(() => {
+    source();
+    depart.set(untracked(texte));
+  });
+  return computed(() => depart() !== null && texte() !== depart());
 }

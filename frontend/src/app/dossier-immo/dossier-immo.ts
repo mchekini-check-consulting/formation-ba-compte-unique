@@ -2,18 +2,24 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
+import { Ensemble, PartieSituation, Situation } from './situation';
 import { Departement, TypeBien, UsageBien } from '../simulateur-immo/simulateur-immo';
 
-// CU-600 : dossier de prêt immobilier. Le backend contrôle et calcule tout ; montants et adresse du bien sont dans le corps
+// CU-600 et CU-602 : dossier de prêt immobilier. Le backend contrôle et calcule tout ; montants et adresse du bien sont dans le corps
 // de la demande, jamais dans l'adresse de la page. Rien n'est gardé dans le navigateur.
 
-export type CleEtape = 'PROJET' | 'COUT' | 'FINANCEMENT' | 'RECAPITULATIF';
+export type CleEtape = 'PROJET' | 'COUT' | 'FINANCEMENT' | 'REVENUS' | 'CHARGES' | 'EPARGNE' | 'RECAPITULATIF';
 export const ETAPES: { cle: CleEtape; libelle: string }[] = [
   { cle: 'PROJET', libelle: 'Mon projet' },
   { cle: 'COUT', libelle: 'Coût et frais' },
   { cle: 'FINANCEMENT', libelle: 'Apport et durée' },
+  { cle: 'REVENUS', libelle: 'Mes revenus' },
+  { cle: 'CHARGES', libelle: 'Mes crédits et mon logement' },
+  { cle: 'EPARGNE', libelle: 'Mon épargne et mon foyer' },
   { cle: 'RECAPITULATIF', libelle: 'Récapitulatif' },
 ];
+
+export type EtapeProjetImmo = 'projet' | 'cout' | 'financement';
 
 export type NatureBien = TypeBien | 'SUR_PLAN';
 export const NATURES_BIEN: { code: NatureBien; libelle: string }[] = [
@@ -90,6 +96,11 @@ export interface Dossier {
   messageUsure: string | null;
   /** Compte courant non ouvert : lecture et suppression seulement. */
   compteRequis: string | null;
+  /** Vide si les réponses actuelles ne sont pas confirmées. */
+  confirmeLe: string | null;
+  confirmationARefaire: boolean;
+  /** Dernier dossier : ce que devient la situation déclarée. */
+  messageSuppression: string | null;
 }
 
 export interface ResumeDossier {
@@ -136,8 +147,21 @@ export class DossierImmoService {
   }
 
   /** version lue par l'écran : une version plus récente enregistrée ailleurs est refusée (412). */
-  enregistrer(id: number, etape: 'projet' | 'cout' | 'financement', saisie: object): Observable<Dossier> {
+  enregistrer(id: number, etape: EtapeProjetImmo, saisie: object): Observable<Dossier> {
     return this.http.put<Dossier>(`${this.url}/${id}/${etape}`, saisie);
+  }
+
+  /** Situation de la cliente vue depuis ce dossier, avec le taux d'effort du projet. */
+  situation(id: number): Observable<Situation> {
+    return this.http.get<Situation>(`${this.url}/${id}/situation`);
+  }
+
+  declarer(id: number, partie: PartieSituation, saisie: object): Observable<Ensemble> {
+    return this.http.put<Ensemble>(`${this.url}/${id}/situation/${partie}`, saisie);
+  }
+
+  confirmer(id: number, version: number, versionSituation: number, exact: boolean): Observable<Ensemble> {
+    return this.http.post<Ensemble>(`${this.url}/${id}/confirmation`, { version, versionSituation, exact });
   }
 
   supprimer(id: number): Observable<void> {

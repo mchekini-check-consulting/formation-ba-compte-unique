@@ -21,19 +21,29 @@ import com.example.compteunique.compte.ClienteNonConnecteeException;
 import com.example.compteunique.compte.CompteInaccessibleException;
 import com.example.compteunique.connexion.ConnexionController;
 import com.example.compteunique.credit.DossiersImmobiliers.Accueil;
+import com.example.compteunique.credit.DossiersImmobiliers.Confirmation;
 import com.example.compteunique.credit.DossiersImmobiliers.Depart;
+import com.example.compteunique.credit.DossiersImmobiliers.Ensemble;
 import com.example.compteunique.credit.DossiersImmobiliers.SaisieBien;
 import com.example.compteunique.credit.DossiersImmobiliers.SaisieCout;
 import com.example.compteunique.credit.DossiersImmobiliers.SaisieFinancement;
 import com.example.compteunique.credit.DossiersImmobiliers.Vue;
 import com.example.compteunique.credit.SimulateurImmobilier.SimulationImmoRefusee;
+import com.example.compteunique.credit.SituationsDeclarees.SaisieCharges;
+import com.example.compteunique.credit.SituationsDeclarees.SaisieEpargnes;
+import com.example.compteunique.credit.SituationsDeclarees.SaisieRevenus;
+import com.example.compteunique.credit.SituationsDeclarees.VueSituation;
 
-// CU-600 : dossier de prêt immobilier de la cliente connectée (session obligatoire). Montants et adresse du bien toujours
+// CU-600 et CU-602 : dossier de prêt immobilier de la cliente connectée (session obligatoire). Montants et adresse du bien toujours
 // dans le corps de la demande, jamais dans l'adresse.
 // GET    /dossiers-credit-immo                   : dossiers en cours et date de la dernière simulation
 // POST   /dossiers-credit-immo                   : {depuisSimulation, autreProjet} -> 201, dossier commencé
 // GET    /dossiers-credit-immo/{id}              : dossier et étape à rouvrir
 // PUT    /dossiers-credit-immo/{id}/projet, /cout, /financement : {version, ...} enregistre une étape -> dossier
+// CU-602, situation de la cliente vue depuis ce dossier (versions du dossier et de la situation dans la demande) :
+// GET    /dossiers-credit-immo/{id}/situation    : situation, comptes et crédits de la banque, taux d'effort
+// PUT    /dossiers-credit-immo/{id}/situation/revenus, /charges, /epargne -> {dossier, situation}
+// POST   /dossiers-credit-immo/{id}/confirmation : {version, versionSituation, exact} -> {dossier, situation}
 // DELETE /dossiers-credit-immo/{id}              : 204
 // Refus : {message, champs} : 400 saisie, 404 dossier inconnu ou d'une autre cliente, 412 version dépassée (autre onglet),
 // 409 compte courant non ouvert, dossier déjà en cours, ou interrupteur « demande-credit-immo » désactivé ; 401 sans session.
@@ -44,9 +54,11 @@ public class DossierImmobilierController {
 	private static final String COOKIE = ConnexionController.COOKIE_SESSION;
 
 	private final DossiersImmobiliers dossiers;
+	private final BanqueCliente banque;
 
-	public DossierImmobilierController(DossiersImmobiliers dossiers) {
+	public DossierImmobilierController(DossiersImmobiliers dossiers, BanqueCliente banque) {
 		this.dossiers = dossiers;
+		this.banque = banque;
 	}
 
 	public record Refus(String message, Map<String, String> champs) {
@@ -85,6 +97,35 @@ public class DossierImmobilierController {
 	public Vue financer(@CookieValue(name = COOKIE, required = false) String jetonSession, @PathVariable long id,
 			@RequestBody(required = false) SaisieFinancement saisie) {
 		return dossiers.financer(jetonSession, id, saisie);
+	}
+
+	@GetMapping("/{id}/situation")
+	public VueSituation situation(@CookieValue(name = COOKIE, required = false) String jetonSession, @PathVariable long id) {
+		return dossiers.consulterSituation(jetonSession, id, banque.lire(jetonSession));
+	}
+
+	@PutMapping("/{id}/situation/revenus")
+	public Ensemble declarerRevenus(@CookieValue(name = COOKIE, required = false) String jetonSession, @PathVariable long id,
+			@RequestBody SaisieRevenus saisie) {
+		return dossiers.declarerRevenus(jetonSession, id, saisie, banque.lire(jetonSession));
+	}
+
+	@PutMapping("/{id}/situation/charges")
+	public Ensemble declarerCharges(@CookieValue(name = COOKIE, required = false) String jetonSession, @PathVariable long id,
+			@RequestBody SaisieCharges saisie) {
+		return dossiers.declarerCharges(jetonSession, id, saisie, banque.lire(jetonSession));
+	}
+
+	@PutMapping("/{id}/situation/epargne")
+	public Ensemble declarerEpargne(@CookieValue(name = COOKIE, required = false) String jetonSession, @PathVariable long id,
+			@RequestBody SaisieEpargnes saisie) {
+		return dossiers.declarerEpargne(jetonSession, id, saisie, banque.lire(jetonSession));
+	}
+
+	@PostMapping("/{id}/confirmation")
+	public Ensemble confirmer(@CookieValue(name = COOKIE, required = false) String jetonSession, @PathVariable long id,
+			@RequestBody Confirmation saisie) {
+		return dossiers.confirmer(jetonSession, id, saisie, banque.lire(jetonSession));
 	}
 
 	@DeleteMapping("/{id}")

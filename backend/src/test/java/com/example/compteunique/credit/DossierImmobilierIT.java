@@ -28,6 +28,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
+import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
@@ -36,8 +37,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import com.example.compteunique.connexion.ConnexionController;
-import com.example.compteunique.connexion.ConnexionService;
+import com.example.compteunique.connexion.SessionDeTest;
 import com.example.compteunique.datemetier.DateMetier;
 import com.jayway.jsonpath.JsonPath;
 
@@ -73,7 +73,7 @@ class DossierImmobilierIT {
 	private DateMetier dateMetier;
 
 	@Autowired
-	private ConnexionService connexion;
+	private ApplicationContext application;
 
 	@Autowired
 	private EffacementDossiersImmobiliers effacement;
@@ -92,7 +92,7 @@ class DossierImmobilierIT {
 	}
 
 	private Cookie session(String identifiant) {
-		return new Cookie(ConnexionController.COOKIE_SESSION, connexion.connecter(identifiant, "Demo-Connexion1!", null).jetonSession());
+		return SessionDeTest.ouvrir(application, identifiant);
 	}
 
 	private static MockHttpServletRequestBuilder corps(MockHttpServletRequestBuilder demande, String json) {
@@ -124,7 +124,8 @@ class DossierImmobilierIT {
 				.andExpect(jsonPath("$.cout.prix", is(250000.0))).andExpect(jsonPath("$.bien.dateLimite", is("2027-02-15")));
 		mvc.perform(corps(put(DOSSIERS + "/" + id + "/financement"), FINANCEMENT.formatted(3)).cookie(cliente))
 				.andExpect(status().isOk()).andExpect(jsonPath("$.montant", is(200000.0)))
-				.andExpect(jsonPath("$.origines", hasSize(2))).andExpect(jsonPath("$.aCompleter", hasSize(0)))
+				.andExpect(jsonPath("$.origines", hasSize(2)))
+				.andExpect(jsonPath("$.aCompleter", is(List.of("REVENUS", "CHARGES", "EPARGNE"))))
 				.andExpect(jsonPath("$.effaceLe", is("2027-06-24")));
 		mvc.perform(corps(put(DOSSIERS + "/" + id + "/financement"), FINANCEMENT.formatted(4).replace("20}", "30}")).cookie(cliente))
 				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.champs.dureeAns", containsString("25 ans")));

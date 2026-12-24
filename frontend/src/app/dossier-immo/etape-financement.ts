@@ -2,7 +2,7 @@ import { Component, computed, input, linkedSignal, output } from '@angular/core'
 import { eurosAuCentime } from '../livret-a/parametres';
 import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
 import { STYLE_SIMULATEUR } from '../simulateurs/style-simulateur';
-import { ChampSaisie, MONTANT_INVALIDE, montantSaisi } from './champs';
+import { ChampSaisie, MONTANT_INVALIDE, montantSaisi, saisieModifiee } from './champs';
 import { Dossier, ORIGINES_APPORT, OrigineApport, texteMontant } from './dossier-immo';
 
 const DUREE_INVALIDE = 'Indiquez une durée en années, de 10 à 25';
@@ -57,6 +57,7 @@ export class EtapeFinancement {
     const montant = total === null ? 0 : total - (montantSaisi(this.apport()) ?? 0);
     return montant > 0 ? montant : null;
   });
+  readonly modifiee = saisieModifiee(() => this.dossier(), () => [this.apport(), this.duree(), [...this.origines()].sort()]);
 
   protected basculer(code: OrigineApport): void {
     this.origines.update((o) => (o.includes(code) ? o.filter((c) => c !== code) : [...o, code]));

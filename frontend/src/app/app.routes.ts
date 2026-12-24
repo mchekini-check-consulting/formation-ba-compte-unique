@@ -4,6 +4,7 @@ import { MesBeneficiaires } from './beneficiaires/mes-beneficiaires';
 import { DetailCompte } from './comptes/detail-compte';
 import { MesComptes } from './comptes/mes-comptes';
 import { ConnexionPage } from './connexion-page/connexion-page';
+import type { DossierImmoPage } from './dossier-immo/dossier-immo-page';
 import { DateMetierTest } from './date-metier-test/date-metier-test';
 import { Espace } from './espace/espace';
 import { outilsDeTest } from './fonctionnalites/outils-test';
@@ -244,6 +245,7 @@ const PAGES_DE_L_ESPACE: Routes = [
   {
     path: 'dossier-pret-immobilier',
     loadComponent: () => import('./dossier-immo/dossier-immo-page').then((m) => m.DossierImmoPage),
+    canDeactivate: [(page: DossierImmoPage) => page.peutQuitter()],
     data: ariane({ rubrique: 'Crédits', page: 'Mon dossier de prêt immobilier', retour: { libelle: 'Crédits', lien: '/espace', fragment: 'credits' } }),
   },
   // CU-363 : déclarer ses revenus et ses charges, lien « Déclarer mes revenus et mes charges » du simulateur de crédit.

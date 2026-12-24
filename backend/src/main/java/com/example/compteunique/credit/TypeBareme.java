@@ -34,7 +34,8 @@ public enum TypeBareme {
 	NOTAIRE_HONORAIRES_TRANCHE_4("Honoraires du notaire, au-delà de 60 000 €", false),
 	NOTAIRE_TVA("Honoraires du notaire, TVA", false),
 	NOTAIRE_CONTRIBUTION("Contribution de sécurité immobilière", false),
-	NOTAIRE_AUTRES_FRAIS("Notaire, autres frais", true);
+	NOTAIRE_AUTRES_FRAIS("Notaire, autres frais", true),
+	LOYERS_RECUS_COMPTES("Loyers reçus, part comptée dans les revenus d'un dossier immobilier", false);
 
 	private static final BigDecimal TROIS_MILLE = new BigDecimal("3000");
 	private static final BigDecimal SIX_MILLE = new BigDecimal("6000");

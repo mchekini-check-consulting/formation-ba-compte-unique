@@ -5,7 +5,7 @@ import { Observable, catchError, concat, map, of, switchMap, timer } from 'rxjs'
 import { eurosAuCentime } from '../livret-a/parametres';
 import { STYLE_SIMULATEUR } from '../simulateurs/style-simulateur';
 import { AchatImmo, SimulateurImmoService } from '../simulateur-immo/simulateur-immo';
-import { ChampSaisie, MONTANT_INVALIDE, montantSaisi } from './champs';
+import { ChampSaisie, MONTANT_INVALIDE, montantSaisi, saisieModifiee } from './champs';
 import { Cout, Dossier, texteMontant } from './dossier-immo';
 
 const NOTAIRE_A_SAISIR = 'Indiquez le montant donné par votre notaire, ou revenez à l’estimation';
@@ -99,6 +99,7 @@ export class EtapeCout {
     const notaire = this.notaireSaisi() ? saisi : e.etat === 'estimee' ? e.total : null;
     return prix && notaire !== null ? prix + (travaux ?? 0) + (agence ?? 0) + notaire || null : null;
   });
+  readonly modifiee = saisieModifiee(() => this.dossier(), () => [this.saisies(), this.notaireRemplace(), this.proprietaireRecent()]);
 
   protected saisir(champ: Champ, valeur: string): void {
     this.saisies.update((s) => ({ ...s, [champ]: valeur }));

@@ -30,6 +30,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 import com.example.compteunique.beneficiaire.DemandeRefusee;
 import com.example.compteunique.compte.Compte;
 import com.example.compteunique.compte.CompteService;
+import com.example.compteunique.credit.BanqueCliente.Banque;
 import com.example.compteunique.credit.DossierImmobilier.Avancement;
 import com.example.compteunique.credit.DossierImmobilier.Bien;
 import com.example.compteunique.credit.DossierImmobilier.Cout;
@@ -37,6 +38,7 @@ import com.example.compteunique.credit.DossierImmobilier.Dpe;
 import com.example.compteunique.credit.DossierImmobilier.Etape;
 import com.example.compteunique.credit.DossierImmobilier.NatureBien;
 import com.example.compteunique.credit.DossierImmobilier.OrigineApport;
+import com.example.compteunique.credit.DossiersImmobiliers.Confirmation;
 import com.example.compteunique.credit.DossiersImmobiliers.Depart;
 import com.example.compteunique.credit.DossiersImmobiliers.SaisieBien;
 import com.example.compteunique.credit.DossiersImmobiliers.SaisieCout;
@@ -74,10 +76,11 @@ class DossiersImmobiliersTest {
 	private final FraisNotaire frais = mock(FraisNotaire.class);
 	private final DateMetier dateMetier = mock(DateMetier.class);
 	private final Fonctionnalites fonctionnalites = mock(Fonctionnalites.class);
+	private final SituationsDeclarees situations = mock(SituationsDeclarees.class);
 	private final DossiersImmobiliers dossiers = new DossiersImmobiliers(comptes, depots, simulations,
 			new SimulateurImmobilier(comptes, baremes, frais, mock(BudgetCliente.class), simulations, dateMetier,
 					fonctionnalites, d("35")),
-			baremes, dateMetier, fonctionnalites);
+			situations, baremes, dateMetier, fonctionnalites);
 
 	private static BigDecimal d(String valeur) {
 		return valeur == null ? null : new BigDecimal(valeur);
@@ -145,7 +148,7 @@ class DossiersImmobiliersTest {
 
 		assertThat(v.montant()).isEqualByComparingTo("200000");
 		assertThat(v.statut()).isEqualTo("EN_PREPARATION");
-		assertThat(v.etape()).isEqualTo(Etape.RECAPITULATIF);
+		assertThat(v.etape()).isEqualTo(Etape.REVENUS);
 		assertThat(v.aCompleter()).isEmpty();
 		assertThat(v.fraisNotaireOrigine()).isEqualTo(OrigineFrais.SAISIS);
 		assertThat(v.messageUsure()).isNull();
@@ -360,6 +363,48 @@ class DossiersImmobiliersTest {
 	}
 
 	@Test
+	@DisplayName("Dernier dossier supprimé : la situation est gardée jusqu'à une date annoncée, ou effacée après 12 mois")
+	void messageDeSuppression() {
+		assertThat(dossiers.commencer(JETON, null).messageSuppression()).isNull();
+		when(situations.effaceeLe(CLIENTE)).thenReturn(LocalDate.of(2027, 12, 24));
+		assertThat(dossiers.consulter(JETON, 1).messageSuppression()).contains("est gardée jusqu'au 24/12/2027");
+		when(situations.effaceeLe(CLIENTE)).thenReturn(JOUR);
+		assertThat(dossiers.consulter(JETON, 1).messageSuppression()).contains("sera aussi effacée");
+		DossierImmobilier dossier = depots.verrouiller(1L, CLIENTE).orElseThrow();
+		when(depots.findByCustomerIdOrderByIdDesc(CLIENTE)).thenReturn(List.of(dossier, dossier));
+		assertThat(dossiers.consulter(JETON, 1).messageSuppression()).isNull();
+	}
+
+	@Test
+	@DisplayName("Confirmation : case à cocher, étapes complètes, soldes suffisants et dernière version de la situation")
+	void confirmation() {
+		Vue v = finance(chiffre(cherche(NatureBien.ANCIEN, UsageBien.RESIDENCE_PRINCIPALE), cout("250000", "20120")), "70120", "20");
+		when(situations.version(CLIENTE)).thenReturn(3L);
+		for (Long version : new Long[] { 2L, null }) {
+			assertThatThrownBy(() -> dossiers.confirmer(JETON, 1, new Confirmation(v.version(), version, true), Banque.ILLISIBLE))
+					.hasMessage(SituationsDeclarees.VERSION_DEPASSEE);
+		}
+		assertThat(champs(() -> dossiers.confirmer(JETON, 1, new Confirmation(v.version(), 3L, false), Banque.ILLISIBLE)))
+				.containsOnlyKeys("exact");
+		when(situations.aCompleter(any())).thenReturn(List.of(Etape.CHARGES));
+		assertThatThrownBy(() -> dossiers.confirmer(JETON, 1, new Confirmation(v.version(), 3L, true), Banque.ILLISIBLE))
+				.hasMessage(DossiersImmobiliers.CONFIRMATION_IMPOSSIBLE);
+		when(situations.aCompleter(any())).thenReturn(List.of());
+		when(situations.soldeInsuffisant(any(), any())).thenReturn(true, false);
+		assertThatThrownBy(() -> dossiers.confirmer(JETON, 1, new Confirmation(v.version(), 3L, true), Banque.ILLISIBLE))
+				.hasMessage(DossiersImmobiliers.SOLDE_INSUFFISANT);
+
+		Vue confirme = dossiers.confirmer(JETON, 1, new Confirmation(v.version(), 3L, true), Banque.ILLISIBLE).dossier();
+		assertThat(confirme.confirmeLe()).isEqualTo("2026-12-24T10:00:00+01:00");
+		assertThat(confirme.statut()).isEqualTo("EN_PREPARATION");
+		when(situations.version(CLIENTE)).thenReturn(4L);
+		assertThat(dossiers.consulter(JETON, 1)).satisfies(d -> {
+			assertThat(d.confirmeLe()).isNull();
+			assertThat(d.confirmationARefaire()).isTrue();
+		});
+	}
+
+	@Test
 	@DisplayName("Interrupteur désactivé ou non réglé : toutes les demandes sont refusées, rien n'est lu")
 	void interrupteur() {
 		for (Map<String, Boolean> etats : List.of(Map.of("demande-credit-immo", false), Map.<String, Boolean>of())) {
@@ -367,6 +412,8 @@ class DossiersImmobiliersTest {
 			for (Runnable demande : List.<Runnable>of(() -> dossiers.accueil(JETON), () -> dossiers.commencer(JETON, null),
 					() -> dossiers.consulter(JETON, 1), () -> dossiers.decrire(JETON, 1, null),
 					() -> dossiers.chiffrer(JETON, 1, null), () -> dossiers.financer(JETON, 1, null),
+					() -> dossiers.consulterSituation(JETON, 1, Banque.ILLISIBLE),
+					() -> dossiers.confirmer(JETON, 1, new Confirmation(1L, 0L, true), Banque.ILLISIBLE),
 					() -> dossiers.supprimer(JETON, 1))) {
 				assertThatThrownBy(demande::run).hasMessage(DossiersImmobiliers.INDISPONIBLE);
 			}

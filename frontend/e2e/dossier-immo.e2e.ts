@@ -8,11 +8,25 @@ const VIDE = {
   cout: { prix: null as number | null, travaux: null, fraisAgence: null, fraisNotaire: null as number | null, proprietaireRecent: null }, fraisNotaireOrigine: null as string | null,
   coutTotal: null as number | null, apport: null as number | null, origines: [] as string[], dureeAns: null as number | null, montant: null as number | null,
   messageDateLimite: null as string | null, messageUsure: null as string | null, compteRequis: null,
+  confirmeLe: null as string | null, confirmationARefaire: false, messageSuppression: 'Votre situation (revenus, crédits, épargne et foyer) est gardée jusqu’au 24/12/2027 pour un prochain projet, puis effacée.',
+};
+const RIEN = { le: null, aVerifier: false };
+const SITUATION = {
+  version: 0, annee: 2026,
+  revenus: { declaration: RIEN, salaires: [], primes: {}, independant: {}, pensionsRecues: null, loyersRecus: null },
+  charges: { declaration: RIEN, aucunCredit: null, credits: [], loyerActuel: null, loyerCompte: false, pensionVersee: null },
+  epargne: { declaration: RIEN, epargnes: [], comptes: [{ cle: 'COMPTE_COURANT:12', type: 'COMPTE_COURANT', reference: 'FR76 •••• •••• •••• 1234', solde: 1240.5, utilise: 0 }], perPropose: true, adultes: null, enfants: null },
+  creditsBanque: [{ reference: '12', montant: 10000, mensualite: 193.51 }], messageCredits: null, messageComptes: null, premierRemboursement: '2027-04-24',
+  calcul: { salaires: 4500, primes: 200, primesAEtudier: false, independant: 0, independantAEtudier: false, pensionsRecues: 0, loyersRecus: 600, loyersComptes: 420, partLoyersPct: 70, pensionVersee: 0, revenus: 5120, mensualite: 1240.99, credits: 393.51, loyer: 0, tauxEffortPct: 35.93 },
+  seuilPct: 35, messageEffort: 'Votre taux d’effort dépasse 35 %, le repère utilisé par les banques. Vous pouvez continuer votre dossier. Un apport plus élevé ou une durée plus longue peut le faire baisser. Une durée plus longue augmente le coût total.', aCalculer: null,
+  rappelConso: { revenusNets: 3200, loyerOuCreditImmobilier: 700, creditsEnCours: 150, declareeLe: '2026-11-02T10:00:00+01:00' },
 };
 
 async function serveur(page: Page, connectee = () => true) {
   let dossier = structuredClone(VIDE);
   let existe = false;
+  let situation = structuredClone(SITUATION) as Record<string, unknown>;
+  const le = { le: VIDE.modifieLe, aVerifier: false };
   await page.route('**/api/**', (r) => r.fulfill({ status: 404 }));
   await page.route('**/api/backend/fonctionnalites', (r) => r.fulfill({ status: 200, json: { 'demande-credit-immo': true, 'simulateur-credit-immo': true } }));
   for (const adresse of ['**/api/backend/connexion/session', '**/api/backend/connexion/session/activite']) {
@@ -27,20 +41,39 @@ async function serveur(page: Page, connectee = () => true) {
     return r.fulfill({ status: 200, json: { dossiers: existe ? [{ id: 7, natureBien: 'ANCIEN', commune: null, prix: null, modifieLe: VIDE.modifieLe, effaceLe: VIDE.effaceLe, dateLimite: null }] : [], simuleeLe: null, compteRequis: null, departements: [{ code: '33', nom: 'Gironde' }] } });
   });
   await page.route('**/api/backend/dossiers-credit-immo/7', (r) => r.fulfill({ status: 200, json: dossier }));
-  await page.route('**/api/backend/dossiers-credit-immo/7/*', (r) => {
+  await page.route('**/api/backend/dossiers-credit-immo/7/**', (r) => {
     const corps = r.request().postDataJSON();
     const etape = r.request().url().split('/').pop();
+    if (etape === 'situation') {
+      return r.fulfill({ status: 200, json: situation });
+    }
     dossier = { ...dossier, version: dossier.version + 1 };
     if (etape === 'projet') {
       dossier = { ...dossier, bien: corps.bien, etape: 'COUT', aCompleter: ['COUT', 'FINANCEMENT'], messageDateLimite: 'Votre date limite est dans moins de 30 jours. Prévenez votre notaire : il peut demander un délai supplémentaire au vendeur.' };
     } else if (etape === 'cout') {
       dossier = { ...dossier, cout: { ...corps.cout, fraisNotaire: 20119.95 }, fraisNotaireOrigine: 'ESTIMES', coutTotal: 270119.95, etape: 'FINANCEMENT', aCompleter: ['FINANCEMENT'] };
+    } else if (['revenus', 'charges', 'epargne'].includes(etape!)) {
+      const [suite, reste] = { revenus: ['CHARGES', ['CHARGES', 'EPARGNE']], charges: ['EPARGNE', ['EPARGNE']], epargne: ['RECAPITULATIF', []] }[etape as 'revenus'] as [string, string[]];
+      const avecIds = (l: object[] | undefined, plus: object) => l?.map((e, i) => ({ ...e, id: i + 1, ...plus }));
+      const partie = {
+        revenus: { ...corps, declaration: le }, charges: { ...corps, credits: avecIds(corps.credits, { finitAvant: false }), loyerCompte: false, declaration: le },
+        epargne: { ...corps, epargnes: avecIds(corps.epargnes, {}), comptes: SITUATION.epargne.comptes, perPropose: true, declaration: le },
+      }[etape as 'revenus'];
+      situation = { ...situation, version: (situation['version'] as number) + 1, [etape!]: partie };
+      dossier = { ...dossier, etape: suite, aCompleter: reste };
+      return r.fulfill({ status: 200, json: { dossier, situation } });
+    } else if (etape === 'confirmation') {
+      dossier = { ...dossier, version: dossier.version - 1, confirmeLe: VIDE.modifieLe };
+      return r.fulfill({ status: 200, json: { dossier, situation } });
     } else {
-      dossier = { ...dossier, apport: corps.apport, origines: corps.origines, dureeAns: corps.dureeAns, montant: 200000, etape: 'RECAPITULATIF', aCompleter: [], messageUsure: 'Aux taux du jour et avec une caution, le TAEG estimé dépasse le taux maximum autorisé. Vous pouvez continuer votre dossier.' };
+      dossier = { ...dossier, apport: corps.apport, origines: corps.origines, dureeAns: corps.dureeAns, montant: 200000, etape: 'REVENUS', aCompleter: ['REVENUS', 'CHARGES', 'EPARGNE'], messageUsure: 'Aux taux du jour et avec une caution, le TAEG estimé dépasse le taux maximum autorisé. Vous pouvez continuer votre dossier.' };
     }
     return r.fulfill({ status: 200, json: dossier });
   });
 }
+
+const decouverte = (page: Page) =>
+  page.route('**/api/backend/decouverte-credit-immo', (r) => r.fulfill({ status: 200, json: { version: '1', versionDu: '2026-12-24', creeLe: '2026-12-24', avertissement: null, parties: [], exemple: null, exempleIndisponible: '', informations: [], engagement: '' } }));
 
 /** Tabulation jusqu'à l'élément voulu : prouve qu'il est atteignable au clavier, dans l'ordre de la page. */
 async function tabuler(page: Page, test: string) {
@@ -105,16 +138,64 @@ for (const largeur of [320, 768, 1280]) {
     await cadre('3-financement');
     await page.keyboard.press('Enter');
 
+    // CU-602 : revenus, crédits et logement, épargne et foyer, puis confirmation.
+    const titre = page.locator('[data-test="titre-etape"]');
+    const taper = async (champ: string, texte: string) => {
+      await tabuler(page, champ);
+      await page.keyboard.type(texte);
+    };
+    const presser = async (champ: string, touche = 'Enter') => {
+      await tabuler(page, champ);
+      await page.keyboard.press(touche);
+    };
+    await expect(titre).toHaveText('Mes revenus');
+    await presser('ajouter-salaire');
+    await expect(page.locator('[id="salaires-0-montant"]')).toBeFocused();
+    await taper('salaires-0-montant', '4500');
+    await taper('salaires-0-contrat', 'CDI');
+    await taper('salaires-0-debut', '02092019');
+    await taper('primes-2025', '3000');
+    await taper('loyersRecus', '600');
+    await cadre('4-revenus');
+    await presser('continuer');
+    await expect(titre).toHaveText('Mes crédits et mon logement');
+    await presser('ajouter-credit');
+    await expect(page.locator('[id="credits-0-type"]')).toBeFocused();
+    await taper('credits-0-type', 'Crédit auto');
+    await taper('credits-0-mensualite', '200');
+    await taper('credits-0-capitalRestant', '5317,42');
+    await taper('credits-0-dateFin', '31032027');
+    await taper('credits-0-banque', 'Une banque au nom vraiment très long pour vérifier le retour à la ligne');
+    await taper('credits-0-solde', 'Non');
+    await expect(page.locator('[data-test="finit-avant-0"]')).toBeVisible();
+    await cadre('5-charges');
+    await presser('continuer');
+    await expect(titre).toHaveText('Mon épargne et mon foyer');
+    await taper('comptes-COMPTE_COURANT:12', '500');
+    await presser('ajouter-epargne');
+    await expect(page.locator('[id="epargnes-0-type"]')).toBeFocused();
+    await taper('epargnes-0-type', 'Livret');
+    await taper('epargnes-0-montant', '10000');
+    await taper('epargnes-0-utilise', '4000');
+    await taper('adultes', '2');
+    await taper('enfants', '1');
+    await cadre('6-epargne');
+    await presser('continuer');
+    await expect(page.locator('[data-test="taux-effort"]')).toContainText('35,93');
+    await cadre('7-recapitulatif');
+    await presser('exact', 'Space');
+    await presser('confirmer');
+    await expect(page.locator('[data-test="confirme"]')).toBeFocused();
     await expect(page.locator('[data-test="enregistre"]')).toBeVisible();
     await expect(page.locator('[data-test="date-limite-dossier"]')).toContainText('10 janvier 2027');
     await tabuler(page, 'supprimer');
     await page.keyboard.press('Enter');
     await expect(page.locator('[data-test="garder"]')).toBeFocused();
-    await cadre('4-recapitulatif');
+    await cadre('8-confirme');
 
     expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe('/dossier-pret-immobilier');
     const stockage = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
-    expect(stockage).not.toMatch(/Secrète|250000|70119|71[.,]5/);
+    expect(stockage).not.toMatch(/Secrète|250000|70119|71[.,]5|4500|5317/);
   });
 }
 
@@ -125,7 +206,7 @@ test('visiteuse : « Commencer mon dossier » passe par la connexion, puis ouvre
     connectee = true;
     return r.fulfill({ status: 200, json: { identifiant: '12345678' } });
   });
-  await page.route('**/api/backend/decouverte-credit-immo', (r) => r.fulfill({ status: 200, json: { version: '1', versionDu: '2026-12-24', creeLe: '2026-12-24', avertissement: null, parties: [], exemple: null, exempleIndisponible: '', informations: [], engagement: '' } }));
+  await decouverte(page);
   await page.goto('/decouvrir-pret-immobilier');
   await page.getByRole('link', { name: 'Commencer mon dossier' }).click({ timeout: 30_000 });
   await expect(page).toHaveURL(/\/connexion$/);
@@ -135,3 +216,41 @@ test('visiteuse : « Commencer mon dossier » passe par la connexion, puis ouvre
   await expect(page).toHaveURL(/\/dossier-pret-immobilier$/);
   await expect(page.locator('[data-test="de-zero"]')).toBeVisible();
 });
+
+for (const largeur of [320, 1280]) {
+  test(`${largeur} px : saisie non enregistrée, question avant de quitter la page par un lien ou la flèche « précédent »`, async ({ page }, info) => {
+    await page.setViewportSize({ width: largeur, height: 900 });
+    await serveur(page);
+    await decouverte(page);
+    await page.goto('/decouvrir-pret-immobilier');
+    await page.getByRole('link', { name: 'Commencer mon dossier' }).click({ timeout: 30_000 });
+    await page.locator('[data-test="de-zero"]').click({ timeout: 30_000 });
+    const [fenetre, commune] = [page.locator('[data-test="confirmer-sortie"]'), page.locator('#commune')];
+    await commune.fill('Bordeaux');
+
+    // Lien « Accueil » du fil d'Ariane : Échap garde la page et la saisie.
+    const accueil = page.getByRole('navigation', { name: /Ariane/ }).getByRole('link', { name: 'Accueil' });
+    await accueil.click();
+    await expect(fenetre).toBeVisible();
+    await expect(page.locator('[data-test="rester"]')).toBeFocused();
+    await page.screenshot({ path: info.outputPath('sortie.png') });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(largeur);
+    await page.keyboard.press('Tab');
+    await expect(page.locator('[data-test="quitter"]')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(fenetre).toBeHidden();
+    await expect(page).toHaveURL(/\/dossier-pret-immobilier$/);
+    await expect(commune).toHaveValue('Bordeaux');
+
+    // Flèche « précédent » du navigateur.
+    await page.evaluate(() => history.back());
+    await expect(fenetre).toBeVisible();
+    await page.locator('[data-test="rester"]').click();
+    await expect(page).toHaveURL(/\/dossier-pret-immobilier$/);
+    await expect(commune).toHaveValue('Bordeaux');
+
+    await accueil.click();
+    await page.locator('[data-test="quitter"]').click();
+    await expect(page).toHaveURL(/\/espace/);
+  });
+}

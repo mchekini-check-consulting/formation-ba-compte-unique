@@ -2,6 +2,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { AccueilDossiers, Dossier } from './dossier-immo';
+import { SaisiesEnCours } from '../session/saisies-en-cours';
+import { Situation } from './situation';
 import { DossierImmoPage } from './dossier-immo-page';
 
 const URL = '/api/backend/dossiers-credit-immo';
@@ -12,7 +14,33 @@ const VIDE: Dossier = {
   effaceLe: '2027-06-24', simuleeLe: null, fraisACompleter: false,
   bien: { avancement: null, natureBien: null, usage: null, departement: null, commune: null, surface: null, dpe: null, loyerPrevu: null, dateLimite: null },
   cout: { prix: null, travaux: null, fraisAgence: null, fraisNotaire: null, proprietaireRecent: null }, fraisNotaireOrigine: null,
-  coutTotal: null, apport: null, origines: [], dureeAns: null, montant: null, messageDateLimite: null, messageUsure: null, compteRequis: null,
+  coutTotal: null, apport: null, origines: [], dureeAns: null, montant: null, messageDateLimite: null, messageUsure: null, compteRequis: null, confirmeLe: null, confirmationARefaire: false, messageSuppression: null,
+};
+const RIEN = { le: null, aVerifier: false };
+const SITUATION: Situation = {
+  version: 0, annee: 2026,
+  revenus: { declaration: RIEN, salaires: [], primes: {}, independant: {}, pensionsRecues: null, loyersRecus: null },
+  charges: { declaration: RIEN, aucunCredit: null, credits: [], loyerActuel: null, loyerCompte: false, pensionVersee: null },
+  epargne: { declaration: RIEN, epargnes: [], comptes: [], perPropose: true, adultes: null, enfants: null },
+  creditsBanque: [], messageCredits: null, messageComptes: null, premierRemboursement: '2027-04-24',
+  calcul: { salaires: 0, primes: 0, primesAEtudier: false, independant: 0, independantAEtudier: false, pensionsRecues: 0, loyersRecus: 0, loyersComptes: 0, partLoyersPct: null, pensionVersee: 0, revenus: 0, mensualite: 1240.99, credits: 0, loyer: 0, tauxEffortPct: null },
+  seuilPct: 35, messageEffort: null, aCalculer: 'Complétez vos revenus.', rappelConso: null,
+};
+const FAITE = { le: '2026-12-24T10:00:00+01:00', aVerifier: false };
+const DECLAREE: Situation = {
+  ...SITUATION, version: 3,
+  revenus: { ...SITUATION.revenus, declaration: FAITE, salaires: [{ montant: 4500, contrat: 'CDI', debut: '2019-09-02' }], primes: { 2025: 3000 }, loyersRecus: 600 },
+  charges: {
+    declaration: FAITE, aucunCredit: false, loyerActuel: 900, loyerCompte: false, pensionVersee: 300,
+    credits: [
+      { id: 5, type: 'AUTO', mensualite: 200, capitalRestant: 5000, dateFin: '2028-06-30', banque: 'Banque A', solde: true, finitAvant: false },
+      { id: 6, type: 'TRAVAUX', mensualite: 80, capitalRestant: 300, dateFin: '2027-02-28', banque: null, solde: null, finitAvant: true },
+    ],
+  },
+  epargne: { declaration: FAITE, perPropose: true, adultes: 2, enfants: 1, epargnes: [{ id: 9, type: 'PER', montant: 8000, utilise: 3000 }], comptes: [{ cle: 'COMPTE_COURANT:12', type: 'COMPTE_COURANT', reference: 'FR76', solde: 1240.5, utilise: 1000 }] },
+  creditsBanque: [{ reference: '12', montant: 10000, mensualite: 193.51 }],
+  calcul: { salaires: 4500, primes: 250, primesAEtudier: true, independant: 100, independantAEtudier: true, pensionsRecues: 50, loyersRecus: 600, loyersComptes: 420, partLoyersPct: 70, pensionVersee: 300, revenus: 5020, mensualite: 1240.99, credits: 273.51, loyer: 0, tauxEffortPct: 36.17 },
+  messageEffort: 'Votre taux d’effort dépasse 35 %. Vous pouvez continuer.', aCalculer: null,
 };
 const BIEN = { ...VIDE.bien, avancement: 'JE_CHERCHE' as const, natureBien: 'ANCIEN' as const, usage: 'RESIDENCE_PRINCIPALE' as const, departement: '33' };
 const COUT: Dossier = { ...VIDE, version: 2, etape: 'COUT', aCompleter: ['COUT', 'FINANCEMENT'], bien: BIEN };
@@ -40,9 +68,14 @@ async function ouvrir(accueil: Partial<AccueilDossiers> = {}, dossier?: Dossier)
     await rafraichir();
   };
   const saisir = async (nom: string, valeur: string) => {
-    const champ = page.querySelector<HTMLInputElement | HTMLSelectElement>(`#${nom}`)!;
+    const champ = page.querySelector<HTMLInputElement | HTMLSelectElement>(`[id="${nom}"]`)!;
     champ.value = valeur;
     champ.dispatchEvent(new Event(champ.tagName === 'SELECT' ? 'change' : 'input'));
+    await rafraichir();
+  };
+  /** Répond à la lecture de la situation. */
+  const situer = async (situation: Situation) => {
+    http.expectOne(`${URL}/7/situation`).flush(situation);
     await rafraichir();
   };
   /** Envoie le formulaire ouvert et, si une réponse est donnée, renvoie le corps reçu par le serveur. */
@@ -60,7 +93,7 @@ async function ouvrir(accueil: Partial<AccueilDossiers> = {}, dossier?: Dossier)
     http.expectOne(`${URL}/7`).flush(dossier);
   }
   await rafraichir();
-  return { page, http, el, texte, clic, saisir, envoyer, rafraichir };
+  return { page, http, el, texte, clic, saisir, envoyer, situer, rafraichir, composant: fixture.componentInstance };
 }
 
 // CU-600 : page du dossier de prêt immobilier.
@@ -168,7 +201,7 @@ describe('Mon dossier de prêt immobilier', () => {
   });
 
   it('étape 3 : origines, montant du prêt, puis récapitulatif « En préparation »', async () => {
-    const { page, texte, el, saisir, envoyer, clic } = await ouvrir({}, FINANCEMENT);
+    const { page, texte, el, saisir, envoyer, clic, situer } = await ouvrir({}, FINANCEMENT);
     expect(el('origines')).toBeNull();
     await saisir('apport', '70120');
     await saisir('dureeAns', '20');
@@ -178,11 +211,11 @@ describe('Mon dossier de prêt immobilier', () => {
     await clic('titre-etape');
     expect(texte('montant-pret')).toContain('200 000,00 €');
     expect(await envoyer('financement', { ...COMPLET, messageUsure: 'Vous pouvez continuer votre dossier.' })).toEqual({ version: 3, apport: 70120, origines: ['EPARGNE', 'VENTE'], dureeAns: 20 });
+    await situer(SITUATION);
     expect(texte('montant')).toBe('200 000,00 €');
     expect(texte('recap-pret')).toContain('mon épargne, la vente d’un bien');
     expect(texte('recap-projet')).toContain('33 Gironde');
     expect(texte('message-usure')).toContain('Vous pouvez continuer');
-    expect(texte('enregistre')).toBe('Votre dossier est enregistré. La suite sera bientôt disponible.');
     expect(page.textContent).not.toMatch(/accord(é|ée)\b|garanti\b|refusé/i);
 
     await clic('aller-COUT');
@@ -218,6 +251,7 @@ describe('Mon dossier de prêt immobilier', () => {
     const { page, http, texte, el, clic } = await ouvrir({ dossiers: [resume(COMPLET), resume(autre)] });
     expect(page.querySelectorAll('[data-test="reprendre"]')).toHaveLength(2);
     expect(texte('liste')).toContain('Lyon');
+    expect(texte('liste')).toContain('Sera effacé le 24 juin 2027 sans modification de votre part.');
     expect(el('depart')).toBeNull();
     await clic('autre-projet');
     await clic('de-zero');
@@ -240,11 +274,249 @@ describe('Mon dossier de prêt immobilier', () => {
   });
 
   it('compte clôturé : dossier en lecture, suppression possible', async () => {
-    const { el, texte } = await ouvrir({}, { ...COUT, compteRequis: 'Un compte courant ouvert est nécessaire.' });
+    const { el, texte, situer } = await ouvrir({}, { ...COUT, compteRequis: 'Un compte courant ouvert est nécessaire.' });
+    await situer(SITUATION);
     expect(texte('compte-requis')).toContain('lire ou supprimer');
     expect(el('formulaire')).toBeNull();
     expect(el('recap-pret')).not.toBeNull();
     expect(el('supprimer')).not.toBeNull();
+  });
+
+  it('étape 4 : salaires ajoutés et retirés, années, moyennes ; erreurs reliées ; rappel du crédit conso', async () => {
+    const { page, el, texte, clic, saisir, envoyer, situer, http, rafraichir } = await ouvrir({}, { ...COMPLET, etape: 'REVENUS', aCompleter: ['REVENUS', 'CHARGES', 'EPARGNE'] });
+    await situer({ ...SITUATION, rappelConso: { revenusNets: 3200, loyerOuCreditImmobilier: 700, creditsEnCours: 150, declareeLe: '2026-11-02T10:00:00+01:00' } });
+    expect(texte('rappel-conso')).toContain('2 novembre 2026');
+    expect(texte('rappel-conso')).toContain('3 200,00 € par mois (revenus déclarés après impôt)');
+    await clic('ajouter-salaire');
+    expect(document.activeElement?.id).toBe('salaires-0-montant');
+    await clic('ajouter-salaire');
+    await clic('retirer-salaire-1');
+    expect(document.activeElement).toBe(el('ajouter-salaire'));
+    await saisir('salaires-0-montant', 'abc');
+    await saisir('salaires-0-debut', '45/01/2019');
+    await saisir('primes-2025', 'x');
+    el('formulaire')!.dispatchEvent(new Event('submit'));
+    await rafraichir();
+    http.expectNone(`${URL}/7/situation/revenus`);
+    expect([...page.querySelectorAll('[aria-invalid="true"]')].map((e) => e.id)).toEqual(['salaires-0-montant', 'salaires-0-debut', 'primes-2025']);
+
+    await saisir('salaires-0-montant', '4 500');
+    await saisir('salaires-0-contrat', 'CDI');
+    await saisir('salaires-0-debut', '02/09/2019');
+    await saisir('primes-2025', '3000');
+    await saisir('independant-2023', '42000');
+    await saisir('loyersRecus', '600');
+    const corps = await envoyer('situation/revenus', { dossier: { ...COMPLET, version: 5, etape: 'CHARGES', aCompleter: ['CHARGES', 'EPARGNE'] }, situation: DECLAREE });
+    expect(corps).toEqual({
+      version: 4, versionSituation: 0, salaires: [{ montant: 4500, contrat: 'CDI', debut: '2019-09-02' }], primes: { 2025: 3000, 2024: null },
+      independant: { 2025: null, 2024: null, 2023: 42000 }, pensionsRecues: null, loyersRecus: 600,
+    });
+    expect(texte('titre-etape')).toBe('Mes crédits et mon logement');
+  });
+
+  it('étape 5 : crédits de la banque affichés, crédits déclarés, « aucun crédit », loyer expliqué', async () => {
+    const { page, el, texte, clic, saisir, envoyer, situer, rafraichir } = await ouvrir({}, { ...COMPLET, etape: 'CHARGES', aCompleter: ['CHARGES'] });
+    await situer({ ...DECLAREE, messageCredits: 'Lecture impossible. Vous pouvez continuer.' });
+    expect(texte('message-credits')).toContain('Vous pouvez continuer');
+    expect(texte('credits-banque')).toContain('193,51 € par mois');
+    expect(texte('reprise')).toContain('24 décembre 2026');
+    expect(el('finit-avant-0')).toBeNull();
+    expect(texte('finit-avant-1')).toContain('Se termine avant votre prêt');
+    expect(page.querySelector('#loyerActuel-aide')!.textContent).toContain('n’est donc pas compté');
+    expect(page.querySelector<HTMLSelectElement>('[id="credits-1-solde"]')!.value).toBe('');
+    await saisir('credits-1-solde', 'non');
+    await clic('retirer-credit-0');
+    await clic('ajouter-credit');
+    await saisir('credits-1-dateFin', '99/99/2030');
+    await saisir('credits-1-mensualite', '-3');
+    el('formulaire')!.dispatchEvent(new Event('submit'));
+    await rafraichir();
+    expect([...page.querySelectorAll('[aria-invalid="true"]')].map((e) => e.id)).toEqual(['credits-1-mensualite', 'credits-1-dateFin']);
+    await clic('retirer-credit-1');
+    expect(await envoyer('situation/charges', { message: 'x', champs: { credits: 'Ajoutez vos crédits' } }, 400)).toEqual({
+      version: 4, versionSituation: 3, aucunCredit: false, loyerActuel: 900, pensionVersee: 300,
+      credits: [{ id: 6, type: 'TRAVAUX', mensualite: 80, capitalRestant: 300, dateFin: '2027-02-28', banque: null, solde: false }],
+    });
+    expect(document.activeElement).toBe(el('aucun-credit'));
+    el('aucun-credit')!.dispatchEvent(new Event('change'));
+    await rafraichir();
+    expect(el('ajouter-credit')).toBeNull();
+    const corps = await envoyer('situation/charges', { message: 'Votre situation a été modifiée ailleurs.', champs: {} }, 412) as { aucunCredit: boolean; credits: object[] };
+    expect([corps.aucunCredit, corps.credits]).toEqual([true, []]);
+    expect(texte('message')).toContain('modifiée ailleurs');
+    expect(el('derniere-version')).not.toBeNull();
+  });
+
+  it('étape 6 : comptes avec leur solde, PER selon le projet, foyer', async () => {
+    const { page, el, texte, clic, saisir, envoyer, situer, rafraichir } = await ouvrir({}, { ...COMPLET, etape: 'EPARGNE', aCompleter: ['EPARGNE'] });
+    await situer({ ...DECLAREE, messageComptes: 'Comptes illisibles.', epargne: { ...DECLAREE.epargne, declaration: { le: '2025-11-01T10:00:00+01:00', aVerifier: true } } });
+    expect(texte('a-verifier')).toContain('1er novembre 2025');
+    expect(texte('message-comptes')).toBe('Comptes illisibles.');
+    expect(page.querySelector('[id="comptes-COMPTE_COURANT:12-aide"]')!.textContent!.replace(/\s/g, ' ')).toBe('Solde : 1 240,50 €');
+    await clic('ajouter-epargne');
+    await clic('retirer-epargne-1');
+    const montant = page.querySelector<HTMLInputElement>('[id="comptes-COMPTE_COURANT:12"]')!;
+    montant.value = 'abc';
+    montant.dispatchEvent(new Event('input'));
+    el('formulaire')!.dispatchEvent(new Event('submit'));
+    await rafraichir();
+    expect(document.activeElement).toBe(montant);
+    montant.value = '500';
+    montant.dispatchEvent(new Event('input'));
+    await saisir('epargnes-0-utilise', '');
+    await saisir('enfants', 'deux');
+    expect(await envoyer('situation/epargne', { dossier: { ...COMPLET, version: 7 }, situation: DECLAREE })).toEqual({
+      version: 4, versionSituation: 3, comptes: [{ cle: 'COMPTE_COURANT:12', utilise: 500 }], epargnes: [{ id: 9, type: 'PER', montant: 8000, utilise: null }], adultes: 2, enfants: null,
+    });
+    expect(texte('titre-etape')).toBe('Récapitulatif');
+
+    TestBed.resetTestingModule();
+    const secondaire = await ouvrir({}, { ...COMPLET, etape: 'EPARGNE' });
+    await secondaire.situer({ ...SITUATION, epargne: { ...SITUATION.epargne, perPropose: false } });
+    expect(secondaire.texte('sans-per')).toContain('résidence principale');
+    await secondaire.clic('ajouter-epargne');
+    expect([...secondaire.page.querySelectorAll('[id="epargnes-0-type"] option')].map((o) => (o as HTMLOptionElement).value)).not.toContain('PER');
+  });
+
+  it('récapitulatif : revenus comptés, taux d’effort et confirmation datée, à refaire après un changement', async () => {
+    const { page, http, el, texte, situer, rafraichir } = await ouvrir({}, { ...COMPLET, confirmationARefaire: true });
+    await situer(DECLAREE);
+    for (const t of ['250,00 €(à étudier)', '420,00 € comptés (70 %)', '- 300,00 €', '5 020,00 €']) {
+      expect(texte('recap-revenus')).toContain(t);
+    }
+    expect(texte('recap-charges')).toContain('soldé avec ce projet, non compté');
+    expect(texte('recap-charges')).toContain('se termine avant votre prêt');
+    expect(texte('recap-charges')).toContain('non compté : résidence principale');
+    expect(texte('recap-epargne')).toContain('2 adultes, 1 enfant à charge');
+    expect(texte('recap-epargne')).toContain('3 000,00 € à utiliser');
+    expect(texte('taux-effort')).toBe('36,17 %');
+    expect(texte('message-effort')).toContain('Vous pouvez continuer');
+    expect(page.textContent).not.toMatch(/accord(é|ée)\b|garanti\b|refus/i);
+    expect(texte('a-refaire')).toContain('à refaire');
+    expect(el('enregistre')).toBeNull();
+
+    const confirmer = async (reponse: object, statut = 200) => {
+      el('confirmation')!.dispatchEvent(new Event('submit'));
+      await rafraichir();
+      const demande = http.expectOne({ method: 'POST', url: `${URL}/7/confirmation` });
+      demande.flush(reponse, statut === 200 ? undefined : { status: statut, statusText: 'Refus' });
+      await rafraichir();
+      return demande.request.body;
+    };
+    expect(await confirmer({ message: 'x', champs: { exact: 'Cochez cette case' } }, 400)).toEqual({ version: 4, versionSituation: 3, exact: false });
+    expect(document.activeElement).toBe(el('exact'));
+    el('exact')!.dispatchEvent(new Event('change'));
+    expect(await confirmer({ dossier: { ...COMPLET, confirmeLe: '2026-12-24T11:00:00+01:00' }, situation: DECLAREE })).toMatchObject({ exact: true });
+    expect(texte('confirme')).toContain('24 décembre 2026');
+    expect(texte('enregistre')).toBe('Votre dossier est enregistré. La suite sera bientôt disponible.');
+    expect(texte('statut')).toContain('En préparation');
+  });
+
+  it('taux « À calculer » avec sa raison ; situation illisible : message et nouvel essai ; suppression du dernier dossier', async () => {
+    const recap = await ouvrir({}, { ...COMPLET, aCompleter: ['REVENUS'], messageSuppression: 'Votre situation est gardée jusqu’au 24/12/2027.' });
+    await recap.situer(SITUATION);
+    expect(recap.texte('taux-effort')).toBe('À calculer');
+    expect(recap.texte('a-calculer')).toBe('Complétez vos revenus.');
+    expect(recap.texte('a-completer')).toContain('« Mes revenus »');
+    expect(recap.el('confirmation')).toBeNull();
+    await recap.clic('supprimer');
+    expect(recap.texte('confirmer-suppression')).toContain('gardée jusqu’au 24/12/2027');
+
+    TestBed.resetTestingModule();
+    const panne = await ouvrir({}, { ...COMPLET, etape: 'REVENUS' });
+    panne.http.expectOne(`${URL}/7/situation`).flush('', { status: 500, statusText: 'Panne' });
+    await panne.rafraichir();
+    expect(panne.texte('message')).toContain('Réessayez');
+    await panne.clic('reessayer');
+    panne.http.expectOne(`${URL}/7`).flush({ ...COMPLET, etape: 'REVENUS' });
+    await panne.rafraichir();
+    await panne.situer(DECLAREE);
+    expect(panne.el('formulaire')).not.toBeNull();
+  });
+
+  it('saisie non enregistrée : question avant une autre étape ou « Mes dossiers » ; Rester et Échap gardent la saisie', async () => {
+    const { page, http, el, texte, clic, saisir, rafraichir } = await ouvrir({}, FINANCEMENT);
+    const apport = () => page.querySelector<HTMLInputElement>('#apport')!;
+    await saisir('apport', '70120');
+    for (const bouton of ['precedent', 'aller-PROJET', 'mes-dossiers']) {
+      el(bouton)!.focus();
+      await clic(bouton);
+      expect(texte('confirmer-sortie')).toContain('Vos dernières réponses ne sont pas enregistrées. Voulez-vous quitter cette étape ?');
+      expect(document.activeElement).toBe(el('rester'));
+      for (const touche of [{ key: 'Tab' }, { key: 'Tab', shiftKey: true }]) {
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { ...touche, bubbles: true, cancelable: true }));
+      }
+      expect(document.activeElement).toBe(el('rester'));
+      if (bouton === 'precedent') {
+        await clic('rester');
+      } else {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        await rafraichir();
+      }
+      expect(el('confirmer-sortie')).toBeNull();
+      expect(document.activeElement).toBe(el(bouton));
+      expect(texte('titre-etape')).toBe('Apport et durée');
+      expect(apport().value).toBe('70120');
+    }
+    http.expectNone(URL);
+    await clic('precedent');
+    await clic('quitter');
+    expect(texte('titre-etape')).toBe('Coût et frais');
+    expect(el('confirmer-sortie')).toBeNull();
+  });
+
+  it('sans modification, ou valeur remise comme avant : aucune question ; après un refus du serveur, la question reste posée', async () => {
+    const { el, texte, clic, saisir } = await ouvrir({}, FINANCEMENT);
+    await saisir('apport', '5');
+    await saisir('apport', '');
+    await clic('precedent');
+    expect(el('confirmer-sortie')).toBeNull();
+    expect(texte('titre-etape')).toBe('Coût et frais');
+    TestBed.resetTestingModule();
+    const refuse = await ouvrir({}, FINANCEMENT);
+    await refuse.saisir('dureeAns', '30');
+    await refuse.envoyer('financement', { message: 'x', champs: { dureeAns: 'De 10 à 25 ans' } }, 400);
+    await refuse.clic('precedent');
+    expect(refuse.el('confirmer-sortie')).not.toBeNull();
+  });
+
+  it('chaque étape de la situation repère une modification, et seulement une modification', async () => {
+    for (const [etape, champ, valeur] of [['REVENUS', 'primes-2024', '10'], ['CHARGES', 'loyerActuel', '1'], ['EPARGNE', 'enfants', '3']] as const) {
+      TestBed.resetTestingModule();
+      const { el, clic, saisir, situer } = await ouvrir({}, { ...COMPLET, etape });
+      await situer(DECLAREE);
+      await saisir(champ, valeur);
+      await clic('precedent');
+      expect(el('confirmer-sortie'), etape).not.toBeNull();
+      await clic('quitter');
+      expect(el('confirmer-sortie'), etape).toBeNull();
+      await clic('mes-dossiers');
+      expect(el('confirmer-sortie'), etape).toBeNull();
+    }
+  });
+
+  it('lien qui quitte la page : la sortie attend la réponse ; session fermée : jamais bloquée ; onglet fermé : avertissement du navigateur', async () => {
+    const { composant, clic, saisir, el, rafraichir } = await ouvrir({}, VIDE);
+    const fermer = () => {
+      const evenement = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(evenement);
+      return evenement.defaultPrevented;
+    };
+    const saisies = TestBed.inject(SaisiesEnCours);
+    saisies.sessionOuverte('12345678');
+    expect(await composant.peutQuitter()).toBe(true);
+    expect(fermer()).toBe(false);
+    await saisir('commune', 'Bordeaux');
+    expect(fermer()).toBe(true);
+    for (const [bouton, attendu] of [['rester', false], ['quitter', true]] as const) {
+      const reponse = composant.peutQuitter();
+      await rafraichir();
+      await clic(bouton);
+      expect(await reponse).toBe(attendu);
+    }
+    saisies.sessionFermee();
+    expect(composant.peutQuitter()).toBe(true);
+    expect(el('confirmer-sortie')).toBeNull();
   });
 
   it('interrupteur désactivé ou panne : message et bouton Réessayer', async () => {

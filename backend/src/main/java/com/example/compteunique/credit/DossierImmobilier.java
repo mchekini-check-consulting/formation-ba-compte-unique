@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -25,6 +27,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
+import jakarta.persistence.MapKeyColumn;
 import jakarta.persistence.Table;
 
 /** CU-600 : dossier de prêt immobilier en préparation (V77), rempli étape par étape. */
@@ -37,7 +40,7 @@ public class DossierImmobilier {
 
 	/** Étapes du dossier, dans l'ordre de l'écran. */
 	public enum Etape {
-		PROJET, COUT, FINANCEMENT, RECAPITULATIF;
+		PROJET, COUT, FINANCEMENT, REVENUS, CHARGES, EPARGNE, RECAPITULATIF;
 
 		Etape suivante() {
 			return values()[Math.min(ordinal() + 1, values().length - 1)];
@@ -151,6 +154,34 @@ public class DossierImmobilier {
 	@Column(name = "efface_le", nullable = false)
 	private LocalDate effaceLe;
 
+	/** CU-602 : « Ce crédit sera soldé avec ce projet », par crédit déclaré ; absent : question pas encore posée. */
+	@ElementCollection
+	@CollectionTable(schema = "credit", name = "credit_dossier", joinColumns = @JoinColumn(name = "dossier_id"))
+	@MapKeyColumn(name = "credit_id")
+	@Column(name = "solde", nullable = false)
+	private Map<Long, Boolean> creditsSoldes = new HashMap<>();
+
+	@ElementCollection
+	@CollectionTable(schema = "credit", name = "epargne_dossier", joinColumns = @JoinColumn(name = "dossier_id"))
+	@MapKeyColumn(name = "epargne_id")
+	@Column(name = "montant", nullable = false, precision = 12, scale = 2)
+	private Map<Long, BigDecimal> epargnesUtilisees = new HashMap<>();
+
+	@ElementCollection
+	@CollectionTable(schema = "credit", name = "compte_dossier", joinColumns = @JoinColumn(name = "dossier_id"))
+	@MapKeyColumn(name = "compte", length = 80)
+	@Column(name = "montant", nullable = false, precision = 12, scale = 2)
+	private Map<String, BigDecimal> comptesUtilises = new HashMap<>();
+
+	@Column(name = "confirme_le")
+	private OffsetDateTime confirmeLe;
+
+	@Column(name = "confirme_version")
+	private Long confirmeVersion;
+
+	@Column(name = "confirme_situation")
+	private Long confirmeSituation;
+
 	protected DossierImmobilier() {
 	}
 
@@ -207,6 +238,29 @@ public class DossierImmobilier {
 		this.dureeAns = duree;
 	}
 
+	void repondreCredits(Map<Long, Boolean> reponses) {
+		creditsSoldes.clear();
+		creditsSoldes.putAll(reponses);
+	}
+
+	void utiliser(Map<Long, BigDecimal> parEpargne, Map<String, BigDecimal> parCompte) {
+		epargnesUtilisees.clear();
+		epargnesUtilisees.putAll(parEpargne);
+		comptesUtilises.clear();
+		comptesUtilises.putAll(parCompte);
+	}
+
+	/** Valable pour cette version du dossier et cette version de la situation. */
+	void confirmer(long versionSituation, OffsetDateTime quand) {
+		this.confirmeLe = quand;
+		this.confirmeVersion = version;
+		this.confirmeSituation = versionSituation;
+	}
+
+	boolean estConfirme(long versionSituation) {
+		return confirmeLe != null && confirmeVersion == version && confirmeSituation == versionSituation;
+	}
+
 	/** Le même projet, tel que le simulateur le contrôle et le chiffre. */
 	Projet projet(Cout c) {
 		Bien b = getBien();
@@ -257,6 +311,22 @@ public class DossierImmobilier {
 
 	public Integer getDureeAns() {
 		return dureeAns;
+	}
+
+	public Map<Long, Boolean> getCreditsSoldes() {
+		return creditsSoldes;
+	}
+
+	public Map<Long, BigDecimal> getEpargnesUtilisees() {
+		return epargnesUtilisees;
+	}
+
+	public Map<String, BigDecimal> getComptesUtilises() {
+		return comptesUtilises;
+	}
+
+	public OffsetDateTime getConfirmeLe() {
+		return confirmeLe;
 	}
 
 	public OffsetDateTime getSimuleeLe() {

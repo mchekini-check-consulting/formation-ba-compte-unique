@@ -13,20 +13,22 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.example.compteunique.datemetier.DateMetier;
 
 // CU-600 : tâche quotidienne, une fois par jour métier (vérifiée chaque minute, comme TacheRevalidationProfils) : efface les
-// dossiers sans modification depuis 6 mois. Avancer la date métier la déclenche. Avec 2 réplicas, la relancer est sans effet.
+// dossiers sans modification depuis 6 mois, puis (CU-602) les situations sans dossier déclarées il y a 12 mois. Avancer la date métier la déclenche. Avec 2 réplicas, la relancer est sans effet.
 @Component
 class EffacementDossiersImmobiliers {
 
 	private static final Logger log = LoggerFactory.getLogger(EffacementDossiersImmobiliers.class);
 
 	private final DossierImmobilierRepository dossiers;
+	private final SituationDeclareeRepository situations;
 	private final DateMetier dateMetier;
 	private final TransactionTemplate transaction;
 	private final AtomicReference<LocalDate> dernierJour = new AtomicReference<>();
 
-	EffacementDossiersImmobiliers(DossierImmobilierRepository dossiers, DateMetier dateMetier,
-			TransactionTemplate transaction) {
+	EffacementDossiersImmobiliers(DossierImmobilierRepository dossiers, SituationDeclareeRepository situations,
+			DateMetier dateMetier, TransactionTemplate transaction) {
 		this.dossiers = dossiers;
+		this.situations = situations;
 		this.dateMetier = dateMetier;
 		this.transaction = transaction;
 	}
@@ -49,8 +51,11 @@ class EffacementDossiersImmobiliers {
 	}
 
 	void effacer(LocalDate jour) {
-		Integer effaces = transaction.execute(t -> dossiers.effacerAu(jour));
-		log.info("dossiers de prêt immobilier effacés : {}", effaces);
+		transaction.executeWithoutResult(t -> {
+			int effaces = dossiers.effacerAu(jour);
+			log.info("prêt immobilier : {} dossiers et {} situations sans dossier effacés", effaces,
+					situations.effacerSansDossierAu(jour));
+		});
 	}
 
 }
