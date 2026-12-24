@@ -2,13 +2,31 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
+import { EtatDocument } from '../dossier-immo/documents';
 
-// Outils de recette (PO, 30/11/2026) : appels des pages /test/..., sans session (aucun cookie envoyé). Une cliente est
+// Outils de recette (PO, 30/11/2026) : appels des pages /test/..., sans session (aucun cookie envoyé, sauf CU-619). Une cliente est
 // désignée par son identifiant saisi, jamais enregistré.
 
 export type ProduitTest = 'PER' | 'AV';
 export type ProfilTest = 'PRUDENT' | 'EQUILIBRE' | 'DYNAMIQUE';
 export type ResultatControle = 'NORMAL' | 'PPE' | 'GEL' | 'SANS_REPONSE';
+
+/** CU-619 : justificatifs du prêt immobilier. */
+export type ResultatAntivirus = 'AUCUN_VIRUS' | 'VIRUS_TROUVE' | 'INDISPONIBLE';
+export type RaisonRemplacement = 'ILLISIBLE' | 'INCOMPLET' | 'TROP_ANCIEN' | 'MAUVAIS_DOCUMENT';
+
+export interface DocumentTest {
+  id: number;
+  type: string;
+  etat: EtatDocument;
+  raison: RaisonRemplacement | null;
+  le: string;
+}
+
+export interface DossierDocumentsTest {
+  id: number;
+  documents: DocumentTest[];
+}
 
 export const PROFILS_TEST: Record<ProfilTest, string> = { PRUDENT: 'Prudent', EQUILIBRE: 'Équilibré', DYNAMIQUE: 'Dynamique' };
 export const PRODUITS_TEST: Record<ProduitTest, string> = { PER: 'PER', AV: 'Assurance vie' };
@@ -295,6 +313,24 @@ export class RecetteService {
 
   choisirPannePatrimoine(identifiant: string, source: string, enPanne: boolean): Observable<{ sources: string[] }> {
     return this.http.put<{ sources: string[] }>(`${this.base}/panne-patrimoine`, { identifiant, source, enPanne });
+  }
+
+  /** CU-619 : appels avec la session (PO, 24/12/2026). */
+  antivirus(identifiant: string): Observable<{ resultat: ResultatAntivirus }> {
+    return this.http.get<{ resultat: ResultatAntivirus }>(`${this.base}/antivirus`, { params: { identifiant }, withCredentials: true });
+  }
+
+  choisirAntivirus(identifiant: string, resultat: ResultatAntivirus): Observable<{ resultat: ResultatAntivirus }> {
+    return this.http.put<{ resultat: ResultatAntivirus }>(`${this.base}/antivirus`, { identifiant, resultat }, { withCredentials: true });
+  }
+
+  documentsImmobilier(identifiant: string): Observable<DossierDocumentsTest[]> {
+    return this.http.get<DossierDocumentsTest[]>(`${this.base}/documents-immobilier`, { params: { identifiant }, withCredentials: true });
+  }
+
+  /** Sans raison : accepté. */
+  deciderDocument(id: number, identifiant: string, raison: RaisonRemplacement | null): Observable<DossierDocumentsTest[]> {
+    return this.http.post<DossierDocumentsTest[]>(`${this.base}/documents-immobilier/${id}/decision`, { identifiant, accepte: raison === null, raison }, { withCredentials: true });
   }
 
   ppe(): Observable<EtatPpe> {

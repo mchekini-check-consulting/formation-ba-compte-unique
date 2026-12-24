@@ -43,6 +43,8 @@ export const PAGES_PUBLIQUES: Routes = ([
   { path: 'test/adequation', loadComponent: () => import('./outils-test/adequation-test').then((m) => m.AdequationTest) },
   { path: 'test/clientes', loadComponent: () => import('./outils-test/clientes-test').then((m) => m.ClientesTest) },
   { path: 'test/ppe', loadComponent: () => import('./outils-test/ppe-test').then((m) => m.PpeTest) },
+  // CU-619 : décision simulée sur les justificatifs du prêt immobilier.
+  { path: 'test/documents-pret-immobilier', loadComponent: () => import('./outils-test/documents-immobilier-test').then((m) => m.DocumentsImmobilierTest) },
   { path: 'test/journal', loadComponent: () => import('./outils-test/journal-recette').then((m) => m.JournalRecettePage) },
   // PO, 13/12/2026 : « Passer la vérification de présence » (ouverture de compte, poste sans caméra).
   { path: 'test/presence', loadComponent: () => import('./outils-test/presence-test').then((m) => m.PresenceTest) },

@@ -300,6 +300,33 @@ class DocumentImmobilierIT {
 	}
 
 	@Test
+	@DisplayName("CU-619 : virus choisi une fois, puis dépôt accepté ; « à remplacer » vu par la cliente, e-mail sans détail, journal")
+	void outilsDeTest() throws Exception {
+		int id = dossier();
+		String cliente = "\"identifiant\": \"TEST-CLIENTE-A\"";
+		envoyer(put("/test/antivirus"), "{" + cliente + ", \"resultat\": \"VIRUS_TROUVE\"}");
+		assertThat(deposer(id, IMPOTS, FichiersDeTest.pdf()).getStatus()).isEqualTo(400);
+		assertThat(DocumentImmobilierIT.<String>lire(appeler(get("/test/antivirus").param("identifiant", "TEST-CLIENTE-A")), "$.resultat"))
+				.isEqualTo("AUCUN_VIRUS");
+		assertThat(deposer(id, IMPOTS, FichiersDeTest.pdf()).getStatus()).isEqualTo(200);
+
+		MockHttpServletResponse liste = appeler(get("/test/documents-immobilier").param("identifiant", "TEST-CLIENTE-A"));
+		assertThat(liste.getContentAsString(StandardCharsets.UTF_8)).doesNotContain("Dupont").contains("Avis d'imposition");
+		String decision = "/test/documents-immobilier/" + lire(liste, "$[0].documents[0].id") + "/decision";
+		assertThat(appeler(post(decision).contentType(MediaType.APPLICATION_JSON).content("{" + cliente + ", \"accepte\": false}"))
+				.getStatus()).isEqualTo(400);
+		envoyer(post(decision), "{" + cliente + ", \"accepte\": false, \"raison\": \"INCOMPLET\"}");
+		assertThat(document(documents(id), IMPOTS)).containsEntry("etat", "A_REMPLACER").containsEntry("raison", "Le document est incomplet.");
+		assertThat(appeler(get("/test/emails")).getContentAsString(StandardCharsets.UTF_8))
+				.contains("Un document est à remplacer dans votre espace").doesNotContain("incomplet", "imposition");
+		deposer(id, IMPOTS, FichiersDeTest.pdf());
+		envoyer(post(decision), "{" + cliente + ", \"accepte\": true}");
+		assertThat(appeler(delete(url(id) + "/documents/fichiers/" + fichier(id))).getStatus()).isEqualTo(409);
+		assertThat(sql.queryForList("select objet from recette.modification order by id desc limit 4", String.class))
+				.allSatisfy(o -> assertThat(o).contains("simulé", "dossier " + id).doesNotContain("TEST-CLIENTE-A"));
+	}
+
+	@Test
 	@DisplayName("Limite totale (1 Mo ici) : rien n'est enregistré, une seule alerte par jour")
 	void limiteTotale() throws Exception {
 		int id = dossier();

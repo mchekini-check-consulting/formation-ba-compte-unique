@@ -62,6 +62,15 @@ export const PAGES_DE_TEST: { parcours: string; note?: string; pages: PageDeTest
     ],
   },
   {
+    parcours: 'Prêt immobilier',
+    note: 'Déposez uniquement des documents fictifs.',
+    pages: [
+      { lien: '/test/scenarios', ancre: 'antivirus-documents', libelle: 'Résultat du prochain contrôle antivirus d’une cliente' },
+      { lien: '/test/documents-pret-immobilier', libelle: 'Documents d’une cliente : accepter ou faire remplacer' },
+      { lien: '/test/emails', libelle: 'E-mails envoyés : document à remplacer' },
+    ],
+  },
+  {
     parcours: 'Gestion et supports',
     pages: [
       { lien: '/test/catalogue', libelle: 'Catalogue des unités de compte (batch de nuit, relances, rattrapage)' },

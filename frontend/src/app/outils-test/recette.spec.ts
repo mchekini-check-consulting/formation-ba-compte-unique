@@ -76,11 +76,11 @@ async function ouvrir<C>(composant: Type<C>) {
 describe('Outils de recette', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
 
-  it('sommaire /test : 11 parcours ; chaque lien est une page existante', async () => {
+  it('sommaire /test : 12 parcours ; chaque lien est une page existante', async () => {
     const { page } = await ouvrir(SommaireTest);
     expect([...page.querySelectorAll('[data-test="pages"] h2')].map((h) => h.textContent)).toEqual([
       'Ouverture de compte', 'Connexion', 'Livret A', 'Virements et bénéficiaires', 'Souscription PER et assurance vie', 'Mon patrimoine',
-      'Gestion et supports', 'Situation fiscale (PER)', 'Placements (ordres, exécution, positions)', 'Paramètres et date métier', 'Journaux',
+      'Prêt immobilier', 'Gestion et supports', 'Situation fiscale (PER)', 'Placements (ordres, exécution, positions)', 'Paramètres et date métier', 'Journaux',
     ]);
     const chemins = routes.map((r) => '/' + r.path);
     for (const p of PAGES_DE_TEST.flatMap((g) => g.pages)) {

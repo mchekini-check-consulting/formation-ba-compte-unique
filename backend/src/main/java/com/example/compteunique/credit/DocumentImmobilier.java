@@ -124,6 +124,13 @@ public class DocumentImmobilier {
 		this.modifieLe = quand;
 	}
 
+	/** Décision de la banque ; sans raison, le document est accepté. */
+	void decider(Raison aRemplacer, OffsetDateTime quand) {
+		this.etat = aRemplacer == null ? Etat.ACCEPTE : Etat.A_REMPLACER;
+		this.raison = aRemplacer;
+		this.modifieLe = quand;
+	}
+
 	public Long getId() {
 		return id;
 	}
