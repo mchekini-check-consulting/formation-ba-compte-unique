@@ -303,7 +303,7 @@ public class SituationsDeclarees {
 
 	/** Un solde a baissé depuis le choix : le montant utilisé est à revoir avant de confirmer. */
 	boolean soldeInsuffisant(DossierImmobilier d, Banque banque) {
-		return banque.comptes().stream().anyMatch(c -> utilisable(d, c.type())
+		return banque.comptes().stream().anyMatch(c -> compteUtilisable(d, c.type())
 				&& d.getComptesUtilises().getOrDefault(c.cle(), BigDecimal.ZERO).compareTo(c.solde()) > 0);
 	}
 
@@ -377,7 +377,7 @@ public class SituationsDeclarees {
 		List<SaisieEpargne> lignes = epargnes.findByCustomerIdOrderById(d.getCustomerId()).stream()
 				.filter(e -> utilisable(d, e))
 				.map(e -> new SaisieEpargne(e.getId(), e.getContenu().type(), e.getContenu().montant(), utilise(d, e))).toList();
-		List<VueCompte> comptes = banque.comptes().stream().filter(c -> utilisable(d, c.type()))
+		List<VueCompte> comptes = banque.comptes().stream().filter(c -> compteUtilisable(d, c.type()))
 				.map(c -> new VueCompte(c.cle(), c.type(), c.reference(), c.solde(),
 						d.getComptesUtilises().getOrDefault(c.cle(), BigDecimal.ZERO)))
 				.toList();
@@ -511,7 +511,7 @@ public class SituationsDeclarees {
 		return perPropose(d) || e.getContenu().type() != TypeEpargne.PER;
 	}
 
-	private static boolean utilisable(DossierImmobilier d, TypeProduit type) {
+	private static boolean compteUtilisable(DossierImmobilier d, TypeProduit type) {
 		return perPropose(d) || type != TypeProduit.PER;
 	}
 
