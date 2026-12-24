@@ -164,6 +164,50 @@ public class SimulationImmobiliere {
 		return montant;
 	}
 
+	TypeBien getTypeBien() {
+		return typeBien;
+	}
+
+	UsageBien getUsageBien() {
+		return usageBien;
+	}
+
+	String getDepartement() {
+		return departement;
+	}
+
+	BigDecimal getPrix() {
+		return prix;
+	}
+
+	BigDecimal getTravaux() {
+		return travaux;
+	}
+
+	BigDecimal getFraisAgence() {
+		return fraisAgence;
+	}
+
+	BigDecimal getFraisNotaire() {
+		return fraisNotaire;
+	}
+
+	OrigineFrais getFraisNotaireOrigine() {
+		return fraisNotaireOrigine;
+	}
+
+	BigDecimal getApport() {
+		return apport;
+	}
+
+	int getDureeAns() {
+		return dureeAns;
+	}
+
+	OffsetDateTime getSimuleeLe() {
+		return simuleeLe;
+	}
+
 	public BigDecimal getTauxUsurePct() {
 		return tauxUsurePct;
 	}

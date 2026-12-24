@@ -1,7 +1,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { EMPTY, catchError, map, switchMap } from 'rxjs';
 import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
+import { DossierImmoService } from '../dossier-immo/dossier-immo';
+import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
 import { eurosAuCentime, pourcentage } from '../livret-a/parametres';
 import { EntetePublique } from '../simulateurs/entete-publique';
 import { STYLE_SIMULATEUR } from '../simulateurs/style-simulateur';
@@ -26,7 +30,7 @@ const FICHIER = 'informations-pret-immobilier.pdf';
         @if (contenu(); as c) {
           <div class="actions" data-test="actions">
             <app-bouton-fonctionnalite cle="simulateur-credit-immo" classe="btn p">Simuler mon projet</app-bouton-fonctionnalite>
-            <app-bouton-fonctionnalite cle="demande-credit-immo" classe="btn o">Commencer mon dossier</app-bouton-fonctionnalite>
+            <app-bouton-fonctionnalite cle="demande-credit-immo" classe="btn o">{{ dossierEnCours() ? 'Reprendre' : 'Commencer' }} mon dossier</app-bouton-fonctionnalite>
           </div>
           @if (!dansEspace) {
             <p class="info" data-test="compte">Un compte est nécessaire pour déposer un dossier. <a routerLink="/" [state]="{ ouvrirCompte: true }" data-test="ouvrir-compte">Ouvrir mon compte</a></p>
@@ -88,11 +92,18 @@ const FICHIER = 'informations-pret-immobilier.pdf';
 })
 export class DecouverteImmoPage {
   private readonly service = inject(DecouverteImmoService);
+  private readonly dossiers = inject(DossierImmoService);
 
   protected readonly dansEspace = inject(ActivatedRoute).snapshot.data['dansEspace'] === true;
   protected readonly euros = eurosAuCentime;
   protected readonly taux = pourcentage;
   protected readonly version = versionDatee;
+  /** CU-600 : cliente connectée avec un dossier en cours ; sans réponse du serveur, « Commencer » mène à la même page. */
+  protected readonly dossierEnCours = toSignal(this.dansEspace ? inject(FonctionnalitesService).etats().pipe(
+    switchMap((etats) => (etats['demande-credit-immo'] ? this.dossiers.accueil() : EMPTY)),
+    map((a) => a.dossiers.length > 0),
+    catchError(() => EMPTY),
+  ) : EMPTY, { initialValue: false });
   protected readonly contenu = signal<DecouverteImmo | null>(null);
   protected readonly message = signal('');
   protected readonly creation = signal(false);

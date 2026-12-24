@@ -21,7 +21,7 @@ const CONTENU: DecouverteImmo = {
   engagement: 'Un crédit vous engage et doit être remboursé.',
 };
 
-async function ouvrir(dansEspace = false, contenu: DecouverteImmo | null = CONTENU) {
+async function ouvrir(dansEspace = false, contenu: DecouverteImmo | null = CONTENU, demande = false) {
   TestBed.configureTestingModule({
     imports: [DecouverteImmoPage],
     providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(), { provide: ActivatedRoute, useValue: { snapshot: { data: { dansEspace } } } }],
@@ -37,7 +37,7 @@ async function ouvrir(dansEspace = false, contenu: DecouverteImmo | null = CONTE
   if (contenu) {
     http.expectOne(URL_PAGE).flush(contenu);
     await rafraichir();
-    http.match('/api/backend/fonctionnalites').forEach((r) => r.flush({ 'simulateur-credit-immo': true, 'demande-credit-immo': false }));
+    http.match('/api/backend/fonctionnalites').forEach((r) => r.flush({ 'simulateur-credit-immo': true, 'demande-credit-immo': demande }));
     await rafraichir();
   }
   const el = <T extends HTMLElement>(nom: string) => page.querySelector<T>(`[data-test="${nom}"]`);
@@ -74,6 +74,24 @@ describe('Découvrir le prêt immobilier', () => {
     const { el, texte } = await ouvrir(true, { ...CONTENU, avertissement: null, exemple: null, exempleIndisponible: INDISPONIBLE });
     expect([el('me-connecter'), el('compte'), el('avertissement')]).toEqual([null, null, null]);
     expect(texte('exemple')).toContain(INDISPONIBLE);
+  });
+
+  it('CU-600 : « Commencer mon dossier », puis « Reprendre » avec un dossier en cours ; visiteuse : aucune lecture des dossiers', async () => {
+    const libelle = async (dansEspace: boolean, reponse?: object | null) => {
+      TestBed.resetTestingModule();
+      const { page, http, rafraichir } = await ouvrir(dansEspace, CONTENU, true);
+      const lecture = http.match('/api/backend/dossiers-credit-immo');
+      expect(lecture).toHaveLength(dansEspace ? 1 : 0);
+      lecture.forEach((r) => (reponse ? r.flush(reponse) : r.flush(null, { status: 500, statusText: 'Panne' })));
+      await rafraichir();
+      const bouton = page.querySelector('[data-fonctionnalite="demande-credit-immo"]')!;
+      expect(bouton.getAttribute('href')).toBe('/dossier-pret-immobilier');
+      return bouton.textContent!.trim();
+    };
+    expect(await libelle(true, { dossiers: [{ id: 7 }] })).toBe('Reprendre mon dossier');
+    expect(await libelle(true, { dossiers: [] })).toBe('Commencer mon dossier');
+    expect(await libelle(true, null)).toBe('Commencer mon dossier');
+    expect(await libelle(false)).toBe('Commencer mon dossier');
   });
 
   it('interrupteur désactivé : message du serveur, aucun contenu ; panne : message général, puis nouvel essai', async () => {

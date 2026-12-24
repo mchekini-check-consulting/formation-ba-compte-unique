@@ -1,0 +1,116 @@
+package com.example.compteunique.credit;
+
+import java.util.Map;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.CookieValue;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.example.compteunique.beneficiaire.DemandeRefusee;
+import com.example.compteunique.compte.ClienteNonConnecteeException;
+import com.example.compteunique.compte.CompteInaccessibleException;
+import com.example.compteunique.connexion.ConnexionController;
+import com.example.compteunique.credit.DossiersImmobiliers.Accueil;
+import com.example.compteunique.credit.DossiersImmobiliers.Depart;
+import com.example.compteunique.credit.DossiersImmobiliers.SaisieBien;
+import com.example.compteunique.credit.DossiersImmobiliers.SaisieCout;
+import com.example.compteunique.credit.DossiersImmobiliers.SaisieFinancement;
+import com.example.compteunique.credit.DossiersImmobiliers.Vue;
+import com.example.compteunique.credit.SimulateurImmobilier.SimulationImmoRefusee;
+
+// CU-600 : dossier de prêt immobilier de la cliente connectée (session obligatoire). Montants et adresse du bien toujours
+// dans le corps de la demande, jamais dans l'adresse.
+// GET    /dossiers-credit-immo                   : dossiers en cours et date de la dernière simulation
+// POST   /dossiers-credit-immo                   : {depuisSimulation, autreProjet} -> 201, dossier commencé
+// GET    /dossiers-credit-immo/{id}              : dossier et étape à rouvrir
+// PUT    /dossiers-credit-immo/{id}/projet, /cout, /financement : {version, ...} enregistre une étape -> dossier
+// DELETE /dossiers-credit-immo/{id}              : 204
+// Refus : {message, champs} : 400 saisie, 404 dossier inconnu ou d'une autre cliente, 412 version dépassée (autre onglet),
+// 409 compte courant non ouvert, dossier déjà en cours, ou interrupteur « demande-credit-immo » désactivé ; 401 sans session.
+@RestController
+@RequestMapping("/dossiers-credit-immo")
+public class DossierImmobilierController {
+
+	private static final String COOKIE = ConnexionController.COOKIE_SESSION;
+
+	private final DossiersImmobiliers dossiers;
+
+	public DossierImmobilierController(DossiersImmobiliers dossiers) {
+		this.dossiers = dossiers;
+	}
+
+	public record Refus(String message, Map<String, String> champs) {
+	}
+
+	@GetMapping
+	public Accueil accueil(@CookieValue(name = COOKIE, required = false) String jetonSession) {
+		return dossiers.accueil(jetonSession);
+	}
+
+	@PostMapping
+	@ResponseStatus(HttpStatus.CREATED)
+	public Vue commencer(@CookieValue(name = COOKIE, required = false) String jetonSession,
+			@RequestBody(required = false) Depart depart) {
+		return dossiers.commencer(jetonSession, depart);
+	}
+
+	@GetMapping("/{id}")
+	public Vue consulter(@CookieValue(name = COOKIE, required = false) String jetonSession, @PathVariable long id) {
+		return dossiers.consulter(jetonSession, id);
+	}
+
+	@PutMapping("/{id}/projet")
+	public Vue decrire(@CookieValue(name = COOKIE, required = false) String jetonSession, @PathVariable long id,
+			@RequestBody(required = false) SaisieBien saisie) {
+		return dossiers.decrire(jetonSession, id, saisie);
+	}
+
+	@PutMapping("/{id}/cout")
+	public Vue chiffrer(@CookieValue(name = COOKIE, required = false) String jetonSession, @PathVariable long id,
+			@RequestBody(required = false) SaisieCout saisie) {
+		return dossiers.chiffrer(jetonSession, id, saisie);
+	}
+
+	@PutMapping("/{id}/financement")
+	public Vue financer(@CookieValue(name = COOKIE, required = false) String jetonSession, @PathVariable long id,
+			@RequestBody(required = false) SaisieFinancement saisie) {
+		return dossiers.financer(jetonSession, id, saisie);
+	}
+
+	@DeleteMapping("/{id}")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void supprimer(@CookieValue(name = COOKIE, required = false) String jetonSession, @PathVariable long id) {
+		dossiers.supprimer(jetonSession, id);
+	}
+
+	@ExceptionHandler(SimulationImmoRefusee.class)
+	public ResponseEntity<Refus> saisieRefusee(SimulationImmoRefusee refus) {
+		return ResponseEntity.badRequest().body(new Refus(refus.getMessage(), refus.getChamps()));
+	}
+
+	@ExceptionHandler(DemandeRefusee.class)
+	public ResponseEntity<Refus> refus(DemandeRefusee refus) {
+		return ResponseEntity.status(refus.getStatut()).body(new Refus(refus.getMessage(), Map.of()));
+	}
+
+	@ExceptionHandler(ClienteNonConnecteeException.class)
+	public ResponseEntity<Void> nonConnectee() {
+		return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+	}
+
+	@ExceptionHandler(CompteInaccessibleException.class)
+	public ResponseEntity<Refus> sansCompte() {
+		return ResponseEntity.status(HttpStatus.CONFLICT).body(new Refus(DossiersImmobiliers.COMPTE_REQUIS, Map.of()));
+	}
+
+}
