@@ -191,6 +191,10 @@ applications:
       # Simulateur de crédit (CU-355) : page /simulateur-credit de l'espace, en dev et qualif.
       - key: FONCTIONNALITE_SIMULATEUR_CREDIT
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
+      # Simulateur de prêt immobilier (CU-589) : page /simulateur-credit-immobilier, visiteuses et espace, en dev et qualif.
+      # Avant de l'activer en preprod et prod : barèmes (CU-584) à jour et provisoires validés par la banque.
+      - key: FONCTIONNALITE_SIMULATEUR_CREDIT_IMMO
+        value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
       # Demande de crédit à la consommation (CU-366, autre projet).
       - key: FONCTIONNALITE_DEMANDE_CREDIT_CONSO
         value: "false"

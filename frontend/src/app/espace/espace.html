@@ -311,7 +311,7 @@
                   <h3>{{ produit.nom }}</h3>
                   <p>{{ produit.description }}</p>
                   <div class="foot">
-                    <app-bouton-fonctionnalite cle="simulateur-credit" classe="go">Simuler mon projet →</app-bouton-fonctionnalite>
+                    <app-bouton-fonctionnalite [cle]="produit.demande === 'demande-credit-immo' ? 'simulateur-credit-immo' : 'simulateur-credit'" classe="go">Simuler mon projet →</app-bouton-fonctionnalite>
                     <app-bouton-fonctionnalite [cle]="produit.demande!" classe="btn p sm">Faire une demande</app-bouton-fonctionnalite>
                   </div>
                 </div>
@@ -385,6 +385,7 @@
           <p class="lead">Testez vos projets sans rien modifier. Les hypothèses restent visibles, et les résultats sont indicatifs.</p>
           <div class="sim-row">
             <div class="sim"><span class="tag t-rose">Crédit</span><h4>Simulateur de crédit</h4><p>Mensualité, coût total et durée, avec le taux et l'assurance utilisés.</p><app-bouton-fonctionnalite cle="simulateur-credit" classe="go">Simuler un crédit →</app-bouton-fonctionnalite></div>
+            <div class="sim"><span class="tag t-rose">Crédit</span><h4>Simulateur de prêt immobilier</h4><p>Mensualité, coût total et taux d'effort de votre projet immobilier.</p><app-bouton-fonctionnalite cle="simulateur-credit-immo" classe="go">Simuler mon prêt immobilier →</app-bouton-fonctionnalite></div>
             <div class="sim"><span class="tag t-violet">Retraite</span><h4>Simulateur PER</h4><p>Capital projeté à la retraite, avec versements mensuels et frais d'entrée de 0 %.</p><app-bouton-fonctionnalite cle="simulateur-per" classe="go">Simuler mon PER →</app-bouton-fonctionnalite></div>
             <div class="sim"><span class="tag t-blue">Placement</span><h4>Simulateur assurance-vie</h4><p>Intérêts du fonds en euros, crédités une fois par an, et effet des frais.</p><app-bouton-fonctionnalite cle="simulateur-av" classe="go">Simuler mon assurance-vie →</app-bouton-fonctionnalite></div>
           </div>

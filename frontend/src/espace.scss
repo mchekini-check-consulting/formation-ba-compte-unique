@@ -146,7 +146,7 @@
   .opt-grid p { margin: 0; font-size: 14px; color: #c8d8f2; line-height: 1.55; }
 
   /* Simulateurs */
-  .sim-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .sim-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
   .sim { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 22px; display: flex; flex-direction: column; gap: 8px; }
   .sim h4 { margin: 10px 0 2px; font-size: 17px; color: var(--navy); }
   .sim p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.55; flex: 1; }

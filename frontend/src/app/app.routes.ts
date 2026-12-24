@@ -76,6 +76,8 @@ export const PAGES_PUBLIQUES: Routes = ([
   { path: 'simulateur-assurance-vie', canMatch: [visiteur], loadComponent: () => import('./simulateur-av/simulateur-av-page').then((m) => m.SimulateurAvPage) },
   // CU-555 (PER-27) : simulateur PER de la landing page, sans connexion ; connectée, version de l'espace.
   { path: 'simulateur-per', canMatch: [visiteur], loadComponent: () => import('./simulateur-per/simulateur-per-page').then((m) => m.SimulateurPerPage) },
+  // CU-589 (CRE-16) : simulateur de prêt immobilier de la landing page, sans connexion ; connectée, version de l'espace.
+  { path: 'simulateur-credit-immobilier', canMatch: [visiteur], loadComponent: () => import('./simulateur-immo/simulateur-immo-page').then((m) => m.SimulateurImmoPage) },
   { path: 'mentions-legales', component: PageInfo, data: { titre: 'Mentions légales' } },
   { path: 'protection-des-donnees', component: PageInfo, data: { titre: 'Politique de protection des données' } },
   { path: 'accessibilite', component: PageInfo, data: { titre: 'Accessibilité' } },
@@ -223,6 +225,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     path: 'simulateur-per',
     loadComponent: () => import('./simulateur-per/simulateur-per-page').then((m) => m.SimulateurPerPage),
     data: { ...ariane({ rubrique: 'Simulateurs', page: 'Simuler mon PER', retour: { libelle: 'Simulateurs', lien: '/espace', fragment: 'simulateurs' } }), dansEspace: true },
+  },
+  // CU-589 : simulateur de prêt immobilier, bouton de la rubrique Simulateurs.
+  {
+    path: 'simulateur-credit-immobilier',
+    loadComponent: () => import('./simulateur-immo/simulateur-immo-page').then((m) => m.SimulateurImmoPage),
+    data: { ...ariane({ rubrique: 'Simulateurs', page: 'Simuler mon prêt immobilier', retour: { libelle: 'Simulateurs', lien: '/espace', fragment: 'simulateurs' } }), dansEspace: true },
   },
   // CU-363 : déclarer ses revenus et ses charges, lien « Déclarer mes revenus et mes charges » du simulateur de crédit.
   {

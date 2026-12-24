@@ -41,6 +41,7 @@ public class SessionObligatoire implements WebMvcConfigurer, HandlerInterceptor 
 			"/fonctionnalites", // lot 3 : nom et état des interrupteurs de fonctionnalités, sans donnée de cliente
 			"/simulateur-av/**", // CU-548 : simulateur d'assurance vie de la landing page, rien n'est enregistré
 			"/simulateur-per/**", // CU-555 : simulateur PER de la landing page, rien n'est enregistré
+			"/simulateur-credit-immo/**", // CU-589 : simulateur de prêt immobilier, version visiteuse, rien n'est enregistré
 			"/test/**"), // pages de test (e-mails, SMS, journal) : vides hors environnement de test
 			// Swagger : description des adresses, absente en preprod et prod. Les essais lancés
 			// depuis Swagger restent soumis à la session comme toute autre demande.

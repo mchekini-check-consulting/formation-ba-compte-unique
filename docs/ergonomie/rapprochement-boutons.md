@@ -28,6 +28,7 @@ variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
 | Programmer un virement sur le compte courant | Espace | `virement-programme` | Sans story (D3) |
 | LDDS, CEL | Espace, produits | `ldds`, `cel` | Sans story (D3) |
 | Crédit immobilier, rachat de crédits, crédit à la consommation, simulateur de crédit | Espace, crédits | `demande-credit-immo`, `demande-rachat-credits`, `demande-credit-conso`, `simulateur-credit` | Autre projet (D3, CU-55) |
+| Simulateur de prêt immobilier | Accueil et espace, simulateurs | `simulateur-credit-immo` (actif en dev et qualif) ; la demande de crédit immobilier reste « Bientôt » | CRE-16 (CU-589) |
 | Simulateurs PER et assurance vie | Espace, simulateurs | `simulateur-per`, `simulateur-av` | Autre projet (D3, CU-55) |
 | Consulter : convention, relevés, attestation Livret A | Espace, documents | `document-convention`, `document-releve`, `document-attestation-livret-a` | Sans story (D3) |
 | Clôturer mon compte | Espace | `cloture-compte` | CU-21 (étape 0) |
@@ -58,4 +59,5 @@ variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
 | Arbitrer | `/arbitrage?contrat=<numéro>` | PER-12 (CU-319), AV-08 (CU-339) | Bouton « Arbitrer » des lignes de contrat (gestion libre) ; « Mes arbitrages » dans « Suivre mon contrat » |
 | Racheter | `/rachat?contrat=<numéro>` | AV-11 (CU-340) | Bouton « Racheter » des lignes d'assurance vie (trois modes de gestion) ; « Mes rachats » dans « Suivre mon contrat » |
 | Bénéficiaires en cas de décès | `/beneficiaires-deces?contrat=<numéro>` | AV-14 (CU-343), PER-33 (CU-620) | Bouton des lignes de contrat ; clause signée dans « Mes documents » |
+| Simuler un prêt immobilier | `/simulateur-credit-immobilier` | CRE-16 (CU-589) | Rubrique Simulateurs de l'accueil (sans connexion) et de l'espace, carte « Crédit immobilier » de l'espace (« Simuler mon projet »), si `simulateur-credit-immo` est activé |
 | Outils de recette | `/test` | outils | Page publique (lien en bas) et espace, si `outils-test` est activé (local, dev, qualif) |

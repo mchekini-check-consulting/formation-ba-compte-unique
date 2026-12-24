@@ -25,6 +25,8 @@ export const FONCTIONNALITES = {
   cel: { phrase: 'Ouvrez votre CEL en ligne : disponible prochainement.' },
   // CU-355 : page /simulateur-credit (BA, 14/12/2026).
   'simulateur-credit': { lien: '/simulateur-credit', phrase: 'Simulez votre crédit avant de vous engager : disponible prochainement.' },
+  // CU-589 : page /simulateur-credit-immobilier (PO, 23/12/2026).
+  'simulateur-credit-immo': { lien: '/simulateur-credit-immobilier', phrase: 'Simulez votre prêt immobilier : disponible prochainement.' },
   'demande-credit-conso': { phrase: 'Faites votre demande de crédit en ligne : disponible prochainement.' },
   'demande-credit-immo': { phrase: 'Faites votre demande de crédit immobilier en ligne : disponible prochainement.' },
   'demande-rachat-credits': { phrase: 'Faites votre demande de rachat de crédits en ligne : disponible prochainement.' },

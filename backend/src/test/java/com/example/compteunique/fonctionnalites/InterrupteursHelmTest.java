@@ -32,6 +32,8 @@ class InterrupteursHelmTest {
 			"FONCTIONNALITE_SITUATION_FISCALE",
 			// CU-355 : page /simulateur-credit, rubrique Simulateurs (BA, 14/12/2026), activée en dev et qualif.
 			"FONCTIONNALITE_SIMULATEUR_CREDIT",
+			// CU-589 : page /simulateur-credit-immobilier (PO, 23/12/2026), activée en dev et qualif.
+			"FONCTIONNALITE_SIMULATEUR_CREDIT_IMMO",
 			// CU-548 / CU-549 : simulateur d'assurance vie (BA, 17/12/2026), activé en dev et qualif.
 			"FONCTIONNALITE_SIMULATEUR_AV",
 			// CU-555 à CU-557 : simulateur PER (BA, 17/12/2026), activé en dev et qualif.
@@ -59,11 +61,11 @@ class InterrupteursHelmTest {
 	}
 
 	@Test
-	@DisplayName("helm.yaml : 30 interrupteurs ; seuls ceux des fonctionnalités livrées peuvent être activés")
+	@DisplayName("helm.yaml : 31 interrupteurs ; seuls ceux des fonctionnalités livrées peuvent être activés")
 	void aucunBoutonBientotActive() throws IOException {
 		Map<String, String> valeurs = interrupteurs();
 
-		assertThat(valeurs).hasSize(30);
+		assertThat(valeurs).hasSize(31);
 		valeurs.forEach((cle, valeur) -> {
 			if (!LIVREES.contains(cle)) {
 				assertThat(valeur).as(cle + " : fonctionnalité sans page, interrupteur à laisser à \"false\"")
@@ -112,6 +114,13 @@ class InterrupteursHelmTest {
 	@DisplayName("CU-355 : simulateur de crédit activé en dev et qualif, désactivé en preprod et prod")
 	void simulateurCreditHorsPreprodEtProd() throws IOException {
 		assertThat(interrupteurs().get("FONCTIONNALITE_SIMULATEUR_CREDIT"))
+				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
+	}
+
+	@Test
+	@DisplayName("CU-589 : simulateur de prêt immobilier activé en dev et qualif, désactivé en preprod et prod")
+	void simulateurCreditImmoHorsPreprodEtProd() throws IOException {
+		assertThat(interrupteurs().get("FONCTIONNALITE_SIMULATEUR_CREDIT_IMMO"))
 				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
 	}
 

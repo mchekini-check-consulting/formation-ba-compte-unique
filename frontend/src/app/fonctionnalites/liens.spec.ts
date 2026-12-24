@@ -45,7 +45,8 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
     // AV-08 / PER-12 : « Arbitrer » s'ouvre depuis la ligne du contrat (Mes contrats).
     // AV-11 : « Racheter » s'ouvre depuis la ligne d'une assurance vie (Mes contrats).
     // CU-343 / CU-620 : « Bénéficiaires en cas de décès » s'ouvre depuis la ligne du contrat (Mes contrats).
-    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre', 'arbitrage', 'rachat', 'beneficiaires-deces', 'documents/:reference', 'situation-fiscale', 'mon-livret-a', 'livret-a', 'simulateur-credit', 'situation-financiere', 'simulateur-assurance-vie', 'simulateur-per'];
+    // CU-589 : « Simuler mon prêt immobilier » s'ouvre depuis la rubrique Simulateurs.
+    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre', 'arbitrage', 'rachat', 'beneficiaires-deces', 'documents/:reference', 'situation-fiscale', 'mon-livret-a', 'livret-a', 'simulateur-credit', 'situation-financiere', 'simulateur-assurance-vie', 'simulateur-per', 'simulateur-credit-immobilier'];
     for (const page of PAGES_CLIENTE.filter((p) => !horsMenu.includes(p))) {
       expect(relies.has(page), `/${page}`).toBe(true);
     }
@@ -109,6 +110,18 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
         expect(b.tagName).toBe('BUTTON');
         expect(b.textContent).toContain('Bientôt');
       }
+    });
+
+    it('CU-589 : « Simuler mon projet » du crédit immobilier suit simulateur-credit-immo, les deux autres cartes simulateur-credit', async () => {
+      const cartes = async (etats: Record<string, boolean>) => {
+        TestBed.resetTestingModule();
+        const page = await ouvrir(etats);
+        const boutons = [...page.querySelectorAll('#credits .card')].map((c) => c.querySelector('[data-fonctionnalite]')!);
+        const rubrique = page.querySelector('#simulateurs [data-fonctionnalite="simulateur-credit-immo"]')!;
+        return [...boutons, rubrique].map((b) => b.getAttribute('href') ?? b.getAttribute('data-etat'));
+      };
+      expect(await cartes({ 'simulateur-credit-immo': true })).toEqual(['/simulateur-credit-immobilier', 'bientot', 'bientot', '/simulateur-credit-immobilier']);
+      expect(await cartes({ 'simulateur-credit': true })).toEqual(['bientot', '/simulateur-credit', '/simulateur-credit', 'bientot']);
     });
 
     it('interrupteurs activés : un bouton n’est « Bientôt » que si sa fonctionnalité n’a pas encore de page', async () => {

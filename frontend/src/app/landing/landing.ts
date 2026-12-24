@@ -3,6 +3,7 @@ import { Component, ElementRef, Injector, afterNextRender, computed, inject, sig
 import { toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { map } from 'rxjs';
+import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
 import { Controles, DossierService, EtapeApresReprise, RepriseOuverture } from '../identification/dossier';
 import { AnnulationControles, EtapeIdentite } from '../identification/etape-identite';
@@ -29,7 +30,7 @@ const ETAPES_APRES_REPRISE: Record<EtapeApresReprise, number> = { QUESTIONS: 4, 
 @Component({
   selector: 'app-landing',
   host: { '(window:popstate)': 'retourNavigateur()', '(window:beforeunload)': 'avantDeQuitterLaPage($event)' },
-  imports: [RouterLink, EtapeIdentite, EtapePiece, EtapeSelfie, EtapeQuestions, EtapeSignature, EtapeCompteOuvert],
+  imports: [BoutonFonctionnalite, RouterLink, EtapeIdentite, EtapePiece, EtapeSelfie, EtapeQuestions, EtapeSignature, EtapeCompteOuvert],
   templateUrl: './landing.html',
 })
 export class Landing {
