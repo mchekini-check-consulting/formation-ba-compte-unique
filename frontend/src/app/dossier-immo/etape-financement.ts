@@ -57,7 +57,7 @@ export class EtapeFinancement {
     const montant = total === null ? 0 : total - (montantSaisi(this.apport()) ?? 0);
     return montant > 0 ? montant : null;
   });
-  readonly modifiee = saisieModifiee(() => this.dossier(), () => [this.apport(), this.duree(), [...this.origines()].sort()]);
+  readonly modifiee = saisieModifiee(() => this.dossier(), () => [this.apport(), this.duree(), ORIGINES_APPORT.filter((o) => this.origines().includes(o.code))]);
 
   protected basculer(code: OrigineApport): void {
     this.origines.update((o) => (o.includes(code) ? o.filter((c) => c !== code) : [...o, code]));

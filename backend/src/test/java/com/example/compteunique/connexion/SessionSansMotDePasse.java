@@ -7,9 +7,9 @@ import org.springframework.context.ApplicationContext;
 import jakarta.servlet.http.Cookie;
 
 /** Session ouverte directement en base : aucun mot de passe dans les tests. */
-public final class SessionDeTest {
+public final class SessionSansMotDePasse {
 
-	private SessionDeTest() {
+	private SessionSansMotDePasse() {
 	}
 
 	public static Cookie ouvrir(ApplicationContext application, String identifiant) {

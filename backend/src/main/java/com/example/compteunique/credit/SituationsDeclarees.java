@@ -57,7 +57,7 @@ public class SituationsDeclarees {
 	static final String DATE = "Indiquez cette date";
 	static final String DATE_FUTURE = "Cette date est dans le futur : indiquez une date jusqu'à aujourd'hui";
 	static final String CREDIT_TERMINE = "Cette date est passée : retirez ce crédit s'il est terminé";
-	static final String CREDITS = "Ajoutez vos crédits, ou cochez « Je n'ai aucun crédit »";
+	static final String AJOUTER_CREDITS = "Ajoutez vos crédits, ou cochez « Je n'ai aucun crédit »";
 	static final String CREDITS_OU_AUCUN = "Retirez vos crédits, ou décochez « Je n'ai aucun crédit »";
 	static final String TROP_LONG = "Indiquez 100 caractères au plus";
 	static final String TROP_DE_LIGNES = "Indiquez 30 lignes au plus";
@@ -72,6 +72,7 @@ public class SituationsDeclarees {
 	static final String COMPTES_NON_LUS = "Nous n'avons pas pu lire tous vos comptes chez nous. Vous pouvez continuer et "
 			+ "revenir plus tard à cette étape.";
 
+	private static final String CHAMP_CREDITS = "credits";
 	private static final int PERSONNES_MAX = 20;
 	private static final int BANQUE_MAX = 100;
 	private static final List<TypeBareme> PART_LOYERS = List.of(TypeBareme.LOYERS_RECUS_COMPTES);
@@ -426,12 +427,12 @@ public class SituationsDeclarees {
 
 	private Map<String, String> controlerCharges(SaisieCharges s, List<SaisieCredit> saisis) {
 		Map<String, String> champs = new LinkedHashMap<>();
-		SimulateurImmobilier.exiger(champs, "credits", aucun(s) || !saisis.isEmpty(), CREDITS);
-		SimulateurImmobilier.exiger(champs, "credits", !aucun(s) || saisis.isEmpty(), CREDITS_OU_AUCUN);
-		SimulateurImmobilier.exiger(champs, "credits", saisis.size() <= LIGNES_MAX, TROP_DE_LIGNES);
+		SimulateurImmobilier.exiger(champs, CHAMP_CREDITS, aucun(s) || !saisis.isEmpty(), AJOUTER_CREDITS);
+		SimulateurImmobilier.exiger(champs, CHAMP_CREDITS, !aucun(s) || saisis.isEmpty(), CREDITS_OU_AUCUN);
+		SimulateurImmobilier.exiger(champs, CHAMP_CREDITS, saisis.size() <= LIGNES_MAX, TROP_DE_LIGNES);
 		for (int i = 0; i < saisis.size(); i++) {
 			SaisieCredit c = saisis.get(i);
-			String ligne = "credits-" + i + "-";
+			String ligne = CHAMP_CREDITS + "-" + i + "-";
 			SimulateurImmobilier.exiger(champs, ligne + "type", c.type() != null, SimulateurImmobilier.CHOIX);
 			positif(champs, ligne + "mensualite", c.mensualite());
 			positif(champs, ligne + "capitalRestant", c.capitalRestant());

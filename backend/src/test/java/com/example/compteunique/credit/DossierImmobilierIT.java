@@ -37,7 +37,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import com.example.compteunique.connexion.SessionDeTest;
+import com.example.compteunique.connexion.SessionSansMotDePasse;
 import com.example.compteunique.datemetier.DateMetier;
 import com.jayway.jsonpath.JsonPath;
 
@@ -92,7 +92,7 @@ class DossierImmobilierIT {
 	}
 
 	private Cookie session(String identifiant) {
-		return SessionDeTest.ouvrir(application, identifiant);
+		return SessionSansMotDePasse.ouvrir(application, identifiant);
 	}
 
 	private static MockHttpServletRequestBuilder corps(MockHttpServletRequestBuilder demande, String json) {

@@ -37,7 +37,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
-import com.example.compteunique.connexion.SessionDeTest;
+import com.example.compteunique.connexion.SessionSansMotDePasse;
 import com.example.compteunique.credit.BanqueCliente.Banque;
 import com.example.compteunique.credit.BanqueCliente.CompteBanque;
 import com.example.compteunique.credit.BanqueCliente.CreditBanque;
@@ -109,7 +109,7 @@ class SituationDeclareeIT {
 
 	private void le(LocalDate jour) {
 		dateMetier.changer(jour.atTime(10, 0), "Test CU-602");
-		cliente = SessionDeTest.ouvrir(application, "TEST-CLIENTE-A");
+		cliente = SessionSansMotDePasse.ouvrir(application, "TEST-CLIENTE-A");
 	}
 
 	private Reponse envoyer(MockHttpServletRequestBuilder demande, String json) throws Exception {
@@ -468,7 +468,7 @@ class SituationDeclareeIT {
 		int id = dossier("RESIDENCE_PRINCIPALE");
 		revenus(id, "");
 		String versions = versions(id);
-		cliente = SessionDeTest.ouvrir(application, "TEST-CLIENTE-B");
+		cliente = SessionSansMotDePasse.ouvrir(application, "TEST-CLIENTE-B");
 		for (var demande : List.of(get(url(id) + "/situation"), put(url(id) + "/situation/revenus"), put(url(id) + "/situation/charges"),
 				put(url(id) + "/situation/epargne"), post(url(id) + "/confirmation"))) {
 			Reponse r = envoyer(demande, "{" + versions + "}");
@@ -476,7 +476,7 @@ class SituationDeclareeIT {
 			assertThat(r.<String>lire("$.message")).isEqualTo("Dossier introuvable");
 		}
 		sql.update("update credit.dossier_immobilier set customer_id = (select customer_id from compte where statut = 'CLOTURE')");
-		cliente = SessionDeTest.ouvrir(application, "TEST-CLIENTE-CLOTURE");
+		cliente = SessionSansMotDePasse.ouvrir(application, "TEST-CLIENTE-CLOTURE");
 		assertThat(envoyer(get(url(id) + "/situation"), "").statut()).isEqualTo(200);
 		assertThat(envoyer(put(url(id) + "/situation/revenus"), "{" + versions + "}").statut()).isEqualTo(409);
 	}
