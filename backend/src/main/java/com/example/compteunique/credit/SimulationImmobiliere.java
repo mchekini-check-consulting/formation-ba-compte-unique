@@ -4,6 +4,8 @@ import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
+import com.example.compteunique.credit.SimulateurImmobilier.Garantie;
+import com.example.compteunique.credit.SimulateurImmobilier.OrigineFrais;
 import com.example.compteunique.credit.SimulateurImmobilier.Projet;
 import com.example.compteunique.credit.SimulateurImmobilier.Resultat;
 import com.example.compteunique.credit.SimulateurImmobilier.TypeBien;
@@ -46,6 +48,27 @@ public class SimulationImmobiliere {
 
 	@Column(name = "frais_achat", nullable = false, precision = 12, scale = 2)
 	private BigDecimal fraisAchat;
+
+	// CU-590 (V76) : vides pour les simulations d'avant.
+	@Column(name = "frais_agence", precision = 12, scale = 2)
+	private BigDecimal fraisAgence;
+
+	@Column(name = "frais_notaire", precision = 12, scale = 2)
+	private BigDecimal fraisNotaire;
+
+	@Enumerated(EnumType.STRING)
+	@Column(name = "frais_notaire_origine", length = 10)
+	private OrigineFrais fraisNotaireOrigine;
+
+	@Column(length = 3)
+	private String departement;
+
+	@Column(name = "taux_taxes_pct", precision = 7, scale = 5)
+	private BigDecimal tauxTaxesPct;
+
+	@Enumerated(EnumType.STRING)
+	@Column(length = 20)
+	private Garantie garantie;
 
 	@Column(nullable = false, precision = 12, scale = 2)
 	private BigDecimal apport;
@@ -104,7 +127,13 @@ public class SimulationImmobiliere {
 		this.usageBien = projet.usage();
 		this.prix = projet.prix();
 		this.travaux = projet.travaux();
-		this.fraisAchat = projet.frais();
+		this.fraisAchat = projet.fraisAgence().add(r.fraisNotaire());
+		this.fraisAgence = projet.fraisAgence();
+		this.fraisNotaire = r.fraisNotaire();
+		this.fraisNotaireOrigine = r.estimation() == null ? OrigineFrais.SAISIS : OrigineFrais.ESTIMES;
+		this.departement = projet.typeBien() == TypeBien.ANCIEN ? projet.departement() : null;
+		this.tauxTaxesPct = r.estimation() == null ? null : r.estimation().tauxTaxesPct();
+		this.garantie = r.garantie();
 		this.apport = projet.apport();
 		this.montant = r.montant();
 		this.dureeAns = r.dureeAns();

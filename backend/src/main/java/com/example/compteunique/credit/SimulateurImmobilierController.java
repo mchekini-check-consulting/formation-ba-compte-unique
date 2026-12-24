@@ -1,6 +1,7 @@
 package com.example.compteunique.credit;
 
 import java.util.Map;
+import java.util.function.Supplier;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +17,7 @@ import com.example.compteunique.compte.ClienteNonConnecteeException;
 import com.example.compteunique.compte.CompteInaccessibleException;
 import com.example.compteunique.connexion.ConnexionController;
 import com.example.compteunique.credit.Baremes.BaremeIndisponible;
+import com.example.compteunique.credit.FraisNotaire.Achat;
 import com.example.compteunique.credit.SimulateurImmobilier.Demande;
 import com.example.compteunique.credit.SimulateurImmobilier.Hypotheses;
 import com.example.compteunique.credit.SimulateurImmobilier.Resultat;
@@ -27,6 +29,8 @@ import jakarta.servlet.http.HttpServletRequest;
 // CU-589 : simulateur de prêt immobilier. Montants toujours dans le corps de la demande, jamais dans l'adresse.
 // GET  /simulateur-credit-immo                 : hypothèses (visiteuse, sans session : SessionObligatoire)
 // POST /simulateur-credit-immo/simulations     : calcul, rien n'est enregistré ; 429 au-delà de la limite par adresse IP
+// POST /simulateur-credit-immo/frais-notaire   : CU-590, estimation des frais de notaire, visiteuse et cliente, même
+//                                                limite ; 422 si aucun taux n'est en vigueur (la cliente saisit le montant)
 // GET  /mon-simulateur-credit-immo             : hypothèses et déclaration de la cliente connectée (401 sans session)
 // POST /mon-simulateur-credit-immo/simulations : calcul enregistré pour la cliente connectée (401 sans session)
 // Refus : {message, champs} : 400 saisie, 422 prêt non proposé, 503 barème absent ou périmé, 409 tant que
@@ -57,12 +61,21 @@ public class SimulateurImmobilierController {
 
 	@PostMapping(VISITEUSE + "/simulations")
 	public ResponseEntity<Object> simuler(@RequestBody(required = false) Demande demande, HttpServletRequest requete) {
+		return limiter(requete, () -> simulateur.simuler(demande));
+	}
+
+	@PostMapping(VISITEUSE + "/frais-notaire")
+	public ResponseEntity<Object> estimerFraisNotaire(@RequestBody(required = false) Achat achat,
+			HttpServletRequest requete) {
+		return limiter(requete, () -> simulateur.estimerFraisNotaire(achat));
+	}
+
+	private ResponseEntity<Object> limiter(HttpServletRequest requete, Supplier<Object> calcul) {
 		if (!limite.autoriser(requete.getRemoteAddr(), System.currentTimeMillis())) {
 			return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "60")
 					.body(new Refus(TROP_DE_DEMANDES, Map.of()));
 		}
-		Resultat resultat = simulateur.simuler(demande);
-		return ResponseEntity.ok(resultat);
+		return ResponseEntity.ok(calcul.get());
 	}
 
 	@GetMapping(CLIENTE)

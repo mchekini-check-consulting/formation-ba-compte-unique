@@ -22,6 +22,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -43,7 +45,7 @@ import com.example.compteunique.datemetier.DateMetier;
 
 import jakarta.servlet.http.Cookie;
 
-// CU-584 / CU-589 contre un vrai PostgreSQL : migrations V73 et V74 (ddl-auto: validate), barèmes datés, visiteuse et
+// CU-584 / CU-589 contre un vrai PostgreSQL : migrations V73 à V76 (ddl-auto: validate), barèmes datés, visiteuse et
 // cliente connectée.
 @SpringBootTest(properties = { "spring.flyway.locations=classpath:db/migration,classpath:db/demo",
 		"app.test.taux-usure-modifiable=true", "app.test.date-metier-modifiable=true",
@@ -58,7 +60,7 @@ class SimulateurImmobilierIT {
 	private static final String CLIENTE = "/mon-simulateur-credit-immo";
 	private static final String PRET = """
 			{"projet": {"typeBien": "ANCIEN", "usage": "RESIDENCE_PRINCIPALE", "prix": 187654.32, "travaux": 0,
-			 "frais": 12345.68, "apport": 0}, "dureeAns": 20,
+			 "fraisNotaire": 12345.68, "apport": 0}, "dureeAns": 20,
 			 "charges": {"revenus": 4567.89, "creditsGardes": 200, "logement": 801.23, "nature": "LOYER"}}""";
 
 	@Container
@@ -76,6 +78,9 @@ class SimulateurImmobilierIT {
 
 	@Autowired
 	private JdbcTemplate sql;
+
+	@Autowired
+	private SimulationImmobiliereRepository simulations;
 
 	@BeforeEach
 	void baremesDuTrimestre() {
@@ -214,10 +219,101 @@ class SimulateurImmobilierIT {
 				.andExpect(jsonPath("$[1].apres", containsString("6,10 % (valeur de test")));
 	}
 
+	private static MockHttpServletRequestBuilder estimer(String departement, String usage, String proprietaire, String ip) {
+		return post(VISITEUSE + "/frais-notaire").contentType(MediaType.APPLICATION_JSON).content("""
+				{"typeBien": "%s", "usage": %s, "prix": 250000, "departement": %s, "proprietaireRecent": %s}"""
+				.formatted(departement == null ? "NEUF" : "ANCIEN", usage, departement == null ? null : "\"" + departement + "\"",
+						proprietaire))
+				.with(r -> { r.setRemoteAddr(ip); return r; });
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "33, , 20119.95", "33, false, 18840.33", "06, , 18840.33", "06, false, 18840.33", "36, , 17048.85",
+			"36, false, 17048.85", ", , 6111.20", "971, , 19162.54", "972, , 20468.15", "973, , 20119.95", "974, , 20779.94",
+			"976, , 19223.49", "05, , 18840.33", "2A, , 20119.95" })
+	@DisplayName("CU-590 : frais de notaire de 250 000 €, calculés avec les taux et tarifs enregistrés")
+	void fraisDeNotaire(String departement, String proprietaire, double total) throws Exception {
+		mvc.perform(estimer(departement, "\"RESIDENCE_PRINCIPALE\"", proprietaire, "10.5.8." + (100 + (int) (total % 97))))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.total", is(total)));
+	}
+
 	@Test
-	@DisplayName("Les 13 valeurs du 4e trimestre 2026, avec leur source et une date de fin pour chaque taux d'usure")
+	@DisplayName("CU-590 : taux des 101 départements au 01/06/2026, avec leur source ; 5 % jusqu'au 31/03/2028 au plus")
+	void tauxDesDepartements() {
+		assertThat(sql.queryForList("select departement from credit.taux_departement", String.class))
+				.containsExactlyInAnyOrderElementsOf(Departements.TOUS.stream().map(Departements.Departement::code).toList());
+		assertThat(sql.queryForList("select departement from credit.taux_departement where taux_pct = 4.50", String.class))
+				.containsExactlyInAnyOrder("05", "06", "07", "16", "26", "48", "60", "65", "71", "971", "976");
+		assertThat(sql.queryForList("select departement from credit.taux_departement where taux_pct = 3.80", String.class))
+				.containsExactly("36");
+		assertThat(sql.queryForObject("select count(*) from credit.taux_departement where taux_pct = 5 and date_fin = "
+				+ "date '2028-03-31' and source like 'impots.gouv.fr%'", Integer.class)).isEqualTo(89);
+	}
+
+	@Test
+	@DisplayName("CU-590 : Hautes-Alpes au 01/01/2027, aucune estimation, une seule alerte ; la saisie du montant reste possible")
+	void hautesAlpes(CapturedOutput journaux) throws Exception {
+		aujourdhui(LocalDate.of(2026, 12, 31));
+		mvc.perform(estimer("05", null, null, "10.5.8.5")).andExpect(jsonPath("$.total", is(18840.33)));
+		officielles2027();
+		aujourdhui(LocalDate.of(2027, 1, 1));
+		for (int i = 0; i < 5; i++) {
+			mvc.perform(estimer("05", null, null, "10.5.8.5")).andExpect(status().isUnprocessableContent())
+					.andExpect(jsonPath("$.message", containsString("Saisissez le montant donné par votre notaire")));
+		}
+		String avecDepartement = PRET.replace("\"apport\"", "\"departement\": \"05\", \"apport\"");
+		mvc.perform(simuler(VISITEUSE, "10.5.8.5").content(avecDepartement.replace("\"fraisNotaire\": 12345.68, ", "")))
+				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.champs.fraisNotaire", containsString("pour ce département")));
+		mvc.perform(simuler(VISITEUSE, "10.5.8.5").content(avecDepartement)).andExpect(status().isOk());
+
+		assertThat(sql.queryForList("select message from alertes.journal where origine = 'Barèmes de crédit'", String.class))
+				.containsExactly("Frais de notaire non estimés, taux du département 05 absent ou périmé (fin le 31/12/2026)");
+		assertThat(journaux.getAll()).doesNotContain("250000", "187654");
+	}
+
+	@Test
+	@DisplayName("CU-590 : l'estimation compte dans la limite de débit ; jamais de montant dans les journaux")
+	void estimationLimitee(CapturedOutput journaux) throws Exception {
+		for (int i = 0; i < 20; i++) {
+			mvc.perform(estimer("33", null, null, "10.5.8.6")).andExpect(status().isOk());
+		}
+		mvc.perform(estimer("33", null, null, "10.5.8.6")).andExpect(status().isTooManyRequests());
+		mvc.perform(simuler(VISITEUSE, "10.5.8.6")).andExpect(status().isTooManyRequests());
+		assertThat(journaux.getAll()).doesNotContain("250000", "20119.95", "15796");
+	}
+
+	@Test
+	@DisplayName("CU-590 : simulation d'une cliente gardée avec ses frais et sa garantie, jamais la réponse sur le premier achat")
+	void fraisEnregistres() throws Exception {
+		Cookie session = new Cookie(ConnexionController.COOKIE_SESSION,
+				connexion.connecter("TEST-CLIENTE-B", "Demo-Connexion1!", null).jetonSession());
+		mvc.perform(simuler(CLIENTE, "10.5.8.7").cookie(session).content("""
+				{"projet": {"typeBien": "ANCIEN", "usage": "RESIDENCE_PRINCIPALE", "prix": 250000, "fraisAgence": 5000,
+				 "departement": "33", "proprietaireRecent": false, "apport": 43840.33}, "dureeAns": 20, "garantie": "HYPOTHEQUE"}"""))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.montant", is(230000.0)))
+				.andExpect(jsonPath("$.taegPct", is(4.51))).andExpect(jsonPath("$.garanties", hasSize(2)));
+		mvc.perform(simuler(CLIENTE, "10.5.8.7").cookie(session)).andExpect(status().isOk());
+
+		var lignes = sql.queryForList("select * from credit.simulation_immobiliere order by id");
+		assertThat(lignes.getFirst()).containsEntry("frais_achat", new BigDecimal("23840.33"))
+				.containsEntry("frais_agence", new BigDecimal("5000.00")).containsEntry("frais_notaire", new BigDecimal("18840.33"))
+				.containsEntry("frais_notaire_origine", "ESTIMES").containsEntry("departement", "33")
+				.containsEntry("taux_taxes_pct", new BigDecimal("5.80665")).containsEntry("garantie", "HYPOTHEQUE")
+				.containsEntry("frais_garantie", new BigDecimal("1840.00"));
+		assertThat(lignes.getFirst().keySet()).noneMatch(c -> c.contains("proprietaire") || c.contains("premier"));
+		assertThat(lignes.getLast()).containsEntry("frais_notaire_origine", "SAISIS").containsEntry("taux_taxes_pct", null)
+				.containsEntry("garantie", "CAUTION");
+
+		// Simulation d'avant ce lot : colonnes vides, toujours lisible.
+		sql.update("update credit.simulation_immobiliere set frais_agence = null, frais_notaire = null, "
+				+ "frais_notaire_origine = null, departement = null, taux_taxes_pct = null, garantie = null");
+		assertThat(simulations.findAll()).hasSize(2);
+	}
+
+	@Test
+	@DisplayName("Les 27 valeurs du 4e trimestre 2026, avec leur source et une date de fin pour chaque taux d'usure")
 	void valeursDeDepart() throws Exception {
-		mvc.perform(get("/test/baremes-credit")).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(13)))
+		mvc.perform(get("/test/baremes-credit")).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(27)))
 				.andExpect(jsonPath("$[0].type", is("USURE_CONSO_JUSQU_A_3000"))).andExpect(jsonPath("$[0].valeur", is(23.6)))
 				.andExpect(jsonPath("$[1].valeur", is(15.76))).andExpect(jsonPath("$[2].valeur", is(8.56)))
 				.andExpect(jsonPath("$[3].valeur", is(4.09))).andExpect(jsonPath("$[6].valeur", is(6.49)))

@@ -26,8 +26,12 @@ import org.junit.jupiter.params.provider.CsvSource;
 import com.example.compteunique.beneficiaire.DemandeRefusee;
 import com.example.compteunique.compte.Compte;
 import com.example.compteunique.compte.CompteService;
+import com.example.compteunique.credit.FraisNotaire.Achat;
+import com.example.compteunique.credit.FraisNotaire.Estimation;
 import com.example.compteunique.credit.SimulateurImmobilier.Charges;
 import com.example.compteunique.credit.SimulateurImmobilier.Demande;
+import com.example.compteunique.credit.SimulateurImmobilier.Garantie;
+import com.example.compteunique.credit.SimulateurImmobilier.GarantieComparee;
 import com.example.compteunique.credit.SimulateurImmobilier.NatureLogement;
 import com.example.compteunique.credit.SimulateurImmobilier.Projet;
 import com.example.compteunique.credit.SimulateurImmobilier.Resultat;
@@ -42,20 +46,24 @@ class SimulateurImmobilierTest {
 
 	private static final String JETON = "jeton";
 	private static final UUID CLIENTE = UUID.randomUUID();
-	private static final Map<TypeBareme, BigDecimal> BAREMES = Map.of(TypeBareme.USURE_IMMO_10_A_20_ANS, d("4.68"),
-			TypeBareme.USURE_IMMO_20_ANS_ET_PLUS, d("5.40"), TypeBareme.TAUX_IMMO_10_A_15_ANS, d("3.55"),
-			TypeBareme.TAUX_IMMO_15_A_20_ANS, d("3.80"), TypeBareme.TAUX_IMMO_20_A_25_ANS, d("3.90"),
-			TypeBareme.ASSURANCE_IMMO, d("0.30"), TypeBareme.FRAIS_DOSSIER_IMMO, d("1000"), TypeBareme.GARANTIE_IMMO,
-			d("1.33"));
+	private static final Map<TypeBareme, BigDecimal> BAREMES = Map.ofEntries(
+			Map.entry(TypeBareme.USURE_IMMO_10_A_20_ANS, d("4.68")),
+			Map.entry(TypeBareme.USURE_IMMO_20_ANS_ET_PLUS, d("5.40")), Map.entry(TypeBareme.TAUX_IMMO_10_A_15_ANS, d("3.55")),
+			Map.entry(TypeBareme.TAUX_IMMO_15_A_20_ANS, d("3.80")), Map.entry(TypeBareme.TAUX_IMMO_20_A_25_ANS, d("3.90")),
+			Map.entry(TypeBareme.ASSURANCE_IMMO, d("0.30")), Map.entry(TypeBareme.FRAIS_DOSSIER_IMMO, d("1000")),
+			Map.entry(TypeBareme.GARANTIE_IMMO, d("1.33")), Map.entry(TypeBareme.CAUTION_PART_RENDUE, d("0.70")),
+			Map.entry(TypeBareme.HYPOTHEQUE_ANCIEN_SANS_TRAVAUX, d("0.80")),
+			Map.entry(TypeBareme.HYPOTHEQUE_AUTRES_CAS, d("1.40")));
 
 	private final CompteService comptes = mock(CompteService.class);
 	private final Baremes baremes = mock(Baremes.class);
+	private final FraisNotaire frais = mock(FraisNotaire.class);
 	private final BudgetCliente budgets = mock(BudgetCliente.class);
 	private final SimulationImmobiliereRepository simulations = mock(SimulationImmobiliereRepository.class);
 	private final DateMetier dateMetier = mock(DateMetier.class);
 	private final Fonctionnalites fonctionnalites = mock(Fonctionnalites.class);
-	private final SimulateurImmobilier simulateur = new SimulateurImmobilier(comptes, baremes, budgets, simulations,
-			dateMetier, fonctionnalites, d("35"));
+	private final SimulateurImmobilier simulateur = new SimulateurImmobilier(comptes, baremes, frais, budgets,
+			simulations, dateMetier, fonctionnalites, d("35"));
 
 	private static BigDecimal d(String valeur) {
 		return new BigDecimal(valeur);
@@ -73,7 +81,24 @@ class SimulateurImmobilierTest {
 	}
 
 	private static Demande pret(String montant, String duree, UsageBien usage, Charges charges) {
-		return new Demande(new Projet(TypeBien.ANCIEN, usage, d(montant), null, BigDecimal.ZERO, null), d(duree), charges);
+		return new Demande(projet(TypeBien.ANCIEN, usage, montant, null, "0", null), d(duree), charges, null);
+	}
+
+	/** Frais de notaire saisis. */
+	private static Projet projet(TypeBien bien, UsageBien usage, String prix, String travaux, String notaire, String apport) {
+		return new Projet(bien, usage, d(prix), travaux == null ? null : d(travaux), null, d(notaire), null, null,
+				apport == null ? null : d(apport));
+	}
+
+	/** Ancien de 250 000 €, sans travaux, 20 ans, apport de 40 119,95 €. */
+	private static Demande exemple(String notaire, Garantie garantie) {
+		return new Demande(new Projet(TypeBien.ANCIEN, UsageBien.RESIDENCE_PRINCIPALE, d("250000"), null, null,
+				notaire == null ? null : d(notaire), "33", null, d("40119.95")), d("20"), null, garantie);
+	}
+
+	private void estimation(String total) {
+		when(frais.estimer(any())).thenReturn(Optional.of(new Estimation(d("15796.25"), d("2873.70"), d("250.00"),
+				d("1200.00"), d(total), d("6.3185"), false)));
 	}
 
 	private static Demande pret(String montant, String duree) {
@@ -89,8 +114,8 @@ class SimulateurImmobilierTest {
 	}
 
 	private Map<String, String> champsRefuses(TypeBien bien, String prix, String travaux, String frais, String duree) {
-		return champsRefuses(new Demande(new Projet(bien, UsageBien.RESIDENCE_PRINCIPALE, d(prix), d(travaux), d(frais),
-				null), d(duree), null));
+		return champsRefuses(new Demande(projet(bien, UsageBien.RESIDENCE_PRINCIPALE, prix, travaux, frais, null), d(duree),
+				null, null));
 	}
 
 	@Test
@@ -113,10 +138,10 @@ class SimulateurImmobilierTest {
 	}
 
 	@Test
-	@DisplayName("Montant du prêt = prix + travaux + frais - apport")
+	@DisplayName("Montant du prêt = prix + travaux + frais d'agence + frais de notaire - apport")
 	void montantDuPret() {
 		Resultat r = simulateur.simuler(new Demande(new Projet(TypeBien.ANCIEN, UsageBien.LOCATION, d("210000"),
-				d("15000"), d("16500.50"), d("41500.50")), d("20"), null));
+				d("15000"), d("6500"), d("10000.50"), null, null, d("41500.50")), d("20"), null, null));
 
 		assertThat(r.montant()).isEqualByComparingTo("200000");
 	}
@@ -132,8 +157,7 @@ class SimulateurImmobilierTest {
 	}
 
 	@ParameterizedTest
-	@CsvSource(delimiter = '|', value = { "50000 | 10 | 4,91 | 15 ans, ou de 20 à 25 ans", "98000 | 10 | 4,69 | *",
-			"120000 | 16 | 4,70 | *" })
+	@CsvSource(delimiter = '|', value = { "50000 | 10 | 4,91 | 15 ans, ou de 20 à 25 ans" })
 	@DisplayName("Non proposé : durées possibles seulement, jamais un apport plus faible ; la cliente n'a rien d'enregistré")
 	void nonProposes(String montant, String duree, String taeg, String durees) {
 		assertThatThrownBy(() -> simulateur.simulerPourLaCliente(JETON, pret(montant, duree)))
@@ -143,11 +167,132 @@ class SimulateurImmobilierTest {
 							.startsWith("Ce prêt ne peut pas être proposé : son TAEG (" + taeg
 									+ " %) dépasse le taux d'usure (4,68 %). Durées possibles pour ce montant : ")
 							.endsWith(" Une durée plus longue augmente le coût total.").doesNotContain("apport");
-					if (!"*".equals(durees)) {
-						assertThat(refus.getMessage()).contains("pour ce montant : " + durees + ". Une durée");
-					}
+					assertThat(refus.getMessage()).contains("pour ce montant : " + durees + ". Une durée");
 				});
 		verify(simulations, never()).save(any());
+	}
+
+	@Test
+	@DisplayName("98 000 € sur 10 ans : non proposé avec une caution (4,69 %), le message indique l'hypothèque (4,57 %), sans conseil")
+	void uneSeuleGarantiePossible() {
+		assertThatThrownBy(() -> simulateur.simulerPourLaCliente(JETON, pret("98000", "10"))).hasMessage(
+				"Ce prêt ne peut pas être proposé avec une caution : son TAEG (4,69 %) dépasse le taux d'usure (4,68 %). "
+						+ "Avec une hypothèque, son TAEG serait de 4,57 %, sous le taux d'usure. Durées possibles pour ce montant "
+						+ "avec une caution : de 11 à 15 ans, ou de 18 à 25 ans. Une durée plus longue augmente le coût total.");
+		verify(simulations, never()).save(any());
+
+		Demande hypotheque = new Demande(pret("98000", "10").projet(), d("10"), null, Garantie.HYPOTHEQUE);
+		assertThat(simulateur.simuler(hypotheque).taegPct()).isEqualByComparingTo("4.57");
+	}
+
+	@Test
+	@DisplayName("Avec travaux, l'hypothèque coûte plus cher : c'est la caution qui permet le prêt, même à égalité avec l'usure")
+	void cautionSeulePossible() {
+		Demande demande = new Demande(projet(TypeBien.ANCIEN, UsageBien.LOCATION, "98999", "1", "0", null), d("10"), null,
+				Garantie.HYPOTHEQUE);
+		assertThatThrownBy(() -> simulateur.simuler(demande))
+				.hasMessageStartingWith("Ce prêt ne peut pas être proposé avec une hypothèque : son TAEG (")
+				.hasMessageContaining("Avec une caution, son TAEG serait de 4,68 %, égal au taux d'usure. ");
+	}
+
+	@Test
+	@DisplayName("230 000 € sur 20 ans, frais estimés, caution : 3 059 € dont 1 610 € rendus, TAEG 4,57 %, 44 178,95 € au départ")
+	void exempleAvecCaution() {
+		estimation("20119.95");
+		Resultat r = simulateur.simuler(exemple(null, null));
+
+		assertThat(r.montant()).isEqualByComparingTo("230000");
+		assertThat(r.mensualite()).isEqualByComparingTo("1427.14");
+		assertThat(r.garantie()).isEqualTo(Garantie.CAUTION);
+		assertThat(r.fraisGarantie()).isEqualByComparingTo("3059");
+		assertThat(r.taegPct()).isEqualByComparingTo("4.57");
+		assertThat(r.coutTotal()).isEqualByComparingTo("116572.60");
+		assertThat(r.aPrevoir()).isEqualByComparingTo("44178.95");
+		assertThat(r.estimation().total()).isEqualByComparingTo(r.fraisNotaire());
+		assertThat(r.garanties()).extracting(GarantieComparee::garantie).containsExactly(Garantie.CAUTION,
+				Garantie.HYPOTHEQUE);
+		assertThat(r.garanties().getFirst().partRendue()).isEqualByComparingTo("1610");
+		assertThat(r.garanties().getLast().cout()).isEqualByComparingTo("1840");
+		assertThat(r.garanties().getLast().partRendue()).isZero();
+		assertThat(r.garanties().getLast().taegPct()).isEqualByComparingTo("4.51");
+		assertThat(r.garanties()).allMatch(GarantieComparee::proposee);
+	}
+
+	@Test
+	@DisplayName("Même prêt avec une hypothèque : 1 840 €, TAEG 4,51 %, coût total 115 353,60 €")
+	void exempleAvecHypotheque() {
+		estimation("20119.95");
+		Resultat r = simulateur.simuler(exemple(null, Garantie.HYPOTHEQUE));
+
+		assertThat(r.fraisGarantie()).isEqualByComparingTo("1840");
+		assertThat(r.taegPct()).isEqualByComparingTo("4.51");
+		assertThat(r.coutTotal()).isEqualByComparingTo("115353.60");
+	}
+
+	@Test
+	@DisplayName("Frais du notaire remplacés par 19 000 € : prêt de 228 880,05 €, 1 420,19 € par mois, TAEG 4,57 %")
+	void fraisSaisis() {
+		Resultat r = simulateur.simuler(exemple("19000", Garantie.CAUTION));
+
+		assertThat(r.montant()).isEqualByComparingTo("228880.05");
+		assertThat(r.mensualite()).isEqualByComparingTo("1420.19");
+		assertThat(r.taegPct()).isEqualByComparingTo("4.57");
+		assertThat(r.estimation()).isNull();
+		verifyNoInteractions(frais);
+	}
+
+	@ParameterizedTest
+	@CsvSource({ "ANCIEN, 0, 1600", "ANCIEN, 1, 2800", "NEUF, 0, 2800", "CONSTRUCTION, 0, 2800" })
+	@DisplayName("Garantie pour 200 000 € : caution 2 660 € ; hypothèque 1 600 € (ancien sans travaux) ou 2 800 €")
+	void coutDesGaranties(TypeBien bien, int travaux, String hypotheque) {
+		Resultat r = simulateur.simuler(new Demande(projet(bien, UsageBien.LOCATION, String.valueOf(200000 - travaux),
+				String.valueOf(travaux), "0", null), d("20"), null, null));
+
+		assertThat(r.garanties().getFirst().cout()).isEqualByComparingTo("2660");
+		assertThat(r.garanties().getFirst().partRendue()).isEqualByComparingTo("1400");
+		assertThat(r.garanties().getLast().cout()).isEqualByComparingTo(hypotheque);
+	}
+
+	@Test
+	@DisplayName("Frais non saisis : département obligatoire pour l'ancien, montant obligatoire pour une construction ou sans taux")
+	void fraisDeNotaireRefuses() {
+		Projet sansDepartement = new Projet(TypeBien.ANCIEN, UsageBien.LOCATION, d("250000"), null, null, null, null, null, null);
+		assertThat(champsRefuses(new Demande(sansDepartement, d("20"), null, null)))
+				.containsExactly(Map.entry("departement", "Choisissez un département dans la liste"));
+		Projet inconnu = new Projet(TypeBien.ANCIEN, UsageBien.LOCATION, d("250000"), null, null, d("1"), "99", null, null);
+		assertThat(champsRefuses(new Demande(inconnu, d("20"), null, null))).containsOnlyKeys("departement");
+		Projet construction = new Projet(TypeBien.CONSTRUCTION, UsageBien.LOCATION, d("250000"), null, null, null, null, null, null);
+		assertThat(champsRefuses(new Demande(construction, d("20"), null, null)))
+				.containsExactly(Map.entry("fraisNotaire", "Indiquez les frais de notaire"));
+		verifyNoInteractions(frais);
+
+		when(frais.estimer(any())).thenReturn(Optional.empty());
+		assertThat(champsRefuses(exemple(null, null)).get("fraisNotaire"))
+				.startsWith("Nous ne pouvons pas estimer les frais pour ce département.");
+		assertThat(simulateur.simuler(exemple("19000", null)).montant()).isEqualByComparingTo("228880.05");
+	}
+
+	@Test
+	@DisplayName("Estimation pendant la saisie : contrôles, département sans taux, interrupteur")
+	void estimationPendantLaSaisie() {
+		estimation("20119.95");
+		Achat achat = new Achat(TypeBien.ANCIEN, null, d("250000"), "33", null);
+		assertThat(simulateur.estimerFraisNotaire(achat).total()).isEqualByComparingTo("20119.95");
+		assertThat(catchThrowableOfType(SimulationImmoRefusee.class, () -> simulateur.estimerFraisNotaire(null)).getChamps())
+				.containsOnlyKeys("typeBien", "prix");
+		assertThat(catchThrowableOfType(SimulationImmoRefusee.class,
+				() -> simulateur.estimerFraisNotaire(new Achat(TypeBien.ANCIEN, null, d("1.234"), "00", null))).getChamps())
+				.containsOnlyKeys("prix", "departement");
+		assertThat(catchThrowableOfType(SimulationImmoRefusee.class,
+				() -> simulateur.estimerFraisNotaire(new Achat(TypeBien.CONSTRUCTION, null, d("1"), null, null))).getChamps())
+				.containsOnlyKeys("typeBien");
+
+		when(frais.estimer(any())).thenReturn(Optional.empty());
+		Achat neuf = new Achat(TypeBien.NEUF, null, d("250000"), null, null);
+		assertThatThrownBy(() -> simulateur.estimerFraisNotaire(neuf)).isInstanceOf(SimulationImmoRefusee.class)
+				.hasMessage("Nous ne pouvons pas estimer les frais. Saisissez le montant donné par votre notaire.");
+		when(fonctionnalites.etats()).thenReturn(Map.of());
+		assertThatThrownBy(() -> simulateur.estimerFraisNotaire(achat)).isInstanceOf(DemandeRefusee.class);
 	}
 
 	@Test
@@ -248,7 +393,7 @@ class SimulateurImmobilierTest {
 	@Test
 	@DisplayName("Durée vide, non entière, négative ou de moins de 10 ans : erreur sur le champ, sans calcul")
 	void dureeInvalide() {
-		assertThat(champsRefuses(new Demande(pret("200000", "20").projet(), null, null)))
+		assertThat(champsRefuses(new Demande(pret("200000", "20").projet(), null, null, null)))
 				.containsExactly(Map.entry("dureeAns", "Indiquez une durée en années entières, de 10 à 25 ans"));
 		for (String duree : new String[] { "20.5", "-20", "0" }) {
 			assertThat(champsRefuses(pret("200000", duree)))
@@ -278,13 +423,13 @@ class SimulateurImmobilierTest {
 			assertThat(champsRefuses(pret(montant, "20"))).containsExactly(
 					Map.entry("montant", "Le montant du prêt doit être compris entre 50 000 € et 1 500 000 €."));
 		}
-		assertThat(champsRefuses(new Demande(new Projet(TypeBien.NEUF, UsageBien.LOCATION, d("200000"), null,
-				BigDecimal.ZERO, d("200000")), d("20"), null))).containsExactly(Map.entry("apport",
+		assertThat(champsRefuses(new Demande(projet(TypeBien.NEUF, UsageBien.LOCATION, "200000", null, "0",
+				"200000"), d("20"), null, null))).containsExactly(Map.entry("apport",
 						"Votre apport couvre tout votre projet : aucun prêt n'est nécessaire."));
-		assertThat(champsRefuses(null)).containsOnlyKeys("typeBien", "usage", "prix", "frais", "dureeAns");
+		assertThat(champsRefuses(null)).containsOnlyKeys("typeBien", "usage", "prix", "dureeAns");
 		assertThat(champsRefuses(new Demande(new Projet(TypeBien.NEUF, UsageBien.LOCATION, d("1.234"), d("-1"),
-				d("100000001"), d("-5")), d("20"), charges("0", "-1", "-1", null)))).containsOnlyKeys("prix", "travaux",
-						"frais", "apport", "revenus", "creditsGardes", "logement");
+				d("-2"), d("100000001"), null, null, d("-5")), d("20"), charges("0", "-1", "-1", null), null))).containsOnlyKeys("prix", "travaux",
+						"fraisAgence", "fraisNotaire", "apport", "revenus", "creditsGardes", "logement");
 		assertThat(champsRefuses(pret("200000", "20", UsageBien.LOCATION, new Charges(d("1.234"), null, null, null))))
 				.containsOnlyKeys("revenus");
 	}
@@ -293,8 +438,8 @@ class SimulateurImmobilierTest {
 	@DisplayName("Montant illisible (envoyé négatif par l'écran) et durée non entière : les deux erreurs, sans calcul")
 	void plusieursErreurs() {
 		assertThat(champsRefuses(pret("-1", "15.5"))).containsOnlyKeys("prix", "dureeAns");
-		assertThat(champsRefuses(new Demande(new Projet(TypeBien.NEUF, UsageBien.LOCATION, d("-1"), null, BigDecimal.ZERO,
-				null), d("26"), null))).containsEntry("dureeAns", SimulateurImmobilier.DUREE_DECALEE);
+		assertThat(champsRefuses(new Demande(projet(TypeBien.NEUF, UsageBien.LOCATION, "-1", null, "0", null), d("26"),
+				null, null))).containsEntry("dureeAns", SimulateurImmobilier.DUREE_DECALEE);
 	}
 
 	@Test

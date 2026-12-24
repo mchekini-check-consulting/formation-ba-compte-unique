@@ -40,6 +40,7 @@ import com.example.compteunique.recette.JournalRecette;
 public class Baremes {
 
 	static final String INDISPONIBLE = "Le simulateur est momentanément indisponible.";
+	static final String SIMULATEUR_INDISPONIBLE = "Simulateur indisponible";
 	static final String ORIGINE_ALERTE = "Barèmes de crédit";
 	static final String SOURCE_TEST = "Valeur de test";
 	static final BigDecimal EUROS_MAX = new BigDecimal("1000000");
@@ -65,7 +66,7 @@ public class Baremes {
 	}
 
 	/** Une ligne de l'historique (/test/parametres). */
-	public record Ligne(TypeBareme type, String libelle, boolean enEuros, BigDecimal valeur, LocalDate dateDebut,
+	public record Ligne(TypeBareme type, String libelle, boolean enEuros, int decimales, BigDecimal valeur, LocalDate dateDebut,
 			LocalDate dateFin, String source, boolean deTest, boolean retiree, boolean enVigueur) {
 	}
 
@@ -87,6 +88,12 @@ public class Baremes {
 	/** Valeurs en vigueur aujourd'hui (date métier) ; s'il en manque une, l'équipe est alertée et rien n'est rendu. */
 	@Transactional
 	public Map<TypeBareme, BigDecimal> exiger(Collection<TypeBareme> types) {
+		return trouver(types, SIMULATEUR_INDISPONIBLE).orElseThrow(BaremeIndisponible::new);
+	}
+
+	/** Comme {@link #exiger}, sans exception : vide s'il manque une valeur. Même conséquence, même alerte (une seule). */
+	@Transactional
+	public Optional<Map<TypeBareme, BigDecimal>> trouver(Collection<TypeBareme> types, String consequence) {
 		LocalDate jour = dateMetier.aujourdhui();
 		Map<TypeBareme, List<Bareme>> parType = parType(types);
 		Map<TypeBareme, BigDecimal> trouvees = new EnumMap<>(TypeBareme.class);
@@ -94,10 +101,10 @@ public class Baremes {
 			enVigueur(parType.getOrDefault(type, List.of()), jour).ifPresent(b -> trouvees.put(type, b.getValeur()));
 		}
 		if (trouvees.size() < types.size()) {
-			alerter(types.stream().filter(t -> !trouvees.containsKey(t)).toList(), parType, jour);
-			throw new BaremeIndisponible();
+			alerter(consequence, types.stream().filter(t -> !trouvees.containsKey(t)).toList(), parType, jour);
+			return Optional.empty();
 		}
-		return trouvees;
+		return Optional.of(trouvees);
 	}
 
 	/** Toutes les valeurs, par type puis de la plus récente à la plus ancienne. */
@@ -158,26 +165,32 @@ public class Baremes {
 	}
 
 	/** Le message porte la date de fin : une nouvelle période périmée donne une nouvelle alerte. */
-	private void alerter(List<TypeBareme> manquants, Map<TypeBareme, List<Bareme>> parType, LocalDate jour) {
-		if (!valeurs.verrouillerAlerte()) {
-			return;
-		}
-		String message = "Simulateur indisponible, valeur absente ou périmée : " + manquants.stream()
+	private void alerter(String consequence, List<TypeBareme> manquants, Map<TypeBareme, List<Bareme>> parType,
+			LocalDate jour) {
+		alerterUneFois(consequence + ", valeur absente ou périmée : " + manquants.stream()
 				.map(type -> type + parType.getOrDefault(type, List.of()).stream()
 						.filter(b -> !b.isDeTest() && b.commenceAu(jour)).findFirst()
 						.map(b -> " (fin le " + JOUR.format(b.getDateFin()) + ")").orElse(" (absente)"))
-				.collect(Collectors.joining(", "));
+				.collect(Collectors.joining(", ")));
+	}
+
+	/** Alerte sans donnée personnelle, une seule fois par message, même si deux visiteuses arrivent ensemble. */
+	@Transactional
+	public void alerterUneFois(String message) {
+		if (!valeurs.verrouillerAlerte()) {
+			return;
+		}
 		alertes.signalerUneFois(ORIGINE_ALERTE,
 				message.length() <= ALERTE_MAX ? message : message.substring(0, ALERTE_MAX));
 	}
 
 	private static Ligne ligne(Bareme b, boolean enVigueur) {
-		return new Ligne(b.getType(), b.getType().getLibelle(), b.getType().isEnEuros(), b.getValeur(), b.getDateDebut(),
-				b.getDateFin(), b.getSource(), b.isDeTest(), b.getRetireeLe() != null, enVigueur);
+		return new Ligne(b.getType(), b.getType().getLibelle(), b.getType().isEnEuros(), b.getType().getDecimales(),
+				b.getValeur(), b.getDateDebut(), b.getDateFin(), b.getSource(), b.isDeTest(), b.getRetireeLe() != null, enVigueur);
 	}
 
 	private static String texte(Bareme b) {
-		String valeur = b.getValeur().setScale(2, RoundingMode.HALF_UP).toPlainString().replace('.', ',')
+		String valeur = b.getValeur().setScale(b.getType().getDecimales(), RoundingMode.HALF_UP).toPlainString().replace('.', ',')
 				+ (b.getType().isEnEuros() ? " €" : " %");
 		return valeur + (b.isDeTest() ? " (valeur de test" : " (officielle") + ", du " + JOUR.format(b.getDateDebut())
 				+ (b.getDateFin() == null ? "" : " au " + JOUR.format(b.getDateFin())) + ")";
@@ -192,9 +205,10 @@ public class Baremes {
 			throw refus("Saisissez un taux d'usure entre 0,01 et 100 %, à deux décimales au plus.");
 		}
 		BigDecimal max = v.type().isEnEuros() ? EUROS_MAX : CENT;
-		if (v.valeur().signum() < 0 || v.valeur().compareTo(max) > 0 || v.valeur().stripTrailingZeros().scale() > 2) {
+		if (v.valeur().signum() < 0 || v.valeur().compareTo(max) > 0 || v.valeur().stripTrailingZeros().scale() > v.type().getDecimales()) {
 			throw refus(v.type().isEnEuros() ? "Saisissez un montant entre 0 € et 1 000 000 €, à deux décimales au plus."
-					: "Saisissez un taux entre 0 et 100 %, à deux décimales au plus.");
+					: "Saisissez un taux entre 0 et 100 %, à " + (v.type().getDecimales() == 3 ? "trois" : "deux")
+							+ " décimales au plus.");
 		}
 	}
 

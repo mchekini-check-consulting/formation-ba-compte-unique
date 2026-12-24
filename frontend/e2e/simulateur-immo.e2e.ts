@@ -5,7 +5,8 @@ import { type Page, expect, test } from '@playwright/test';
 
 const HYPOTHESES = {
   taux: [{ durees: 'de 10 à 15 ans', tauxPct: 3.55 }, { durees: 'plus de 15 ans, jusqu’à 20 ans', tauxPct: 3.8 }, { durees: 'plus de 20 ans, jusqu’à 25 ans', tauxPct: 3.9 }],
-  tauxAssurancePct: 0.3, fraisDossier: 1000, garantiePct: 1.33, seuilEffortPct: 35,
+  tauxAssurancePct: 0.3, fraisDossier: 1000, garantiePct: 1.33, cautionPartRenduePct: 0.7, hypothequeAncienSansTravauxPct: 0.8, hypothequeAutresCasPct: 1.4, seuilEffortPct: 35,
+  departements: [{ code: '04', nom: 'Alpes-de-Haute-Provence' }, { code: '33', nom: 'Gironde' }],
   mentions: ['Simulation indicative, qui ne vaut pas offre de prêt.', 'Un crédit vous engage et doit être remboursé. Vérifiez vos capacités de remboursement avant de vous engager.'],
   declaration: null as object | null,
 };
@@ -13,7 +14,14 @@ const RESULTAT = {
   montant: 1_500_000, dureeAns: 20, mensualite: 9307.41, assuranceMensuelle: 375, taegPct: 4.5, tauxUsurePct: 5.4, coutTotal: 754_728.4, coutInterets: 643_778.4,
   coutAssurance: 90_000, fraisDossier: 1000, fraisGarantie: 19_950, tauxNominalPct: 3.8, tauxAssurancePct: 0.3, tauxEffortPct: 36.95, seuilEffortPct: 35,
   alerteEffort: 'Votre taux d’effort dépasse 35 %. Pour revenir à 35 % ou moins, vous pouvez allonger la durée (de 23 à 25 ans) ou augmenter votre apport de 13 000 €. Une durée plus longue augmente le coût total.',
+  fraisNotaire: 94_835.4, garantie: 'CAUTION', aPrevoir: 95_785.4,
+  garanties: [
+    { garantie: 'CAUTION', cout: 19_950, partRendue: 10_500, taegPct: 4.5, proposee: true },
+    { garantie: 'HYPOTHEQUE', cout: 12_000, partRendue: 0, taegPct: 4.45, proposee: true },
+  ],
+  estimation: null as object | null,
 };
+const ESTIMATION = { taxes: 93_513.8, honoraires: 14_666.4, contribution: 1480, autres: 1200, total: 110_860.2, tauxTaxesPct: 6.3185, outreMer: false };
 
 async function ouvrir(page: Page, connectee: boolean) {
   await page.route('**/api/**', (r) => r.fulfill({ status: 404 }));
@@ -26,6 +34,7 @@ async function ouvrir(page: Page, connectee: boolean) {
   const base = `**/api/backend/${connectee ? 'mon-simulateur' : 'simulateur'}-credit-immo`;
   await page.route(base, (r) => r.fulfill({ status: 200, json: { ...HYPOTHESES, declaration: connectee ? { revenus: 4500, creditsGardes: 200, logement: 800 } : null } }));
   await page.route(`${base}/simulations`, (r) => r.fulfill({ status: 200, json: RESULTAT }));
+  await page.route('**/api/backend/simulateur-credit-immo/frais-notaire', (r) => r.fulfill({ status: 200, json: ESTIMATION }));
   await page.goto('/simulateur-credit-immobilier');
   await expect(page.locator('[data-test="formulaire"]')).toBeVisible({ timeout: 30_000 });
 }
@@ -36,10 +45,22 @@ async function remplirAuClavier(page: Page) {
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Tab');
   await page.keyboard.press('ArrowDown');
-  for (const valeur of ['1480000', '', '40000', '20000', '20']) {
+  // Département, prix, travaux, frais d'agence ; puis premier achat (non), bouton du notaire, apport, durée.
+  for (const valeur of ['Gironde', '1480000', '', '1000']) {
     await page.keyboard.press('Tab');
     await page.keyboard.type(valeur);
   }
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('[data-test="proprietaire-non"]')).toBeChecked();
+  await expect(page.locator('[data-test="total-notaire"]')).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('[data-test="saisir-notaire"]')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('91860,20');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('20');
   await expect(page.locator('[data-test="duree"]')).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-test="mensualite"]')).toBeVisible();
