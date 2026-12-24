@@ -25,6 +25,10 @@ interface SituationDeclareeRepository extends JpaRepository<SituationDeclaree, U
 	@Query("select s from SituationDeclaree s where s.customerId = :cliente")
 	Optional<SituationDeclaree> verrouiller(UUID cliente);
 
+	/** Numéro fixe d'un nouveau salaire (CU-604), jamais réutilisé. */
+	@Query(value = "select nextval('credit.salaire_numero')", nativeQuery = true)
+	long nouveauNumeroSalaire();
+
 	/** Seulement sans aucun dossier ; les tables reliées suivent (on delete cascade). */
 	@Modifying
 	@Query(value = """

@@ -60,7 +60,7 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
         expect(pageDefinie(f.lien), cle).toBe(true);
       }
     }
-    expect(SANS_PAGE).toHaveLength(18);
+    expect(SANS_PAGE).toHaveLength(19);
   });
 
   describe('accueil de l’espace', () => {

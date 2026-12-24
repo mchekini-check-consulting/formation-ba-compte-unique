@@ -46,6 +46,9 @@
 
       @if (d.compteRequis || etape() === 'RECAPITULATIF') {
         <ng-container *ngTemplateOutlet="recapitulatif" />
+      } @else if (etape() === 'DOCUMENTS') {
+        <app-etape-documents #ouverte [dossierId]="d.id" (depose)="actualiser(d.id)" />
+        <div class="actions"><button type="button" class="btn o" data-test="precedent" (click)="avantDeQuitter(aller.bind(this, 'RECAPITULATIF'))">Étape précédente</button></div>
       } @else {
         @switch (etape()) {
           @case ('PROJET') {
@@ -107,9 +110,10 @@
           <div class="confirmation">
             @if (d.confirmeLe) {
               <p class="info" tabindex="-1" data-test="confirme">Vous avez confirmé que ces informations sont exactes le {{ jour(d.confirmeLe) }}.</p>
-              <p class="atout" data-test="enregistre">Votre dossier est enregistré. La suite sera bientôt disponible.</p>
+              <p class="atout" data-test="enregistre">Votre dossier est enregistré. Il vous reste à déposer vos documents.</p>
+              <button type="button" class="btn p" data-test="vers-documents" (click)="aller('DOCUMENTS')">Déposer mes documents</button>
             } @else {
-              @if (d.confirmationARefaire) { <p class="alerte" role="status" data-test="a-refaire">Votre projet ou votre situation a changé : votre confirmation est à refaire.</p> }
+              @if (d.confirmationARefaire) { <p class="alerte" role="status" data-test="a-refaire">Votre projet ou votre situation a changé : votre confirmation est à refaire. Vos documents déjà déposés sont gardés.</p> }
               @if (d.aCompleter.length) {
                 <p class="alerte" role="status" data-test="a-completer">À compléter ou à vérifier avant de confirmer : {{ nomsACompleter(d) }}.</p>
               } @else if (situation()) {
@@ -124,6 +128,12 @@
         }
       </ng-template>
     </section>
+    @if (d.compteRequis && documentsOuverts(d)) {
+      <section class="carte" data-test="documents-lecture">
+        <h2>Mes documents</h2>
+        <app-etape-documents [dossierId]="d.id" />
+      </section>
+    }
 
     <section class="carte pied" aria-labelledby="titre-suivi">
       <h2 id="titre-suivi">Mon dossier</h2>

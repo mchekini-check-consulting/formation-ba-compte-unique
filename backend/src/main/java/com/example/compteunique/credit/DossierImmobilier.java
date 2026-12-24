@@ -173,6 +173,10 @@ public class DossierImmobilier {
 	@Column(name = "montant", nullable = false, precision = 12, scale = 2)
 	private Map<String, BigDecimal> comptesUtilises = new HashMap<>();
 
+	/** CU-604 : « Je n'ai aucun compte dans une autre banque ». */
+	@Column(name = "aucun_compte_ailleurs", nullable = false)
+	private boolean aucunCompteAilleurs;
+
 	@Column(name = "confirme_le")
 	private OffsetDateTime confirmeLe;
 
@@ -213,7 +217,16 @@ public class DossierImmobilier {
 	private void modifier(OffsetDateTime quand) {
 		this.version++;
 		this.modifieLe = quand;
+		prolonger(quand);
+	}
+
+	/** CU-604 : un dépôt de document repousse l'effacement sans changer la version, donc sans toucher à la confirmation. */
+	void prolonger(OffsetDateTime quand) {
 		this.effaceLe = quand.atZoneSameInstant(DateMetier.PARIS).toLocalDate().plusMonths(CONSERVATION_MOIS);
+	}
+
+	void declarerAucunCompteAilleurs(boolean aucun) {
+		this.aucunCompteAilleurs = aucun;
 	}
 
 	void enregistrer(Etape faite, OffsetDateTime quand) {
@@ -323,6 +336,10 @@ public class DossierImmobilier {
 
 	public Map<String, BigDecimal> getComptesUtilises() {
 		return comptesUtilises;
+	}
+
+	public boolean isAucunCompteAilleurs() {
+		return aucunCompteAilleurs;
 	}
 
 	public OffsetDateTime getConfirmeLe() {

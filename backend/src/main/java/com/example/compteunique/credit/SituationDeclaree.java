@@ -38,9 +38,10 @@ public class SituationDeclaree {
 		PRIME, INDEPENDANT
 	}
 
-	/** Montant net par mois, avant impôt. */
+	/** Montant net par mois, avant impôt. numero : fixe, donné par le serveur ; vide pour un nouveau salaire (CU-604). */
 	@Embeddable
-	public record Salaire(@Column(nullable = false, precision = 12, scale = 2) BigDecimal montant,
+	public record Salaire(@Column(nullable = false) Long numero,
+			@Column(nullable = false, precision = 12, scale = 2) BigDecimal montant,
 			@Enumerated(EnumType.STRING) @Column(nullable = false, length = 20) Contrat contrat,
 			@Column(nullable = false) LocalDate debut) {
 	}

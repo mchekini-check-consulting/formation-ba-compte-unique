@@ -278,6 +278,21 @@ applications:
       # preprod et prod : adresse du service réel à renseigner ; vide, la décision est reportée.
       - key: BANQUE_DE_FRANCE_URL
         value: {dev: "http://bouchons-identite:80", qualif: "http://bouchons-identite:80", preprod: "", prod: ""}
+      # CU-604 : justificatifs du prêt immobilier. Il faut une clé, un antivirus et une limite pour pouvoir déposer.
+      # Clé de TEST, publique, pour des documents fictifs. La vraie clé (DOCUMENTS_CLES) ne s'écrit JAMAIS ici : la
+      # plateforme la met dans le Secret « backend-documents » (envFrom plus bas).
+      - key: DOCUMENTS_CLE_TEST
+        value: {dev: "cle-de-test-publique-documents-fictifs-seulement", qualif: "", preprod: "", prod: ""}
+      # Antivirus simulé : il ne contrôle rien. Preprod et prod : aucun dépôt tant qu'un vrai antivirus n'est pas branché.
+      - key: ANTIVIRUS_SIMULE
+        value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
+      # Place maximum de tous les documents en base, en Mo. Preprod et prod : à fixer avec la plateforme.
+      - key: DOCUMENTS_LIMITE_TOTALE_MO
+        value: {dev: "500", qualif: "500", preprod: "", prod: ""}
+    # CU-604 : DOCUMENTS_CLES, créé par la plateforme hors du dépôt. Absent : le backend démarre, sans dépôt possible.
+    envFrom:
+      - secret: backend-documents
+        optional: true
   - name: gateway
     type: gateway
     # Pas d'image/tag : fourni par la plateforme (petit Traefik autonome),

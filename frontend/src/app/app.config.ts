@@ -3,6 +3,7 @@ import { ApplicationConfig, provideBrowserGlobalErrorListeners } from '@angular/
 import { RouteReuseStrategy, provideRouter, withInMemoryScrolling } from '@angular/router';
 import { routes } from './app.routes';
 import { RecreerPage } from './recreer-page';
+import { envoiSuivi } from './dossier-immo/envoi-suivi';
 import { erreurInattendue } from './erreurs/erreur-inattendue';
 import { sessionFermee } from './session/session-fermee';
 
@@ -14,6 +15,6 @@ export const appConfig: ApplicationConfig = {
     { provide: RouteReuseStrategy, useClass: RecreerPage },
     // Appels aux backends ; CU-169 : un 401 renvoie vers la connexion (« Session expirée ») ;
     // CU-543 : une erreur inattendue (500) porte le message « Une erreur est survenue, réessayez plus tard. ».
-    provideHttpClient(withFetch(), withInterceptors([sessionFermee, erreurInattendue]))
+    provideHttpClient(withFetch(), withInterceptors([sessionFermee, erreurInattendue, envoiSuivi]))
   ]
 };

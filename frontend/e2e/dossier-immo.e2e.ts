@@ -42,6 +42,9 @@ async function serveur(page: Page, connectee = () => true) {
   });
   await page.route('**/api/backend/dossiers-credit-immo/7', (r) => r.fulfill({ status: 200, json: dossier }));
   await page.route('**/api/backend/dossiers-credit-immo/7/**', (r) => {
+    if (r.request().url().includes('/documents')) {
+      return r.fallback();
+    }
     const corps = r.request().postDataJSON();
     const etape = r.request().url().split('/').pop();
     if (etape === 'situation') {
@@ -70,6 +73,29 @@ async function serveur(page: Page, connectee = () => true) {
     }
     return r.fulfill({ status: 200, json: dossier });
   });
+  // CU-604 : justificatifs. Premier dépôt coupé, le suivant enregistré.
+  const demande = (cle: string, titre: string, reste: object = {}) => ({ cle, titre, aFournir: 'Vos 3 derniers bulletins de salaire', utilite: 'Pour vérifier vos revenus.', etat: 'A_DEPOSER', raison: null, le: null, depot: true, suppression: false, fichiers: [], ...reste });
+  const documents = {
+    recus: 0, obligatoires: 4, complet: false, messageDepot: null, environnementTest: true, aucunCompteAilleurs: false, choixComptesPossible: true,
+    documents: [
+      demande('SALAIRE-12', 'Bulletins de salaire : salaire 1 (CDI)'),
+      demande('CREDIT-1', 'Tableau de remboursement : crédit auto, Une banque au nom vraiment très long pour vérifier le retour à la ligne', { etat: 'A_REMPLACER', raison: 'Le document est illisible.', le: VIDE.modifieLe, fichiers: [{ id: 2, nom: 'un_nom_de_fichier_vraiment_tres_long_sans_aucun_espace_pour_verifier_la_coupure.pdf', format: 'PDF', taille: 9000000, deposeLe: VIDE.modifieLe }] }),
+      demande('IMPOTS-0', 'Avis d’imposition', { etat: 'ACCEPTE', depot: false, fichiers: [{ id: 3, nom: 'avis.pdf', format: 'PDF', taille: 90000, deposeLe: VIDE.modifieLe }] }),
+      demande('DEVIS-0', 'Devis des travaux', { etat: 'PLUS_TARD', depot: false }),
+    ],
+  };
+  let depots = 0;
+  await page.route('**/api/backend/dossiers-credit-immo/7/documents', (r) => {
+    if (r.request().method() === 'POST') {
+      if (depots++ === 0) {
+        return r.abort('connectionreset');
+      }
+      documents.recus = 1;
+      documents.documents[0] = demande('SALAIRE-12', 'Bulletins de salaire : salaire 1 (CDI)', { etat: 'RECU', le: VIDE.modifieLe, suppression: true, fichiers: [{ id: 1, nom: 'bulletin-secret.pdf', format: 'PDF', taille: 2048, deposeLe: VIDE.modifieLe }] });
+    }
+    return r.fulfill({ status: 200, json: documents });
+  });
+  await page.route('**/api/backend/dossiers-credit-immo/7/documents/fichiers/1', (r) => r.fulfill({ status: 200, contentType: 'application/pdf', body: '%PDF' }));
 }
 
 const decouverte = (page: Page) =>
@@ -193,9 +219,34 @@ for (const largeur of [320, 768, 1280]) {
     await expect(page.locator('[data-test="garder"]')).toBeFocused();
     await cadre('8-confirme');
 
+    // CU-604 : documents. Entrée ouvre le choix du fichier ; envoi coupé, nouvel essai, puis téléchargement.
+    await presser('garder');
+    await presser('vers-documents');
+    await expect(titre).toHaveText('Mes documents');
+    await cadre('9-documents');
+    const deposer = async () => {
+      await tabuler(page, 'fichier-SALAIRE-12');
+      const choix = page.waitForEvent('filechooser');
+      await page.keyboard.press('Enter');
+      await (await choix).setFiles({ name: 'bulletin-secret.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') });
+    };
+    await deposer();
+    await expect(page.locator('[data-test="erreur"]')).toHaveText('L’envoi a été interrompu. Réessayez.');
+    await cadre('10-interrompu');
+    await deposer();
+    await expect(page.locator('[data-test="document-SALAIRE-12"] [data-test="etat"]')).toHaveText('Reçu le 24 décembre 2026');
+    await expect(page.locator('[data-test="annonce"]')).toHaveText('Votre fichier est reçu.');
+    const telechargement = page.waitForEvent('download');
+    await page.locator('[data-test="document-SALAIRE-12"] [data-test="telecharger"]').focus();
+    await page.keyboard.press('Enter');
+    expect((await telechargement).suggestedFilename()).toBe('bulletin-secret.pdf');
+    await presser('supprimer-fichier');
+    await expect(page.locator('[data-test="garder-fichier"]')).toBeFocused();
+    await cadre('11-recu');
+
     expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe('/dossier-pret-immobilier');
     const stockage = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
-    expect(stockage).not.toMatch(/Secrète|250000|70119|71[.,]5|4500|5317/);
+    expect(stockage).not.toMatch(/Secrète|secret|250000|70119|71[.,]5|4500|5317/);
   });
 }
 

@@ -68,6 +68,13 @@
 			<version>1.86</version>
 		</dependency>
 
+		<!-- CU-604 : contrôle des justificatifs PDF (abîmé, mot de passe) avant de les enregistrer -->
+		<dependency>
+			<groupId>org.apache.pdfbox</groupId>
+			<artifactId>pdfbox</artifactId>
+			<version>3.0.8</version>
+		</dependency>
+
 		<!-- Logging applicatif : JSON sur stdout (logback-spring.xml) + AOP couche service -->
 		<dependency>
 			<groupId>net.logstash.logback</groupId>
@@ -139,6 +146,10 @@
 						<KAFKA_TOPIC_RAPPROCHEMENT>cu-epargne.local.rapprochement</KAFKA_TOPIC_RAPPROCHEMENT>
 						<KAFKA_TOPIC_SUFFIXE_ERREURS>.dlt</KAFKA_TOPIC_SUFFIXE_ERREURS>
 						<KAFKA_GROUP_ID_PREFIXE>cu-epargne-local</KAFKA_GROUP_ID_PREFIXE>
+						<!-- CU-604 : justificatifs du prêt immobilier, réglages de test du poste (documents fictifs seulement) -->
+						<ANTIVIRUS_SIMULE>true</ANTIVIRUS_SIMULE>
+						<DOCUMENTS_CLE_TEST>cle-de-test-publique-documents-fictifs-seulement</DOCUMENTS_CLE_TEST>
+						<DOCUMENTS_LIMITE_TOTALE_MO>500</DOCUMENTS_LIMITE_TOTALE_MO>
 					</environmentVariables>
 				</configuration>
 			</plugin>

@@ -19,6 +19,8 @@ import jakarta.persistence.Table;
 public class EvenementSecurite {
 
 	public static final String ACCES_COMPTE_REFUSE = "ACCES_COMPTE_REFUSE";
+	/** CU-604 : justificatif du dossier d'une autre cliente demandé. */
+	public static final String ACCES_DOCUMENT_REFUSE = "ACCES_DOCUMENT_REFUSE";
 	/** CU-9 : ouverture bloquée, la personne a déjà un profil client. */
 	public static final String DOUBLON_DETECTE = "DOUBLON_DETECTE";
 	/** CU-9 : nouvelle ouverture renvoyée vers le dossier en cours de la même personne. */
@@ -88,6 +90,14 @@ public class EvenementSecurite {
 		this.customerId = customerId;
 		this.compteDemande = tronque(compteDemande, COMPTE_DEMANDE_MAX);
 		this.resultat = ECHEC;
+	}
+
+	/** CU-604 : accès refusé à un justificatif ; customerId : la cliente qui a essayé. */
+	public static EvenementSecurite documentRefuse(UUID customerId, OffsetDateTime survenuLe) {
+		EvenementSecurite evenement = new EvenementSecurite(ACCES_DOCUMENT_REFUSE, survenuLe);
+		evenement.customerId = customerId;
+		evenement.resultat = ECHEC;
+		return evenement;
 	}
 
 	private EvenementSecurite(String evenement, OffsetDateTime survenuLe) {

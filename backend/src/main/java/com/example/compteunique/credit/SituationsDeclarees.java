@@ -31,6 +31,7 @@ import com.example.compteunique.credit.DossierImmobilier.Etape;
 import com.example.compteunique.credit.EpargneDeclaree.TypeEpargne;
 import com.example.compteunique.credit.SimulateurImmobilier.SimulationImmoRefusee;
 import com.example.compteunique.credit.SimulateurImmobilier.UsageBien;
+import com.example.compteunique.credit.SituationDeclaree.Contrat;
 import com.example.compteunique.credit.SituationDeclaree.RevenuAnnuel;
 import com.example.compteunique.credit.SituationDeclaree.Salaire;
 import com.example.compteunique.credit.SituationDeclaree.TypeRevenu;
@@ -188,8 +189,7 @@ public class SituationsDeclarees {
 		refuserSi(champs);
 
 		List<Object> avant = contenuRevenus(situation);
-		situation.declarerRevenus(
-				salaires.stream().map(x -> new Salaire(centimes(x.montant()), x.contrat(), x.debut())).toList(), annuels,
+		situation.declarerRevenus(numeroter(salaires, situation.getSalaires()), annuels,
 				centimes(s.pensionsRecues()), centimes(s.loyersRecus()), maintenant());
 		versionSi(situation, !avant.equals(contenuRevenus(situation)));
 	}
@@ -291,6 +291,25 @@ public class SituationsDeclarees {
 			etapes.add(Etape.EPARGNE);
 		}
 		return etapes;
+	}
+
+	/** CU-604 : ce que la cliente a déclaré et doit justifier pour ce projet. */
+	record AJustifier(List<Salaire> salaires, boolean independant, boolean pensionsRecues, boolean loyersRecus,
+			boolean pensionVersee, List<CreditDeclare> credits, List<EpargneDeclaree> epargnes) {
+	}
+
+	AJustifier aJustifier(DossierImmobilier d) {
+		UUID cliente = d.getCustomerId();
+		SituationDeclaree s = lire(cliente);
+		return new AJustifier(List.copyOf(s.getSalaires()),
+				montants(s, TypeRevenu.INDEPENDANT).stream().anyMatch(SituationsDeclarees::declare),
+				declare(s.getPensionsRecues()), declare(s.getLoyersRecus()), declare(s.getPensionVersee()),
+				credits.findByCustomerIdOrderById(cliente), epargnes.findByCustomerIdOrderById(cliente).stream()
+						.filter(e -> utilisable(d, e) && declare(utilise(d, e))).toList());
+	}
+
+	private static boolean declare(BigDecimal montant) {
+		return montant != null && montant.signum() > 0;
 	}
 
 	long version(UUID cliente) {
@@ -418,6 +437,27 @@ public class SituationsDeclarees {
 		if (change) {
 			situation.nouvelleVersion();
 		}
+	}
+
+	/** Un salaire modifié garde son numéro, donc ses bulletins. Sans numéro connu, un salaire identique garde aussi le sien. */
+	private List<Salaire> numeroter(List<Salaire> saisis, List<Salaire> connus) {
+		Map<Long, Salaire> libres = connus.stream()
+				.collect(Collectors.toMap(Salaire::numero, Function.identity(), (a, b) -> a, LinkedHashMap::new));
+		Long[] numeros = saisis.stream().map(s -> libres.remove(s.numero()) == null ? null : s.numero()).toArray(Long[]::new);
+		List<Salaire> numerotes = new ArrayList<>();
+		for (int i = 0; i < numeros.length; i++) {
+			BigDecimal montant = centimes(saisis.get(i).montant());
+			Contrat contrat = saisis.get(i).contrat();
+			LocalDate debut = saisis.get(i).debut();
+			Long numero = numeros[i];
+			if (numero == null) {
+				numero = libres.values().stream().filter(c -> c.equals(new Salaire(c.numero(), montant, contrat, debut)))
+						.map(Salaire::numero).findFirst().orElse(null);
+				libres.remove(numero);
+			}
+			numerotes.add(new Salaire(numero == null ? situations.nouveauNumeroSalaire() : numero, montant, contrat, debut));
+		}
+		return numerotes;
 	}
 
 	private static List<Object> contenuRevenus(SituationDeclaree s) {

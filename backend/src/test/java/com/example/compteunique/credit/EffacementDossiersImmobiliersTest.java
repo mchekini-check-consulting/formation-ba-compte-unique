@@ -2,6 +2,7 @@ package com.example.compteunique.credit;
 
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -10,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -27,6 +29,11 @@ class EffacementDossiersImmobiliersTest {
 	private final EffacementDossiersImmobiliers tache = new EffacementDossiersImmobiliers(dossiers, situations, dateMetier,
 			new TransactionTemplate(mock(PlatformTransactionManager.class)));
 
+	@BeforeEach
+	void contexte() {
+		when(dateMetier.maintenant()).thenReturn(JOUR.atTime(10, 0).atZone(DateMetier.PARIS));
+	}
+
 	@Test
 	@DisplayName("Une fois par jour métier : les dossiers d'abord, puis les situations restées sans dossier")
 	void uneFoisParJour() {
@@ -34,6 +41,7 @@ class EffacementDossiersImmobiliersTest {
 		tache.verifier();
 		tache.verifier();
 		var ordre = inOrder(dossiers, situations);
+		ordre.verify(dossiers).tracerEffacement(eq(JOUR), any());
 		ordre.verify(dossiers).effacerAu(JOUR);
 		ordre.verify(situations).effacerSansDossierAu(JOUR);
 		when(dateMetier.aujourdhui()).thenReturn(JOUR.plusDays(1));

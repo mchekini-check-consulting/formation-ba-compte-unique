@@ -1,14 +1,15 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpEvent } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, timeout } from 'rxjs';
 import { apiBase } from '../api';
+import { Documents } from './documents';
 import { Ensemble, PartieSituation, Situation } from './situation';
 import { Departement, TypeBien, UsageBien } from '../simulateur-immo/simulateur-immo';
 
 // CU-600 et CU-602 : dossier de prêt immobilier. Le backend contrôle et calcule tout ; montants et adresse du bien sont dans le corps
 // de la demande, jamais dans l'adresse de la page. Rien n'est gardé dans le navigateur.
 
-export type CleEtape = 'PROJET' | 'COUT' | 'FINANCEMENT' | 'REVENUS' | 'CHARGES' | 'EPARGNE' | 'RECAPITULATIF';
+export type CleEtape = 'PROJET' | 'COUT' | 'FINANCEMENT' | 'REVENUS' | 'CHARGES' | 'EPARGNE' | 'RECAPITULATIF' | 'DOCUMENTS';
 export const ETAPES: { cle: CleEtape; libelle: string }[] = [
   { cle: 'PROJET', libelle: 'Mon projet' },
   { cle: 'COUT', libelle: 'Coût et frais' },
@@ -17,6 +18,7 @@ export const ETAPES: { cle: CleEtape; libelle: string }[] = [
   { cle: 'CHARGES', libelle: 'Mes crédits et mon logement' },
   { cle: 'EPARGNE', libelle: 'Mon épargne et mon foyer' },
   { cle: 'RECAPITULATIF', libelle: 'Récapitulatif' },
+  { cle: 'DOCUMENTS', libelle: 'Mes documents' },
 ];
 
 export type EtapeProjetImmo = 'projet' | 'cout' | 'financement';
@@ -163,6 +165,33 @@ export class DossierImmoService {
 
   confirmer(id: number, version: number, versionSituation: number, exact: boolean): Observable<Ensemble> {
     return this.http.post<Ensemble>(`${this.url}/${id}/confirmation`, { version, versionSituation, exact }, { withCredentials: true });
+  }
+
+  /** CU-604 : justificatifs du dossier. */
+  documents(id: number): Observable<Documents> {
+    return this.http.get<Documents>(`${this.url}/${id}/documents`, { withCredentials: true });
+  }
+
+  /** Avancement compris ; sans nouvelle de l'envoi pendant 60 secondes, il est abandonné. */
+  deposer(id: number, document: string, fichier: File): Observable<HttpEvent<Documents>> {
+    const formulaire = new FormData();
+    formulaire.append('document', document);
+    formulaire.append('fichier', fichier);
+    return this.http
+      .post<Documents>(`${this.url}/${id}/documents`, formulaire, { withCredentials: true, observe: 'events', reportUploadProgress: true })
+      .pipe(timeout({ each: 60_000 }));
+  }
+
+  declarerAutresBanques(id: number, aucun: boolean): Observable<Documents> {
+    return this.http.put<Documents>(`${this.url}/${id}/documents/autres-banques`, { aucun }, { withCredentials: true });
+  }
+
+  telechargerFichier(id: number, fichier: number): Observable<Blob> {
+    return this.http.get(`${this.url}/${id}/documents/fichiers/${fichier}`, { withCredentials: true, responseType: 'blob' });
+  }
+
+  supprimerFichier(id: number, fichier: number): Observable<Documents> {
+    return this.http.delete<Documents>(`${this.url}/${id}/documents/fichiers/${fichier}`, { withCredentials: true });
   }
 
   supprimer(id: number): Observable<void> {

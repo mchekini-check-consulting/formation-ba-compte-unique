@@ -52,6 +52,7 @@ class EffacementDossiersImmobiliers {
 
 	void effacer(LocalDate jour) {
 		transaction.executeWithoutResult(t -> {
+			dossiers.tracerEffacement(jour, dateMetier.maintenant().toOffsetDateTime());
 			int effaces = dossiers.effacerAu(jour);
 			log.info("prêt immobilier : {} dossiers et {} situations sans dossier effacés", effaces,
 					situations.effacerSansDossierAu(jour));
