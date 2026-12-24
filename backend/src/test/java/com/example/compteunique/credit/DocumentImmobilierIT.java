@@ -191,7 +191,7 @@ class DocumentImmobilierIT {
 
 		dateMetier.changer(JOUR.plusDays(20).atTime(10, 0), "Test CU-604");
 		connecter("TEST-CLIENTE-A");
-		byte[] pdf = FichiersDeTest.pdf();
+		byte[] pdf = FichiersFictifs.pdf();
 		MockHttpServletResponse depose = deposer(id, IMPOTS, pdf);
 		assertThat(depose.getStatus()).isEqualTo(200);
 		assertThat(document(depose, IMPOTS)).containsEntry("etat", "RECU").containsEntry("depot", true);
@@ -222,15 +222,15 @@ class DocumentImmobilierIT {
 	void refus() throws Exception {
 		int id = dossier();
 		doReturn(Resultat.VIRUS_TROUVE, Resultat.INDISPONIBLE, Resultat.AUCUN_VIRUS).when(antivirus).controler(any(), any());
-		assertThat(DocumentImmobilierIT.<String>lire(deposer(id, IMPOTS, FichiersDeTest.pdf()), "$.message")).contains("virus");
-		MockHttpServletResponse panne = deposer(id, IMPOTS, FichiersDeTest.pdf());
+		assertThat(DocumentImmobilierIT.<String>lire(deposer(id, IMPOTS, FichiersFictifs.pdf()), "$.message")).contains("virus");
+		MockHttpServletResponse panne = deposer(id, IMPOTS, FichiersFictifs.pdf());
 		assertThat(panne.getStatus()).isEqualTo(503);
 		assertThat(DocumentImmobilierIT.<String>lire(panne, "$.message")).contains("Réessayez dans quelques minutes");
 		assertThat(deposer(id, IMPOTS, "du texte".getBytes(StandardCharsets.UTF_8)).getStatus()).isEqualTo(400);
 		assertThat(appeler(multipart(url(id) + "/documents").param("document", IMPOTS)).getStatus()).isEqualTo(400);
 		assertThat(nombre("document_immobilier")).isZero();
 		assertThat(nombre("fichier_document")).isZero();
-		assertThat(deposer(id, IMPOTS, FichiersDeTest.pdf()).getStatus()).isEqualTo(200);
+		assertThat(deposer(id, IMPOTS, FichiersFictifs.pdf()).getStatus()).isEqualTo(200);
 		assertThat(traces()).containsExactly("DEPOT VIRUS IMPOTS", "DEPOT ANTIVIRUS_INDISPONIBLE IMPOTS", "DEPOT FORMAT IMPOTS",
 				"DEPOT UN_SEUL_FICHIER IMPOTS", "DEPOT REUSSI IMPOTS");
 	}
@@ -239,7 +239,7 @@ class DocumentImmobilierIT {
 	@DisplayName("Dossier et document d'une autre cliente : introuvables, tentatives tracées et gardées dans le journal de sécurité")
 	void autreCliente() throws Exception {
 		int id = dossier();
-		deposer(id, IMPOTS, FichiersDeTest.pdf());
+		deposer(id, IMPOTS, FichiersFictifs.pdf());
 		int fichier = fichier(id);
 		sql.update("delete from credit.acces_document");
 		connecter("TEST-CLIENTE-B");
@@ -251,7 +251,7 @@ class DocumentImmobilierIT {
 			assertThat(r.getStatus()).isEqualTo(404);
 			assertThat(DocumentImmobilierIT.<String>lire(r, "$.message")).isEqualTo("Document introuvable");
 		}
-		assertThat(deposer(id, IMPOTS, FichiersDeTest.pdf()).getStatus()).isEqualTo(404);
+		assertThat(deposer(id, IMPOTS, FichiersFictifs.pdf()).getStatus()).isEqualTo(404);
 		assertThat(traces()).containsExactly("CONSULTATION INTROUVABLE -", "TELECHARGEMENT INTROUVABLE -",
 				"SUPPRESSION INTROUVABLE -", "TELECHARGEMENT INTROUVABLE IMPOTS", "SUPPRESSION INTROUVABLE IMPOTS",
 				"DEPOT INTROUVABLE -");
@@ -266,14 +266,14 @@ class DocumentImmobilierIT {
 	void recalcul() throws Exception {
 		int id = dossier();
 		String credit = "CREDIT-" + sql.queryForObject("select max(id) from credit.credit_declare", Long.class);
-		deposer(id, credit, FichiersDeTest.pdf());
+		deposer(id, credit, FichiersFictifs.pdf());
 		charges(id, "");
 		MockHttpServletResponse r = documents(id);
 		assertThat(document(r, credit)).containsEntry("etat", "PLUS_DEMANDE").containsEntry("suppression", true);
 		assertThat(DocumentImmobilierIT.<String>lire(r, "$.messageDepot")).contains("Confirmez vos informations");
-		assertThat(deposer(id, IMPOTS, FichiersDeTest.pdf()).getStatus()).isEqualTo(409);
+		assertThat(deposer(id, IMPOTS, FichiersFictifs.pdf()).getStatus()).isEqualTo(409);
 		confirmer(id);
-		assertThat(deposer(id, IMPOTS, FichiersDeTest.pdf()).getStatus()).isEqualTo(200);
+		assertThat(deposer(id, IMPOTS, FichiersFictifs.pdf()).getStatus()).isEqualTo(200);
 
 		r = envoyer(put(url(id) + "/documents/autres-banques"), "{\"aucun\": true}");
 		assertThat(DocumentImmobilierIT.<List<String>>lire(r, "$.documents[*].cle")).doesNotContain("RELEVES_BANCAIRES-0")
@@ -286,14 +286,14 @@ class DocumentImmobilierIT {
 	@DisplayName("À remplacer : l'ancien fichier reste si le nouveau est refusé, puis disparaît de la base")
 	void remplacement() throws Exception {
 		int id = dossier();
-		deposer(id, IMPOTS, FichiersDeTest.pdf());
+		deposer(id, IMPOTS, FichiersFictifs.pdf());
 		int ancien = fichier(id);
 		sql.update("update credit.document_immobilier set etat = 'A_REMPLACER', raison = 'ILLISIBLE'");
 		assertThat(deposer(id, IMPOTS, "du texte".getBytes(StandardCharsets.UTF_8)).getStatus()).isEqualTo(400);
 		assertThat(document(documents(id), IMPOTS)).containsEntry("etat", "A_REMPLACER")
 				.containsEntry("raison", "Le document est illisible.");
 		assertThat(fichier(id)).isEqualTo(ancien);
-		assertThat(document(deposer(id, IMPOTS, FichiersDeTest.pdf()), IMPOTS)).containsEntry("etat", "RECU").containsEntry("raison", null);
+		assertThat(document(deposer(id, IMPOTS, FichiersFictifs.pdf()), IMPOTS)).containsEntry("etat", "RECU").containsEntry("raison", null);
 		assertThat(sql.queryForObject("select count(*) from credit.fichier_document where id = ?", Integer.class, ancien)).isZero();
 		assertThat(nombre("fichier_document")).isEqualTo(1);
 		assertThat(traces()).endsWith("REMPLACEMENT FORMAT IMPOTS", "REMPLACEMENT REUSSI IMPOTS");
@@ -305,10 +305,10 @@ class DocumentImmobilierIT {
 		int id = dossier();
 		String cliente = "\"identifiant\": \"TEST-CLIENTE-A\"";
 		envoyer(put("/test/antivirus"), "{" + cliente + ", \"resultat\": \"VIRUS_TROUVE\"}");
-		assertThat(deposer(id, IMPOTS, FichiersDeTest.pdf()).getStatus()).isEqualTo(400);
+		assertThat(deposer(id, IMPOTS, FichiersFictifs.pdf()).getStatus()).isEqualTo(400);
 		assertThat(DocumentImmobilierIT.<String>lire(appeler(get("/test/antivirus").param("identifiant", "TEST-CLIENTE-A")), "$.resultat"))
 				.isEqualTo("AUCUN_VIRUS");
-		assertThat(deposer(id, IMPOTS, FichiersDeTest.pdf()).getStatus()).isEqualTo(200);
+		assertThat(deposer(id, IMPOTS, FichiersFictifs.pdf()).getStatus()).isEqualTo(200);
 
 		MockHttpServletResponse liste = appeler(get("/test/documents-immobilier").param("identifiant", "TEST-CLIENTE-A"));
 		assertThat(liste.getContentAsString(StandardCharsets.UTF_8)).doesNotContain("Dupont").contains("Avis d'imposition");
@@ -319,7 +319,7 @@ class DocumentImmobilierIT {
 		assertThat(document(documents(id), IMPOTS)).containsEntry("etat", "A_REMPLACER").containsEntry("raison", "Le document est incomplet.");
 		assertThat(appeler(get("/test/emails")).getContentAsString(StandardCharsets.UTF_8))
 				.contains("Un document est à remplacer dans votre espace").doesNotContain("incomplet", "imposition");
-		deposer(id, IMPOTS, FichiersDeTest.pdf());
+		deposer(id, IMPOTS, FichiersFictifs.pdf());
 		envoyer(post(decision), "{" + cliente + ", \"accepte\": true}");
 		assertThat(appeler(delete(url(id) + "/documents/fichiers/" + fichier(id))).getStatus()).isEqualTo(409);
 		assertThat(sql.queryForList("select objet from recette.modification order by id desc limit 4", String.class))
@@ -330,8 +330,8 @@ class DocumentImmobilierIT {
 	@DisplayName("Limite totale (1 Mo ici) : rien n'est enregistré, une seule alerte par jour")
 	void limiteTotale() throws Exception {
 		int id = dossier();
-		deposer(id, IMPOTS, FichiersDeTest.pdf());
-		byte[] gros = FichiersDeTest.pdfDe(1024 * 1024);
+		deposer(id, IMPOTS, FichiersFictifs.pdf());
+		byte[] gros = FichiersFictifs.pdfDe(1024 * 1024);
 		for (int jour = 0; jour < 2; jour++) {
 			dateMetier.changer(JOUR.plusDays(jour).atTime(10, 0), "Test CU-604");
 			connecter("TEST-CLIENTE-A");
@@ -351,16 +351,16 @@ class DocumentImmobilierIT {
 	@DisplayName("Compte clôturé : télécharger et supprimer seulement ; interrupteur désactivé : aucun accès")
 	void compteCloture() throws Exception {
 		int id = dossier();
-		deposer(id, IMPOTS, FichiersDeTest.pdf());
+		deposer(id, IMPOTS, FichiersFictifs.pdf());
 		int fichier = fichier(id);
 		sql.update("update compte set statut = 'CLOTURE' where customer_id = '00000000-0000-4000-8000-00000000000a'");
-		assertThat(deposer(id, "DEVIS-0", FichiersDeTest.pdf()).getStatus()).isEqualTo(409);
+		assertThat(deposer(id, "DEVIS-0", FichiersFictifs.pdf()).getStatus()).isEqualTo(409);
 		assertThat(appeler(get(url(id) + "/documents/fichiers/" + fichier)).getStatus()).isEqualTo(200);
 		assertThat(appeler(delete(url(id) + "/documents/fichiers/" + fichier)).getStatus()).isEqualTo(200);
 		assertThat(nombre("document_immobilier")).isZero();
 		doReturn(Map.of()).when(fonctionnalites).etats();
 		assertThat(documents(id).getStatus()).isEqualTo(409);
-		assertThat(deposer(id, IMPOTS, FichiersDeTest.pdf()).getStatus()).isEqualTo(409);
+		assertThat(deposer(id, IMPOTS, FichiersFictifs.pdf()).getStatus()).isEqualTo(409);
 	}
 
 	@Test
@@ -368,7 +368,7 @@ class DocumentImmobilierIT {
 	void effacement() throws Exception {
 		for (boolean parLaCliente : new boolean[] { true, false }) {
 			int id = dossier();
-			deposer(id, IMPOTS, FichiersDeTest.pdf());
+			deposer(id, IMPOTS, FichiersFictifs.pdf());
 			if (parLaCliente) {
 				appeler(delete(url(id)));
 			} else {

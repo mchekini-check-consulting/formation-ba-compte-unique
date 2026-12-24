@@ -172,7 +172,7 @@ class DocumentsImmobiliersTest {
 	}
 
 	private Vue deposer(String cle) {
-		return service.deposer(JETON, ID, cle, List.of(fichier("C:\\Documents\\avis\u202e.pdf", FichiersDeTest.pdf())));
+		return service.deposer(JETON, ID, cle, List.of(fichier("C:\\Documents\\avis\u202e.pdf", FichiersFictifs.pdf())));
 	}
 
 	private Refus refus(Consumer<DocumentsImmobiliers> action) {
@@ -419,7 +419,7 @@ class DocumentsImmobiliersTest {
 		assertThat(service.declarerAutresBanques(JETON, ID, new AutresBanques(true)).aucunCompteAilleurs()).isTrue();
 		assertThat(service.declarerAutresBanques(JETON, ID, new AutresBanques(null)).aucunCompteAilleurs()).isFalse();
 
-		long id = service.deposer(JETON, ID, IMPOTS, List.of(fichier("photo.png", FichiersDeTest.image("jpg", 30, 20)))).documents()
+		long id = service.deposer(JETON, ID, IMPOTS, List.of(fichier("photo.png", FichiersFictifs.image("jpg", 30, 20)))).documents()
 				.get(0).fichiers().get(0).id();
 		assertThat(service.telecharger(JETON, ID, id).nom()).isEqualTo("photo.jpg");
 		service = service("autre-cle-fictive", antivirus, 500L);

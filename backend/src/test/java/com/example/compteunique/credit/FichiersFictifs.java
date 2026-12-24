@@ -18,9 +18,9 @@ import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 
 /** CU-604 : fichiers fictifs, fabriqués par les tests. */
-final class FichiersDeTest {
+final class FichiersFictifs {
 
-	private FichiersDeTest() {
+	private FichiersFictifs() {
 	}
 
 	/** motDePasse : demandé à l'ouverture ; vide : seulement l'impression et la modification limitées ; null : aucun. */

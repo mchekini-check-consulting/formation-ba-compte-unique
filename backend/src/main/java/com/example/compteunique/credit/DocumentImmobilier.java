@@ -16,6 +16,8 @@ import jakarta.persistence.Table;
 @Table(schema = "credit", name = "document_immobilier")
 public class DocumentImmobilier {
 
+	private static final String UTILITE_APPORT = "Il montre d'où vient cette partie de votre apport.";
+
 	/** logement : à déposer seulement quand la cliente a trouvé son logement. */
 	public enum TypeDocument {
 		PIECE_IDENTITE("Pièce d'identité", "Votre nouvelle pièce d'identité, recto et verso",
@@ -37,10 +39,10 @@ public class DocumentImmobilier {
 				"Il nous permet de vérifier ce qu'il vous reste à payer."),
 		EPARGNE("Relevé d'épargne", "Le dernier relevé de cette épargne",
 				"Il montre que l'argent de votre apport est disponible."),
-		DONATION("Donation", "Un justificatif de la donation", "Il montre d'où vient cette partie de votre apport."),
-		VENTE("Vente d'un bien", "Un justificatif de la vente", "Il montre d'où vient cette partie de votre apport."),
+		DONATION("Donation", "Un justificatif de la donation", UTILITE_APPORT),
+		VENTE("Vente d'un bien", "Un justificatif de la vente", UTILITE_APPORT),
 		AUTRE_APPORT("Autre origine de votre apport", "Un justificatif de cette somme",
-				"Il montre d'où vient cette partie de votre apport."),
+				UTILITE_APPORT),
 		OFFRE("Offre d'achat acceptée", "L'offre d'achat signée par vous et par le vendeur",
 				"Elle confirme le logement et son prix.", true),
 		PROMESSE("Promesse de vente", "La promesse de vente signée", "Elle confirme le logement, son prix et vos délais.", true),
