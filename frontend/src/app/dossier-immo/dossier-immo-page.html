@@ -1,0 +1,205 @@
+<div class="page simulateur dossier-immo">
+  <div class="eyebrow">Crédits</div>
+  <h1>Mon dossier de prêt immobilier</h1>
+
+  @if (chargement()) {
+    <p data-test="chargement">Chargement…</p>
+  } @else if (dossier(); as d) {
+    @if (d.bien.dateLimite) {
+      <p class="info" data-test="date-limite-dossier">Date limite pour obtenir votre prêt : <strong>{{ jour(d.bien.dateLimite) }}</strong></p>
+    }
+    @if (d.messageDateLimite) { <p class="alerte" role="status" data-test="message-date-limite">{{ d.messageDateLimite }}</p> }
+    @if (d.compteRequis) { <p class="alerte" data-test="compte-requis">{{ d.compteRequis }} Vous pouvez seulement lire ou supprimer ce dossier.</p> }
+
+    @if (!d.compteRequis) {
+      <nav class="tunnel-etapes" aria-label="Étapes du dossier">
+        <p class="etape-courante" data-test="etape">Étape {{ numero() }} sur {{ etapes.length }} : {{ etapes[numero() - 1].libelle }}</p>
+        <ol>
+          @for (e of etapes; track e.cle) {
+            <li [class.faite]="faite(d, e.cle)" [attr.aria-current]="e.cle === etape() ? 'step' : null">
+              @if (e.cle !== etape() && accessible(d, e.cle)) {
+                <button type="button" class="lien" [attr.data-test]="'aller-' + e.cle" (click)="avantDeQuitter(aller.bind(this, e.cle))">{{ e.libelle }}</button>
+              } @else { {{ e.libelle }} }
+            </li>
+          }
+        </ol>
+      </nav>
+    }
+
+    <section class="carte" data-test="etape-ouverte">
+      <h2 tabindex="-1" data-test="titre-etape">{{ d.compteRequis ? 'Récapitulatif' : etapes[numero() - 1].libelle }}</h2>
+      @if (d.simuleeLe && etape() === 'PROJET' && !d.compteRequis) {
+        <p class="info" data-test="simulation">Réponses reprises de votre simulation du {{ jour(d.simuleeLe) }}. Vous pouvez les modifier.</p>
+      }
+
+      <ng-template #actions>
+        @if (message()) { <p class="alerte" role="alert" data-test="message">{{ message() }}</p> }
+        @if (conflit()) {
+          <button type="button" class="btn o" data-test="derniere-version" (click)="ouvrir(d.id)">Afficher la dernière version</button>
+        }
+        <div class="actions">
+          @if (numero() > 1) { <button type="button" class="btn o" data-test="precedent" (click)="avantDeQuitter(aller.bind(this, etapes[numero() - 2].cle))">Étape précédente</button> }
+          <button type="submit" class="btn p" data-test="continuer" [disabled]="envoi() || conflit()">Enregistrer et continuer</button>
+        </div>
+        <p class="aide">Vos réponses sont enregistrées quand vous cliquez sur « Enregistrer et continuer ».</p>
+      </ng-template>
+
+      @if (d.compteRequis || etape() === 'RECAPITULATIF') {
+        <ng-container *ngTemplateOutlet="recapitulatif" />
+      } @else {
+        @switch (etape()) {
+          @case ('PROJET') {
+            <app-etape-projet #ouverte [dossier]="d" [departements]="accueil()?.departements ?? []" [refus]="refus()" (erreurLocale)="viserErreur()" (enregistrer)="enregistrer('projet', $event)"><ng-container *ngTemplateOutlet="actions" /></app-etape-projet>
+          }
+          @case ('COUT') {
+            <app-etape-cout #ouverte [dossier]="d" [refus]="refus()" (erreurLocale)="viserErreur()" (enregistrer)="enregistrer('cout', $event)"><ng-container *ngTemplateOutlet="actions" /></app-etape-cout>
+          }
+          @case ('FINANCEMENT') {
+            <app-etape-financement #ouverte [dossier]="d" [refus]="refus()" (erreurLocale)="viserErreur()" (enregistrer)="enregistrer('financement', $event)"><ng-container *ngTemplateOutlet="actions" /></app-etape-financement>
+          }
+          @default {
+            @if (situation(); as s) {
+              @switch (etape()) {
+                @case ('REVENUS') {
+                  <app-etape-revenus #ouverte [situation]="s" [refus]="refus()" (erreurLocale)="viserErreur()" (enregistrer)="declarer('revenus', $event)"><ng-container *ngTemplateOutlet="actions" /></app-etape-revenus>
+                }
+                @case ('CHARGES') {
+                  <app-etape-charges #ouverte [situation]="s" [refus]="refus()" (erreurLocale)="viserErreur()" (enregistrer)="declarer('charges', $event)"><ng-container *ngTemplateOutlet="actions" /></app-etape-charges>
+                }
+                @case ('EPARGNE') {
+                  <app-etape-epargne #ouverte [situation]="s" [refus]="refus()" (erreurLocale)="viserErreur()" (enregistrer)="declarer('epargne', $event)"><ng-container *ngTemplateOutlet="actions" /></app-etape-epargne>
+                }
+              }
+            } @else if (message()) {
+              <p class="alerte" role="alert" data-test="message">{{ message() }}</p>
+              <button type="button" class="btn p" data-test="reessayer" (click)="ouvrir(d.id)">Réessayer</button>
+            } @else { <p data-test="chargement-situation">Chargement…</p> }
+          }
+        }
+      }
+
+      <ng-template #recapitulatif>
+        <h3>Mon projet</h3>
+        <dl data-test="recap-projet">
+          <dt>Avancement</dt><dd>{{ libelle(avancements, d.bien.avancement) }}</dd>
+          <dt>Type de bien</dt><dd>{{ libelle(natures, d.bien.natureBien) }}</dd>
+          <dt>Usage</dt><dd>{{ libelle(usages, d.bien.usage) }}</dd>
+          @if (d.bien.loyerPrevu) { <dt>Loyer mensuel prévu</dt><dd>{{ euros(d.bien.loyerPrevu) }}</dd> }
+          @if (d.bien.departement) { <dt>Département</dt><dd>{{ departement(d.bien.departement) }}</dd> }
+          <dt>Commune ou adresse</dt><dd>{{ d.bien.commune ?? 'Non renseigné' }}</dd>
+          <dt>Surface</dt><dd>{{ d.bien.surface ? texte(d.bien.surface) + ' m²' : 'Non renseigné' }}</dd>
+          @if (d.bien.natureBien === 'ANCIEN') { <dt>Classe énergie (DPE)</dt><dd>{{ libelle(dpes, d.bien.dpe) }}</dd> }
+        </dl>
+        <h3>Coût et prêt</h3>
+        <dl data-test="recap-pret">
+          <dt>Prix</dt><dd>{{ montant(d.cout.prix) }}</dd>
+          <dt>Travaux</dt><dd>{{ montant(d.cout.travaux) }}</dd>
+          <dt>Frais d’agence</dt><dd>{{ montant(d.cout.fraisAgence) }}</dd>
+          <dt>Frais de notaire{{ d.fraisNotaireOrigine === 'ESTIMES' ? ' (estimation)' : '' }}</dt><dd>{{ montant(d.cout.fraisNotaire) }}</dd>
+          <dt>Coût total</dt><dd>{{ montant(d.coutTotal) }}</dd>
+          <dt>Apport</dt><dd>{{ montant(d.apport) }}{{ d.origines.length ? ' (' + listeOrigines(d) + ')' : '' }}</dd>
+          <dt>Durée</dt><dd>{{ d.dureeAns ? d.dureeAns + ' ans' : 'Non renseigné' }}</dd>
+          <dt>Montant du prêt</dt><dd data-test="montant"><strong>{{ montant(d.montant) }}</strong></dd>
+        </dl>
+        @if (d.messageUsure) { <p class="info" data-test="message-usure">{{ d.messageUsure }}</p> }
+        @if (situation(); as s) { <app-recap-situation [situation]="s" /> } @else if (!message()) { <p>Chargement de votre situation…</p> }
+        @if (!d.compteRequis) {
+          <div class="confirmation">
+            @if (d.confirmeLe) {
+              <p class="info" tabindex="-1" data-test="confirme">Vous avez confirmé que ces informations sont exactes le {{ jour(d.confirmeLe) }}.</p>
+              <p class="atout" data-test="enregistre">Votre dossier est enregistré. La suite sera bientôt disponible.</p>
+            } @else {
+              @if (d.confirmationARefaire) { <p class="alerte" role="status" data-test="a-refaire">Votre projet ou votre situation a changé : votre confirmation est à refaire.</p> }
+              @if (d.aCompleter.length) {
+                <p class="alerte" role="status" data-test="a-completer">À compléter ou à vérifier avant de confirmer : {{ nomsACompleter(d) }}.</p>
+              } @else if (situation()) {
+                <form (submit)="confirmer($event)" novalidate data-test="confirmation">
+                  <label class="choix"><input type="checkbox" id="exact" data-test="exact" [checked]="exact()" (change)="exact.set(!exact())" [attr.aria-invalid]="!!refus()['exact']" [attr.aria-describedby]="refus()['exact'] ? id('exact') : null" /> Je confirme que ces informations sont exactes</label>
+                  <app-erreur-champ pour="exact" [message]="refus()['exact']" />
+                  <button type="submit" class="btn p" data-test="confirmer" [disabled]="envoi()">Confirmer</button>
+                </form>
+              }
+            }
+          </div>
+        }
+      </ng-template>
+    </section>
+
+    <section class="carte pied" aria-labelledby="titre-suivi">
+      <h2 id="titre-suivi">Mon dossier</h2>
+      <p data-test="statut">Statut : <strong>En préparation</strong>. Dernière modification le {{ jour(d.modifieLe) }}.</p>
+      <p data-test="effacement">Sans modification de votre part, ce dossier sera effacé le {{ jour(d.effaceLe) }}.</p>
+      <div class="actions">
+        <button type="button" class="btn o" data-test="mes-dossiers" (click)="avantDeQuitter(charger.bind(this, false))">Mes dossiers</button>
+        <button type="button" class="btn o" data-test="supprimer" (click)="demanderSuppression()">Supprimer ce dossier</button>
+      </div>
+      @if (suppression()) {
+        <div class="alerte" role="alertdialog" aria-labelledby="titre-suppression" aria-describedby="texte-suppression" data-test="confirmer-suppression" (keydown.escape)="annulerSuppression()">
+          <p><strong id="titre-suppression">Supprimer ce dossier ?</strong></p>
+          <p id="texte-suppression">Vos réponses sur ce projet seront effacées. Vous ne pourrez pas les retrouver.@if (d.messageSuppression) { {{ d.messageSuppression }}}</p>
+          <div class="actions">
+            <button type="button" class="btn o" data-test="garder" (click)="annulerSuppression()">Garder mon dossier</button>
+            <button type="button" class="btn p" data-test="supprimer-oui" [disabled]="envoi()" (click)="supprimer(d.id)">Oui, supprimer</button>
+          </div>
+        </div>
+      }
+    </section>
+  } @else if (accueil(); as a) {
+    @if (supprime()) { <p class="info" role="status" data-test="supprime">Votre dossier est supprimé.</p> }
+    @if (a.dossiers.length && !autreProjet()) {
+      <section class="carte" data-test="liste">
+        <h2 tabindex="-1" data-test="titre-etape">Reprendre mon dossier</h2>
+        <ul class="dossiers">
+          @for (r of a.dossiers; track r.id) {
+            <li>
+              <div>
+                <strong>{{ libelle(natures, r.natureBien) }}</strong>@if (r.commune) {, {{ r.commune }}}@if (r.prix) {, {{ euros(r.prix) }}}
+                <p class="aide">Modifié le {{ jour(r.modifieLe) }}. Sera effacé le {{ jour(r.effaceLe) }} sans modification de votre part.@if (r.dateLimite) { Date limite du prêt : {{ jour(r.dateLimite) }}.}</p>
+              </div>
+              <button type="button" class="btn p sm" data-test="reprendre" (click)="ouvrir(r.id)">Reprendre<span class="visuellement-cache"> le dossier : {{ libelle(natures, r.natureBien) }} {{ r.commune }}</span></button>
+            </li>
+          }
+        </ul>
+        @if (!a.compteRequis) {
+          <h3>Un autre projet ?</h3>
+          <p>Commencez un nouveau dossier seulement s’il s’agit d’un projet différent.</p>
+          <button type="button" class="btn o" data-test="autre-projet" (click)="confirmerAutreProjet()">Oui, c’est un projet différent</button>
+        }
+      </section>
+    }
+    @if (a.compteRequis) {
+      <p class="alerte" data-test="compte-requis">{{ a.compteRequis }}</p>
+    } @else if (!a.dossiers.length || autreProjet()) {
+      <section class="carte" data-test="depart">
+        <h2 tabindex="-1" data-test="titre-etape">Commencer mon dossier</h2>
+        <p>Décrivez votre projet à votre rythme : vos réponses sont enregistrées à chaque étape.</p>
+        @if (a.simuleeLe) { <p>Nous pouvons reprendre les réponses de votre simulation du {{ jour(a.simuleeLe) }}. Vous pourrez les modifier.</p> }
+        <div class="actions">
+          @if (a.simuleeLe) {
+            <button type="button" class="btn p" data-test="depuis-simulation" [disabled]="envoi()" (click)="commencer(true)">Reprendre ma simulation du {{ jour(a.simuleeLe) }}</button>
+          }
+          <button type="button" class="btn" [class.p]="!a.simuleeLe" [class.o]="a.simuleeLe" data-test="de-zero" [disabled]="envoi()" (click)="commencer(false)">Partir de zéro</button>
+        </div>
+      </section>
+    }
+  }
+  @if (message() && (!dossier() || !formulaireOuvert())) {
+    <div>
+      <p class="alerte" role="alert" data-test="message">{{ message() }}</p>
+      <button type="button" class="btn p" data-test="reessayer" (click)="charger(false)">Réessayer</button>
+    </div>
+  }
+
+  @if (sortie()) {
+    <!-- Même fenêtre que la sortie du parcours d'ouverture de compte (landing.html). -->
+    <div class="fond-dialogue">
+      <div class="dialogue-sortie" role="alertdialog" aria-modal="true" aria-labelledby="titre-sortie" data-test="confirmer-sortie" (keydown.tab)="autreBouton($event)" (keydown.shift.tab)="autreBouton($event)">
+        <p id="titre-sortie">Vos dernières réponses ne sont pas enregistrées. Voulez-vous quitter cette étape ?</p>
+        <div class="actions">
+          <button type="button" class="btn o" data-test="rester" (click)="repondreSortie(false)">Rester</button>
+          <button type="button" class="btn p" data-test="quitter" (click)="repondreSortie(true)">Quitter sans enregistrer</button>
+        </div>
+      </div>
+    </div>
+  }
+</div>

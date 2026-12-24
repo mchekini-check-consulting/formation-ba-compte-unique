@@ -47,7 +47,8 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
     // CU-343 / CU-620 : « Bénéficiaires en cas de décès » s'ouvre depuis la ligne du contrat (Mes contrats).
     // CU-589 : « Simuler mon prêt immobilier » s'ouvre depuis la rubrique Simulateurs.
     // CU-599 : « Découvrir le prêt immobilier » s'ouvre depuis la carte « Crédit immobilier » de la rubrique Crédits.
-    const horsMenu = ['decouvrir-pret-immobilier', 'comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre', 'arbitrage', 'rachat', 'beneficiaires-deces', 'documents/:reference', 'situation-fiscale', 'mon-livret-a', 'livret-a', 'simulateur-credit', 'situation-financiere', 'simulateur-assurance-vie', 'simulateur-per', 'simulateur-credit-immobilier'];
+    // CU-600 : le dossier de prêt immobilier s'ouvre depuis la même carte et depuis « Découvrir le prêt immobilier ».
+    const horsMenu = ['dossier-pret-immobilier', 'decouvrir-pret-immobilier', 'comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre', 'arbitrage', 'rachat', 'beneficiaires-deces', 'documents/:reference', 'situation-fiscale', 'mon-livret-a', 'livret-a', 'simulateur-credit', 'situation-financiere', 'simulateur-assurance-vie', 'simulateur-per', 'simulateur-credit-immobilier'];
     for (const page of PAGES_CLIENTE.filter((p) => !horsMenu.includes(p))) {
       expect(relies.has(page), `/${page}`).toBe(true);
     }
@@ -59,7 +60,7 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
         expect(pageDefinie(f.lien), cle).toBe(true);
       }
     }
-    expect(SANS_PAGE).toHaveLength(19);
+    expect(SANS_PAGE).toHaveLength(18);
   });
 
   describe('accueil de l’espace', () => {

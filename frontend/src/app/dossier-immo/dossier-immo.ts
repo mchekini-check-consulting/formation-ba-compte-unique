@@ -1,0 +1,170 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { Observable } from 'rxjs';
+import { apiBase } from '../api';
+import { Ensemble, PartieSituation, Situation } from './situation';
+import { Departement, TypeBien, UsageBien } from '../simulateur-immo/simulateur-immo';
+
+// CU-600 et CU-602 : dossier de prêt immobilier. Le backend contrôle et calcule tout ; montants et adresse du bien sont dans le corps
+// de la demande, jamais dans l'adresse de la page. Rien n'est gardé dans le navigateur.
+
+export type CleEtape = 'PROJET' | 'COUT' | 'FINANCEMENT' | 'REVENUS' | 'CHARGES' | 'EPARGNE' | 'RECAPITULATIF';
+export const ETAPES: { cle: CleEtape; libelle: string }[] = [
+  { cle: 'PROJET', libelle: 'Mon projet' },
+  { cle: 'COUT', libelle: 'Coût et frais' },
+  { cle: 'FINANCEMENT', libelle: 'Apport et durée' },
+  { cle: 'REVENUS', libelle: 'Mes revenus' },
+  { cle: 'CHARGES', libelle: 'Mes crédits et mon logement' },
+  { cle: 'EPARGNE', libelle: 'Mon épargne et mon foyer' },
+  { cle: 'RECAPITULATIF', libelle: 'Récapitulatif' },
+];
+
+export type EtapeProjetImmo = 'projet' | 'cout' | 'financement';
+
+export type NatureBien = TypeBien | 'SUR_PLAN';
+export const NATURES_BIEN: { code: NatureBien; libelle: string }[] = [
+  { code: 'ANCIEN', libelle: 'Bien ancien' },
+  { code: 'NEUF', libelle: 'Bien neuf' },
+  { code: 'SUR_PLAN', libelle: 'Bien sur plan (à construire par un promoteur)' },
+  { code: 'CONSTRUCTION', libelle: 'Construction de ma maison' },
+];
+
+export type Avancement = 'JE_CHERCHE' | 'OFFRE_ACCEPTEE' | 'SIGNE';
+export const AVANCEMENTS: { code: Avancement; libelle: string }[] = [
+  { code: 'JE_CHERCHE', libelle: 'Je cherche un bien' },
+  { code: 'OFFRE_ACCEPTEE', libelle: 'Mon offre est acceptée' },
+  { code: 'SIGNE', libelle: 'La promesse de vente ou le contrat de réservation est signé' },
+];
+
+export type Dpe = 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'INCONNU';
+export const DPES: { code: Dpe; libelle: string }[] = [
+  ...(['A', 'B', 'C', 'D', 'E', 'F', 'G'] as const).map((code) => ({ code, libelle: code })),
+  { code: 'INCONNU', libelle: 'Je ne sais pas' },
+];
+
+export type OrigineApport = 'EPARGNE' | 'DONATION' | 'VENTE' | 'AUTRE';
+export const ORIGINES_APPORT: { code: OrigineApport; libelle: string }[] = [
+  { code: 'EPARGNE', libelle: 'Mon épargne' },
+  { code: 'DONATION', libelle: 'Une donation' },
+  { code: 'VENTE', libelle: 'La vente d’un bien' },
+  { code: 'AUTRE', libelle: 'Autre' },
+];
+
+export interface Bien {
+  avancement: Avancement | null;
+  natureBien: NatureBien | null;
+  usage: UsageBien | null;
+  departement: string | null;
+  commune: string | null;
+  surface: number | null;
+  dpe: Dpe | null;
+  loyerPrevu: number | null;
+  /** AAAA-MM-JJ. */
+  dateLimite: string | null;
+}
+
+/** fraisNotaire vide à l'envoi : estimés par le serveur avec les taux du jour. */
+export interface Cout {
+  prix: number | null;
+  travaux: number | null;
+  fraisAgence: number | null;
+  fraisNotaire: number | null;
+  proprietaireRecent: boolean | null;
+}
+
+export interface Dossier {
+  id: number;
+  version: number;
+  statut: string;
+  etape: CleEtape;
+  /** Étapes à remplir ou à corriger. */
+  aCompleter: CleEtape[];
+  modifieLe: string;
+  effaceLe: string;
+  /** Dossier commencé avec une simulation de cette date. */
+  simuleeLe: string | null;
+  fraisACompleter: boolean;
+  bien: Bien;
+  cout: Cout;
+  fraisNotaireOrigine: 'ESTIMES' | 'SAISIS' | null;
+  coutTotal: number | null;
+  apport: number | null;
+  origines: OrigineApport[];
+  dureeAns: number | null;
+  montant: number | null;
+  messageDateLimite: string | null;
+  messageUsure: string | null;
+  /** Compte courant non ouvert : lecture et suppression seulement. */
+  compteRequis: string | null;
+  /** Vide si les réponses actuelles ne sont pas confirmées. */
+  confirmeLe: string | null;
+  confirmationARefaire: boolean;
+  /** Dernier dossier : ce que devient la situation déclarée. */
+  messageSuppression: string | null;
+}
+
+export interface ResumeDossier {
+  id: number;
+  natureBien: NatureBien | null;
+  commune: string | null;
+  prix: number | null;
+  modifieLe: string;
+  effaceLe: string;
+  dateLimite: string | null;
+}
+
+export interface AccueilDossiers {
+  dossiers: ResumeDossier[];
+  /** Date de la dernière simulation enregistrée ; vide sans aucune. */
+  simuleeLe: string | null;
+  compteRequis: string | null;
+  departements: Departement[];
+}
+
+/** Libellé d'une réponse, ou « Non renseigné ». */
+export function libelle<T extends string>(liste: { code: T; libelle: string }[], code: T | null): string {
+  return liste.find((e) => e.code === code)?.libelle ?? 'Non renseigné';
+}
+
+/** Montant enregistré -> texte du champ : 1500.5 -> « 1500,5 ». */
+export const texteMontant = (n: number | null | undefined): string => (n === null || n === undefined ? '' : String(n).replace('.', ','));
+
+@Injectable({ providedIn: 'root' })
+export class DossierImmoService {
+  private readonly http = inject(HttpClient);
+  private readonly url = `${apiBase('backend')}/dossiers-credit-immo`;
+
+  accueil(): Observable<AccueilDossiers> {
+    return this.http.get<AccueilDossiers>(this.url);
+  }
+
+  commencer(depuisSimulation: boolean, autreProjet: boolean): Observable<Dossier> {
+    return this.http.post<Dossier>(this.url, { depuisSimulation, autreProjet });
+  }
+
+  lire(id: number): Observable<Dossier> {
+    return this.http.get<Dossier>(`${this.url}/${id}`);
+  }
+
+  /** version lue par l'écran : une version plus récente enregistrée ailleurs est refusée (412). */
+  enregistrer(id: number, etape: EtapeProjetImmo, saisie: object): Observable<Dossier> {
+    return this.http.put<Dossier>(`${this.url}/${id}/${etape}`, saisie);
+  }
+
+  /** Situation de la cliente vue depuis ce dossier, avec le taux d'effort du projet. */
+  situation(id: number): Observable<Situation> {
+    return this.http.get<Situation>(`${this.url}/${id}/situation`);
+  }
+
+  declarer(id: number, partie: PartieSituation, saisie: object): Observable<Ensemble> {
+    return this.http.put<Ensemble>(`${this.url}/${id}/situation/${partie}`, saisie);
+  }
+
+  confirmer(id: number, version: number, versionSituation: number, exact: boolean): Observable<Ensemble> {
+    return this.http.post<Ensemble>(`${this.url}/${id}/confirmation`, { version, versionSituation, exact });
+  }
+
+  supprimer(id: number): Observable<void> {
+    return this.http.delete<void>(`${this.url}/${id}`);
+  }
+}

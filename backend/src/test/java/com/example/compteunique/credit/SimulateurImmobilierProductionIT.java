@@ -1,6 +1,7 @@
 package com.example.compteunique.credit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -68,6 +69,11 @@ class SimulateurImmobilierProductionIT {
 		mvc.perform(get("/mon-simulateur-credit-immo").cookie(session)).andExpect(status().isConflict());
 		mvc.perform(post("/mon-simulateur-credit-immo/simulations").cookie(session).contentType(MediaType.APPLICATION_JSON)
 				.content("{}")).andExpect(status().isConflict());
+		// CU-600 : interrupteur « demande-credit-immo » non réglé : dossier inaccessible, lecture comprise.
+		mvc.perform(get("/dossiers-credit-immo").cookie(session)).andExpect(status().isConflict());
+		mvc.perform(post("/dossiers-credit-immo").cookie(session)).andExpect(status().isConflict());
+		mvc.perform(get("/dossiers-credit-immo/1").cookie(session)).andExpect(status().isConflict());
+		mvc.perform(delete("/dossiers-credit-immo/1").cookie(session)).andExpect(status().isConflict());
 
 		sql.update("""
 				insert into credit.bareme (type, valeur, date_debut, date_fin, source, de_test, ajoute_le)

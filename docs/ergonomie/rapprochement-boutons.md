@@ -27,8 +27,8 @@ variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
 | Ajouter un compte | Menu, espace | `ajout-compte-externe` | Sans story (D3) |
 | Programmer un virement sur le compte courant | Espace | `virement-programme` | Sans story (D3) |
 | LDDS, CEL | Espace, produits | `ldds`, `cel` | Sans story (D3) |
-| Crédit immobilier, rachat de crédits, crédit à la consommation, simulateur de crédit | Espace, crédits | `demande-credit-immo`, `demande-rachat-credits`, `demande-credit-conso`, `simulateur-credit` | Autre projet (D3, CU-55) |
-| Simulateur de prêt immobilier | Accueil et espace, simulateurs | `simulateur-credit-immo` (actif en dev et qualif) ; la demande de crédit immobilier reste « Bientôt » | CRE-16 (CU-589) |
+| Rachat de crédits, crédit à la consommation, simulateur de crédit | Espace, crédits | `demande-rachat-credits`, `demande-credit-conso`, `simulateur-credit` | Autre projet (D3, CU-55) |
+| Simulateur de prêt immobilier | Accueil et espace, simulateurs | `simulateur-credit-immo` (actif en dev et qualif) ; le dossier de prêt suit `demande-credit-immo` (actif en dev), « Bientôt » ailleurs | CRE-16 (CU-589), CU-600 |
 | Simulateurs PER et assurance vie | Espace, simulateurs | `simulateur-per`, `simulateur-av` | Autre projet (D3, CU-55) |
 | Consulter : convention, relevés, attestation Livret A | Espace, documents | `document-convention`, `document-releve`, `document-attestation-livret-a` | Sans story (D3) |
 | Clôturer mon compte | Espace | `cloture-compte` | CU-21 (étape 0) |
@@ -60,5 +60,6 @@ variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
 | Racheter | `/rachat?contrat=<numéro>` | AV-11 (CU-340) | Bouton « Racheter » des lignes d'assurance vie (trois modes de gestion) ; « Mes rachats » dans « Suivre mon contrat » |
 | Bénéficiaires en cas de décès | `/beneficiaires-deces?contrat=<numéro>` | AV-14 (CU-343), PER-33 (CU-620) | Bouton des lignes de contrat ; clause signée dans « Mes documents » |
 | Simuler un prêt immobilier (frais de notaire estimés, choix de la garantie) | `/simulateur-credit-immobilier` | CRE-16 (CU-589), CRE-17 (CU-590) | Rubrique Simulateurs de l'accueil (sans connexion) et de l'espace, carte « Crédit immobilier » de l'espace (« Simuler mon projet »), si `simulateur-credit-immo` est activé |
-| Découvrir le prêt immobilier (« Simuler mon projet », « Commencer mon dossier » en « Bientôt », informations générales en PDF) | `/decouvrir-pret-immobilier` | IMMO-01 (CU-599) | Carte « Crédit immobilier » de l'accueil (sans connexion) et de l'espace (« Découvrir »), si `simulateur-credit-immo` est activé |
+| Découvrir le prêt immobilier (« Simuler mon projet », « Commencer mon dossier » ou « Reprendre mon dossier », informations générales en PDF) | `/decouvrir-pret-immobilier` | IMMO-01 (CU-599) | Carte « Crédit immobilier » de l'accueil (sans connexion) et de l'espace (« Découvrir »), si `simulateur-credit-immo` est activé |
+| Mon dossier de prêt immobilier (projet, coût, apport, revenus, crédits et logement, épargne et foyer, récapitulatif à confirmer ; reprise, liste des dossiers, suppression) | `/dossier-pret-immobilier` | CU-600, CU-602 | « Faire une demande » de la carte « Crédit immobilier » de l'espace ; « Commencer mon dossier » ou « Reprendre mon dossier » de la page Découvrir (connexion demandée à une visiteuse), si `demande-credit-immo` est activé (local et dev) |
 | Outils de recette | `/test` | outils | Page publique (lien en bas) et espace, si `outils-test` est activé (local, dev, qualif) |

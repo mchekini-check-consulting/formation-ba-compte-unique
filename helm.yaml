@@ -200,9 +200,9 @@ applications:
       # Demande de crédit à la consommation (CU-366, autre projet).
       - key: FONCTIONNALITE_DEMANDE_CREDIT_CONSO
         value: "false"
-      # Demande de crédit immobilier (autre projet).
+      # Dossier de prêt immobilier (CU-600) : page /dossier-pret-immobilier, en dev seulement.
       - key: FONCTIONNALITE_DEMANDE_CREDIT_IMMO
-        value: "false"
+        value: {dev: "true", qualif: "false", preprod: "false", prod: "false"}
       # Demande de rachat de crédits (autre projet).
       - key: FONCTIONNALITE_DEMANDE_RACHAT_CREDITS
         value: "false"

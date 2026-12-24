@@ -45,7 +45,9 @@ class InterrupteursHelmTest {
 			// AV-11 (CU-340) : page /rachat (PO, 22/12/2026), activée en dev seulement.
 			"FONCTIONNALITE_RACHAT",
 			// AV-14 (CU-343) / PER-33 (CU-620) : page /beneficiaires-deces (PO, 23/12/2026), activée en dev seulement.
-			"FONCTIONNALITE_BENEFICIAIRES_DECES");
+			"FONCTIONNALITE_BENEFICIAIRES_DECES",
+			// CU-600 : page /dossier-pret-immobilier (PO, 24/12/2026), activée en dev seulement.
+			"FONCTIONNALITE_DEMANDE_CREDIT_IMMO");
 
 	private static final Pattern INTERRUPTEUR = Pattern
 			.compile("- key: (FONCTIONNALITE_[A-Z_]+)\\s*\\n\\s*value: ([^\\n]+)");
@@ -94,6 +96,15 @@ class InterrupteursHelmTest {
 	void beneficiairesDecesEnDevSeulement() throws IOException {
 		assertThat(interrupteurs().get("FONCTIONNALITE_BENEFICIAIRES_DECES"))
 				.isEqualTo("{dev: \"true\", qualif: \"false\", preprod: \"false\", prod: \"false\"}");
+	}
+
+	@Test
+	@DisplayName("CU-600 : dossier de prêt immobilier activé en dev seulement ; désactivé par défaut dans l'application")
+	void dossierImmobilierEnDevSeulement() throws IOException {
+		assertThat(interrupteurs().get("FONCTIONNALITE_DEMANDE_CREDIT_IMMO"))
+				.isEqualTo("{dev: \"true\", qualif: \"false\", preprod: \"false\", prod: \"false\"}");
+		assertThat(Files.readString(Path.of("src", "main", "resources", "application.yaml")))
+				.contains("demande-credit-immo: ${FONCTIONNALITE_DEMANDE_CREDIT_IMMO:false}");
 	}
 
 	@Test

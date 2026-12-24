@@ -271,7 +271,7 @@ public class SimulateurImmobilier {
 
 	private Calcul calculer(Demande demande) {
 		Map<TypeBareme, BigDecimal> valeurs = baremes.exiger(PretImmobilier.TYPES);
-		ProjetValide valide = valider(demande);
+		Controle valide = valider(demande);
 		Projet projet = valide.projet();
 		BigDecimal montant = valide.montant();
 		Garantie garantie = demande.garantie() == null ? Garantie.CAUTION : demande.garantie();
@@ -359,12 +359,23 @@ public class SimulateurImmobilier {
 		return new Budget(c.revenus(), zero(c.creditsGardes()).add(compte ? logement : BigDecimal.ZERO), seuilPct);
 	}
 
-	/** Projet complet (frais de notaire saisis ou estimés) et montant du prêt. */
-	private record ProjetValide(Projet projet, Estimation estimation, BigDecimal montant) {
+	/**
+	 * Un message par champ refusé ; projet complet (frais de notaire saisis ou estimés) et montant du prêt, vides si un
+	 * montant du projet est refusé.
+	 */
+	record Controle(Map<String, String> champs, Projet projet, Estimation estimation, BigDecimal montant) {
 	}
 
-	/** Montant du prêt, si toute la saisie est valide. */
-	private ProjetValide valider(Demande demande) {
+	private Controle valider(Demande demande) {
+		Controle controle = controler(demande);
+		if (!controle.champs().isEmpty()) {
+			throw new SimulationImmoRefusee(SAISIE_A_VERIFIER, controle.champs());
+		}
+		return controle;
+	}
+
+	/** Règles de saisie, communes au simulateur et au dossier (CU-600). */
+	Controle controler(Demande demande) {
 		Map<String, String> champs = new LinkedHashMap<>();
 		Demande recue = demande == null ? new Demande(null, null, null, null) : demande;
 		Projet saisi = recue.projet() == null ? new Projet(null, null, null, null, null, null, null, null, null)
@@ -383,14 +394,12 @@ public class SimulateurImmobilier {
 		// Vide si un montant du projet est refusé : le prêt n'est pas calculable.
 		Projet projet = Collections.disjoint(champs.keySet(), CHAMPS_DU_PRET) ? complet(saisi, estimation) : null;
 		validerDuree(champs, recue.dureeAns(), debutDecalePossible(saisi, projet));
-		BigDecimal montant = projet == null ? BigDecimal.ZERO : projet.coutTotal().subtract(projet.apport());
-		if (projet != null) {
-			validerMontant(champs, montant);
+		if (projet == null) {
+			return new Controle(champs, null, null, null);
 		}
-		if (!champs.isEmpty()) {
-			throw new SimulationImmoRefusee(SAISIE_A_VERIFIER, champs);
-		}
-		return new ProjetValide(projet, estimation, montant.setScale(2, RoundingMode.UNNECESSARY));
+		BigDecimal montant = projet.coutTotal().subtract(projet.apport()).setScale(2, RoundingMode.UNNECESSARY);
+		validerMontant(champs, montant);
+		return new Controle(champs, projet, estimation, montant);
 	}
 
 	/** Obligatoire pour estimer les frais d'un logement ancien ; facultatif si la cliente saisit leur montant. */
@@ -421,7 +430,7 @@ public class SimulateurImmobilier {
 		return typeBien == TypeBien.ANCIEN ? FRAIS_NON_ESTIMES : FRAIS_NON_ESTIMES_NEUF;
 	}
 
-	private static boolean existe(String departement) {
+	static boolean existe(String departement) {
 		return departement != null && Departements.existe(departement);
 	}
 
@@ -463,14 +472,14 @@ public class SimulateurImmobilier {
 		}
 	}
 
-	private static void exiger(Map<String, String> champs, String champ, boolean correct, String message) {
+	static void exiger(Map<String, String> champs, String champ, boolean correct, String message) {
 		if (!correct) {
 			champs.putIfAbsent(champ, message);
 		}
 	}
 
 	/** Vide accepté (champ facultatif) ; sinon de 0 € à 100 000 000 €, deux décimales au plus. */
-	private static boolean valide(BigDecimal montant) {
+	static boolean valide(BigDecimal montant) {
 		return montant == null || montant.signum() >= 0 && montant.compareTo(MAXIMUM) <= 0
 				&& montant.stripTrailingZeros().scale() <= 2;
 	}

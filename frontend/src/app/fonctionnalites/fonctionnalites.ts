@@ -28,7 +28,8 @@ export const FONCTIONNALITES = {
   // CU-589 : page /simulateur-credit-immobilier (PO, 23/12/2026).
   'simulateur-credit-immo': { lien: '/simulateur-credit-immobilier', phrase: 'Simulez votre prêt immobilier : disponible prochainement.' },
   'demande-credit-conso': { phrase: 'Faites votre demande de crédit en ligne : disponible prochainement.' },
-  'demande-credit-immo': { phrase: 'Faites votre demande de crédit immobilier en ligne : disponible prochainement.' },
+  // CU-600 : page /dossier-pret-immobilier (PO, 24/12/2026).
+  'demande-credit-immo': { lien: '/dossier-pret-immobilier', phrase: 'Faites votre demande de crédit immobilier en ligne : disponible prochainement.' },
   'demande-rachat-credits': { phrase: 'Faites votre demande de rachat de crédits en ligne : disponible prochainement.' },
   // CU-555 à CU-557 : page /simulateur-per (BA, 17/12/2026).
   'simulateur-per': { lien: '/simulateur-per', phrase: 'Simulez votre PER avant de souscrire : disponible prochainement.' },
