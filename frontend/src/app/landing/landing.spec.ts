@@ -499,13 +499,32 @@ describe('Landing', () => {
     expect(page.querySelector('[data-test="outils-recette"]')?.getAttribute('href')).toBe('/test');
   });
 
+  it('CU-599 : arrivée depuis « Ouvrir mon compte » : première étape ouverte tout de suite, une seule fois', async () => {
+    const arriver = async () => {
+      const accueil = TestBed.createComponent(Landing);
+      await accueil.whenStable();
+      return accueil.nativeElement as HTMLElement;
+    };
+    history.replaceState({ navigationId: 3, ouvrirCompte: true }, '', location.href);
+    const accueil = await arriver();
+    expect(accueil.querySelector('.pv.on')).not.toBeNull();
+    expect(accueil.querySelector('app-etape-identite')).not.toBeNull();
+    expect(accueil.querySelector('#compte')).toBeNull();
+    expect(history.state).toEqual({ navigationId: 3 });
+    expect((await arriver()).querySelector('.pv.on')).toBeNull();
+  });
+
   it('CU-589 : carte « Simulateur de prêt immobilier » : « Bientôt » sans lien, puis vers le simulateur s’il est livré', async () => {
-    const bouton = () => page.querySelector<HTMLElement>('[data-fonctionnalite="simulateur-credit-immo"]')!;
+    const bouton = () => page.querySelector<HTMLElement>('.sim [data-fonctionnalite="simulateur-credit-immo"]')!;
+    const decouvrir = () => page.querySelector<HTMLElement>('.card [data-fonctionnalite="simulateur-credit-immo"]')!;
+    // CU-599 : la carte « Crédit immobilier » mène à « Découvrir le prêt immobilier ».
+    expect([decouvrir().tagName, decouvrir().getAttribute('data-etat')]).toEqual(['BUTTON', 'bientot']);
     expect([bouton().tagName, bouton().getAttribute('data-etat')]).toEqual(['BUTTON', 'bientot']);
     TestBed.inject(HttpTestingController).match('/api/backend/fonctionnalites').forEach((r) => r.flush({ 'simulateur-credit-immo': true }));
     fixture.detectChanges();
     await fixture.whenStable();
     expect(bouton().getAttribute('href')).toBe('/simulateur-credit-immobilier');
+    expect(decouvrir().getAttribute('href')).toBe('/decouvrir-pret-immobilier');
   });
 
   it('CU-548 : carte « Simulateur assurance-vie » vers le simulateur sans connexion, seulement s’il est livré', async () => {

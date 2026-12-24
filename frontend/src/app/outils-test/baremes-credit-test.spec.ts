@@ -5,7 +5,7 @@ import { BaremesCreditTest, LigneBareme } from './baremes-credit-test';
 
 const URL = '/api/backend/test/baremes-credit';
 const USURE: LigneBareme = {
-  type: 'USURE_IMMO_20_ANS_ET_PLUS', libelle: 'Taux d’usure immobilier, 20 ans et plus', enEuros: false, valeur: 5.4,
+  type: 'USURE_IMMO_20_ANS_ET_PLUS', libelle: 'Taux d’usure immobilier, 20 ans et plus', enEuros: false, decimales: 2, valeur: 5.4,
   dateDebut: '2026-10-01', dateFin: '2026-12-31', source: 'Banque de France', deTest: false, retiree: false, enVigueur: true,
 };
 const DOSSIER: LigneBareme = { ...USURE, type: 'FRAIS_DOSSIER_IMMO', libelle: 'Frais de dossier immobilier', enEuros: true, valeur: 1000, dateFin: null, source: 'Valeur provisoire' };

@@ -17,7 +17,7 @@
           <form (submit)="simuler($event)" novalidate data-test="formulaire">
             <h2>Mon projet</h2>
             <label for="typeBien">Type de bien
-              <select id="typeBien" data-test="type-bien" (change)="typeBien.set($any($event.target).value || null); modifier()"
+              <select id="typeBien" data-test="type-bien" (change)="choisirBien($any($event.target).value)"
                 [attr.aria-invalid]="!!erreurs()['typeBien']" [attr.aria-describedby]="erreurs()['typeBien'] ? id('typeBien') : null">
                 <option value="">Choisir</option>
                 @for (b of biens; track b.code) { <option [value]="b.code" [selected]="typeBien() === b.code">{{ b.libelle }}</option> }
@@ -34,6 +34,18 @@
             </label>
             <app-erreur-champ pour="usage" [message]="erreurs()['usage']" />
 
+            @if (typeBien() === 'ANCIEN') {
+              <label for="departement">Département du bien
+                <input id="departement" list="departements" autocomplete="off" data-test="departement" [value]="saisies().departement" (input)="saisir('departement', $event)"
+                  [attr.aria-invalid]="!!erreurs()['departement']" [attr.aria-describedby]="(erreurs()['departement'] ? id('departement') + ' ' : '') + 'aide-departement'" />
+              </label>
+              <datalist id="departements">
+                @for (d of h.departements; track d.code) { <option [value]="d.code + ' ' + d.nom"></option> }
+              </datalist>
+              <p class="aide" id="aide-departement">Tapez un nom ou un numéro.</p>
+              <app-erreur-champ pour="departement" [message]="erreurs()['departement']" />
+            }
+
             <label for="prix">Prix du bien (€)
               <input id="prix" inputmode="decimal" autocomplete="off" data-test="prix" [value]="saisies().prix" (input)="saisir('prix', $event)"
                 [attr.aria-invalid]="!!erreurs()['prix']" [attr.aria-describedby]="erreurs()['prix'] ? id('prix') : null" />
@@ -46,12 +58,68 @@
             </label>
             <app-erreur-champ pour="travaux" [message]="erreurs()['travaux']" />
 
-            <label for="frais">Frais de notaire et d’agence (€)
-              <input id="frais" inputmode="decimal" autocomplete="off" data-test="frais" [value]="saisies().frais" (input)="saisir('frais', $event)"
-                [attr.aria-invalid]="!!erreurs()['frais']" [attr.aria-describedby]="(erreurs()['frais'] ? id('frais') + ' ' : '') + 'aide-frais'" />
+            <label for="fraisAgence">Frais d’agence à votre charge (€), facultatif
+              <input id="fraisAgence" inputmode="decimal" autocomplete="off" data-test="frais-agence" [value]="saisies().fraisAgence" (input)="saisir('fraisAgence', $event)"
+                [attr.aria-invalid]="!!erreurs()['fraisAgence']" [attr.aria-describedby]="(erreurs()['fraisAgence'] ? id('fraisAgence') + ' ' : '') + 'aide-agence'" />
             </label>
-            <p class="aide" id="aide-frais">Votre notaire peut vous donner une estimation.</p>
-            <app-erreur-champ pour="frais" [message]="erreurs()['frais']" />
+            <p class="aide" id="aide-agence">Laissez vide s’ils sont déjà compris dans le prix.</p>
+            <app-erreur-champ pour="fraisAgence" [message]="erreurs()['fraisAgence']" />
+
+            @if (premierAchatPossible()) {
+              <fieldset data-test="premier-achat" aria-describedby="aide-premier-achat">
+                <legend>Avez-vous été propriétaire de votre résidence principale au cours des 2 dernières années ?</legend>
+                <label class="choix"><input type="radio" name="proprietaire" [checked]="proprietaireRecent() === true" (change)="proprietaireRecent.set(true); modifier()" data-test="proprietaire-oui" /> Oui</label>
+                <label class="choix"><input type="radio" name="proprietaire" [checked]="proprietaireRecent() === false" (change)="proprietaireRecent.set(false); modifier()" data-test="proprietaire-non" /> Non</label>
+                <p class="aide" id="aide-premier-achat">Sans réponse, nous utilisons le taux normal.</p>
+              </fieldset>
+            }
+
+            @if (notaireSaisi()) {
+              <label for="fraisNotaire">Frais de notaire (€)
+                <input id="fraisNotaire" inputmode="decimal" autocomplete="off" data-test="frais-notaire" [value]="saisies().fraisNotaire" (input)="saisir('fraisNotaire', $event)"
+                  [attr.aria-invalid]="!!erreurs()['fraisNotaire']" [attr.aria-describedby]="(erreurs()['fraisNotaire'] ? id('fraisNotaire') + ' ' : '') + 'aide-notaire'" />
+              </label>
+              <div id="aide-notaire" role="status">
+                @if (typeBien() === 'CONSTRUCTION') {
+                  <p class="aide" data-test="aide-construction">Les taxes dépendent du prix du terrain : demandez une estimation à votre notaire.</p>
+                } @else {
+                  @let e = estimation();
+                  @if (e.etat === 'impossible') { <p class="info" data-test="non-estimes">{{ e.message }}</p> }
+                }
+                @if (notaireARevoir()) { <p class="info" data-test="notaire-a-revoir">Vous avez modifié votre projet : ce montant ne suit plus le prix. Vérifiez-le avec votre notaire.</p> }
+              </div>
+              <app-erreur-champ pour="fraisNotaire" [message]="erreurs()['fraisNotaire']" />
+              @if (typeBien() !== 'CONSTRUCTION' && estimation().etat !== 'impossible') {
+                <button type="button" class="lien" data-test="revenir-estimation" (click)="revenirEstimation()">Revenir à l’estimation</button>
+              }
+            } @else {
+              <section class="garantie" aria-labelledby="titre-notaire" data-test="estimation">
+                <h3 id="titre-notaire">Frais de notaire</h3>
+                <div role="status">
+                  @let e = estimation();
+                  @if (e.etat === 'estimee') {
+                    <p data-test="total-notaire">Estimation : <strong>{{ euros(e.frais.total) }}</strong></p>
+                  } @else if (e.etat === 'calcul') {
+                    <p class="aide">Estimation en cours…</p>
+                  } @else {
+                    <p class="aide" data-test="estimation-vide">Estimés dès que le type de bien, le prix et, pour un logement ancien, le département sont remplis.</p>
+                  }
+                </div>
+                @let detail = estimation();
+                @if (detail.etat === 'estimee') {
+                  <dl data-test="detail-notaire">
+                    <dt>Taxes ({{ tauxExact(detail.frais.tauxTaxesPct) }})</dt><dd>{{ euros(detail.frais.taxes) }}</dd>
+                    <dt>Honoraires du notaire, TVA comprise</dt><dd>{{ euros(detail.frais.honoraires) }}</dd>
+                    <dt>Contribution de sécurité immobilière (enregistrement de la vente)</dt><dd>{{ euros(detail.frais.contribution) }}</dd>
+                    <dt>Autres frais (documents, démarches)</dt><dd>{{ euros(detail.frais.autres) }}</dd>
+                  </dl>
+                  @if (detail.frais.outreMer) { <p class="aide" data-test="outre-mer">Les honoraires et la TVA sont ceux de l’outre-mer.</p> }
+                  @if (typeBien() === 'NEUF') { <p class="aide" data-test="metropole">Estimation pour la métropole. En outre-mer, les honoraires et la TVA sont différents.</p> }
+                  <p class="aide" data-test="mention-estimation">Estimation. Seul votre notaire peut vous donner le montant exact.</p>
+                }
+                <button type="button" class="lien" data-test="saisir-notaire" (click)="saisirNotaire()">Saisir le montant de mon notaire</button>
+              </section>
+            }
 
             <label for="apport">Apport (€), facultatif
               <input id="apport" inputmode="decimal" autocomplete="off" data-test="apport" [value]="saisies().apport" (input)="saisir('apport', $event)"
@@ -70,6 +138,17 @@
             </label>
             <p class="aide" id="aide-duree">De 10 à 25 ans.</p>
             <app-erreur-champ pour="dureeAns" [message]="erreurs()['dureeAns']" />
+
+            <fieldset data-test="garantie">
+              <legend>Garantie du prêt</legend>
+              <p class="aide">Elle protège la banque si le prêt n’est pas remboursé.</p>
+              @for (g of garanties; track g.code) {
+                <label class="choix">
+                  <input type="radio" name="garantie" [checked]="garantie() === g.code" (change)="garantie.set(g.code); modifier()" [attr.data-test]="'garantie-' + g.code" />
+                  <span><b>{{ g.libelle }}</b> : {{ g.phrase }}</span>
+                </label>
+              }
+            </fieldset>
 
             <h2>Mon budget, facultatif</h2>
             <p class="aide" data-test="explication-effort">Pour calculer votre taux d’effort : la part de vos revenus qui rembourse vos crédits. Les loyers que vous toucherez ne sont pas pris en compte.</p>
@@ -135,6 +214,7 @@
               <p class="aide" data-test="dont-assurance">par mois pendant {{ r.dureeAns }} ans, dont {{ euros(r.assuranceMensuelle) }} d’assurance</p>
               <dl>
                 <dt>Montant du prêt</dt><dd>{{ euros(r.montant) }}</dd>
+                <dt>dont frais de notaire {{ r.estimation ? 'estimés' : 'saisis' }}</dt><dd data-test="notaire-retenu">{{ euros(r.fraisNotaire) }}</dd>
                 <dt>TAEG</dt><dd data-test="taeg">{{ taux(r.taegPct) }}</dd>
               </dl>
               <ng-container [ngTemplateOutlet]="explicationTaeg" />
@@ -147,6 +227,24 @@
                 <dt>dont frais de dossier</dt><dd data-test="frais-dossier">{{ euros(r.fraisDossier) }}</dd>
                 <dt>dont frais de garantie</dt><dd data-test="frais-garantie">{{ euros(r.fraisGarantie) }}</dd>
               </dl>
+              <dl><dt>À prévoir au départ</dt><dd data-test="a-prevoir"><strong>{{ euros(r.aPrevoir) }}</strong></dd></dl>
+              <p class="aide">Apport + frais de dossier + garantie. Ces frais ne sont pas compris dans le prêt.</p>
+              <h3>Comparer les garanties</h3>
+              <div class="comparaison" data-test="comparaison">
+                @for (c of r.garanties; track c.garantie) {
+                  @let texte = texteGarantie(c.garantie);
+                  <section class="garantie" [attr.data-test]="'comparaison-' + c.garantie">
+                    <h3>{{ texte.libelle }}{{ c.garantie === r.garantie ? ' (votre choix)' : '' }}</h3>
+                    <dl>
+                      <dt>Coût au départ</dt><dd>{{ euros(c.cout) }}</dd>
+                      <dt>Part qui peut être rendue</dt><dd>{{ c.partRendue > 0 ? 'Environ ' + euros(c.partRendue) + ', jamais garantis' : 'Aucune' }}</dd>
+                      <dt>TAEG avec cette garantie</dt><dd>{{ taux(c.taegPct) }}</dd>
+                    </dl>
+                    <p class="aide">{{ texte.phrase }} {{ texte.ensuite }}</p>
+                    @if (!c.proposee) { <p class="aide" data-test="au-dessus-usure">Avec cette garantie, le TAEG dépasse le taux d’usure : le prêt ne peut pas être proposé.</p> }
+                  </section>
+                }
+              </div>
               <dl><dt>Taux d’effort</dt><dd data-test="effort">{{ r.tauxEffortPct === null ? 'À calculer' : taux(r.tauxEffortPct) }}</dd></dl>
               @if (r.tauxEffortPct === null) {
                 <p class="aide" data-test="effort-a-calculer">{{ saisies().revenus.trim() ? 'Précisez à quoi correspond le montant du logement.' : 'Indiquez vos revenus pour le connaître.' }}</p>
@@ -166,7 +264,8 @@
               @for (t of h.taux; track t.durees) { <li>Taux fixe, {{ t.durees }} : {{ taux(t.tauxPct) }}</li> }
               <li>Assurance : {{ taux(h.tauxAssurancePct) }} par an du capital emprunté</li>
               <li>Frais de dossier : {{ euros(h.fraisDossier) }}</li>
-              <li>Frais de garantie : {{ taux(h.garantiePct) }} du montant du prêt</li>
+              <li>Caution : {{ taux(h.garantiePct) }} du montant du prêt, dont environ {{ taux(h.cautionPartRenduePct) }} du prêt peut être rendu à la fin</li>
+              <li>Hypothèque : {{ taux(h.hypothequeAncienSansTravauxPct) }} du montant du prêt pour un logement ancien sans travaux, {{ taux(h.hypothequeAutresCasPct) }} dans les autres cas</li>
             </ul>
             @for (m of h.mentions; track m) {
               <p class="mentions" data-test="mention">{{ m }}</p>

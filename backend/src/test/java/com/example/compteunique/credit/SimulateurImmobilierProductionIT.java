@@ -58,6 +58,9 @@ class SimulateurImmobilierProductionIT {
 		mvc.perform(get("/simulateur-credit-immo")).andExpect(status().isConflict());
 		mvc.perform(post("/simulateur-credit-immo/simulations").contentType(MediaType.APPLICATION_JSON).content("{}"))
 				.andExpect(status().isConflict());
+		mvc.perform(post("/simulateur-credit-immo/frais-notaire").contentType(MediaType.APPLICATION_JSON).content("{}"))
+				.andExpect(status().isConflict());
+		mvc.perform(get("/decouverte-credit-immo")).andExpect(status().isConflict());
 
 		mvc.perform(get("/mon-simulateur-credit-immo")).andExpect(status().isUnauthorized());
 		Cookie session = new Cookie(ConnexionController.COOKIE_SESSION,

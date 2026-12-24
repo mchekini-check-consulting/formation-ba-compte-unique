@@ -78,6 +78,8 @@ export const PAGES_PUBLIQUES: Routes = ([
   { path: 'simulateur-per', canMatch: [visiteur], loadComponent: () => import('./simulateur-per/simulateur-per-page').then((m) => m.SimulateurPerPage) },
   // CU-589 (CRE-16) : simulateur de prêt immobilier de la landing page, sans connexion ; connectée, version de l'espace.
   { path: 'simulateur-credit-immobilier', canMatch: [visiteur], loadComponent: () => import('./simulateur-immo/simulateur-immo-page').then((m) => m.SimulateurImmoPage) },
+  // CU-599 (IMMO-01) : découvrir le prêt immobilier, sans connexion ; connectée, version de l'espace.
+  { path: 'decouvrir-pret-immobilier', canMatch: [visiteur], loadComponent: () => import('./decouverte-immo/decouverte-immo-page').then((m) => m.DecouverteImmoPage) },
   { path: 'mentions-legales', component: PageInfo, data: { titre: 'Mentions légales' } },
   { path: 'protection-des-donnees', component: PageInfo, data: { titre: 'Politique de protection des données' } },
   { path: 'accessibilite', component: PageInfo, data: { titre: 'Accessibilité' } },
@@ -231,6 +233,12 @@ const PAGES_DE_L_ESPACE: Routes = [
     path: 'simulateur-credit-immobilier',
     loadComponent: () => import('./simulateur-immo/simulateur-immo-page').then((m) => m.SimulateurImmoPage),
     data: { ...ariane({ rubrique: 'Simulateurs', page: 'Simuler mon prêt immobilier', retour: { libelle: 'Simulateurs', lien: '/espace', fragment: 'simulateurs' } }), dansEspace: true },
+  },
+  // CU-599 : découvrir le prêt immobilier, lien « Découvrir » de la carte « Crédit immobilier ».
+  {
+    path: 'decouvrir-pret-immobilier',
+    loadComponent: () => import('./decouverte-immo/decouverte-immo-page').then((m) => m.DecouverteImmoPage),
+    data: { ...ariane({ rubrique: 'Crédits', page: 'Découvrir le prêt immobilier', retour: { libelle: 'Crédits', lien: '/espace', fragment: 'credits' } }), dansEspace: true },
   },
   // CU-363 : déclarer ses revenus et ses charges, lien « Déclarer mes revenus et mes charges » du simulateur de crédit.
   {

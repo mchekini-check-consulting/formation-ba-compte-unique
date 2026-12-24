@@ -46,7 +46,8 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
     // AV-11 : « Racheter » s'ouvre depuis la ligne d'une assurance vie (Mes contrats).
     // CU-343 / CU-620 : « Bénéficiaires en cas de décès » s'ouvre depuis la ligne du contrat (Mes contrats).
     // CU-589 : « Simuler mon prêt immobilier » s'ouvre depuis la rubrique Simulateurs.
-    const horsMenu = ['comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre', 'arbitrage', 'rachat', 'beneficiaires-deces', 'documents/:reference', 'situation-fiscale', 'mon-livret-a', 'livret-a', 'simulateur-credit', 'situation-financiere', 'simulateur-assurance-vie', 'simulateur-per', 'simulateur-credit-immobilier'];
+    // CU-599 : « Découvrir le prêt immobilier » s'ouvre depuis la carte « Crédit immobilier » de la rubrique Crédits.
+    const horsMenu = ['decouvrir-pret-immobilier', 'comptes/:id', 'produit', 'decouvrir', 'souscrire', 'suivi', 'versement-libre', 'arbitrage', 'rachat', 'beneficiaires-deces', 'documents/:reference', 'situation-fiscale', 'mon-livret-a', 'livret-a', 'simulateur-credit', 'situation-financiere', 'simulateur-assurance-vie', 'simulateur-per', 'simulateur-credit-immobilier'];
     for (const page of PAGES_CLIENTE.filter((p) => !horsMenu.includes(p))) {
       expect(relies.has(page), `/${page}`).toBe(true);
     }
@@ -116,12 +117,22 @@ describe('Liens et boutons des pages connectées (lot 3)', () => {
       const cartes = async (etats: Record<string, boolean>) => {
         TestBed.resetTestingModule();
         const page = await ouvrir(etats);
-        const boutons = [...page.querySelectorAll('#credits .card')].map((c) => c.querySelector('[data-fonctionnalite]')!);
+        const boutons = [...page.querySelectorAll('#credits .card')].map((c) => [...c.querySelectorAll('[data-fonctionnalite]')].find((b) => b.textContent!.includes('Simuler mon projet'))!);
         const rubrique = page.querySelector('#simulateurs [data-fonctionnalite="simulateur-credit-immo"]')!;
         return [...boutons, rubrique].map((b) => b.getAttribute('href') ?? b.getAttribute('data-etat'));
       };
       expect(await cartes({ 'simulateur-credit-immo': true })).toEqual(['/simulateur-credit-immobilier', 'bientot', 'bientot', '/simulateur-credit-immobilier']);
       expect(await cartes({ 'simulateur-credit': true })).toEqual(['bientot', '/simulateur-credit', '/simulateur-credit', 'bientot']);
+    });
+
+    it('CU-599 : « Découvrir » sur la seule carte « Crédit immobilier », « Bientôt » si l’interrupteur est désactivé', async () => {
+      const liens = async (etats: Record<string, boolean>) => {
+        TestBed.resetTestingModule();
+        const page = await ouvrir(etats);
+        return [...page.querySelectorAll('#credits [data-fonctionnalite]')].filter((b) => b.textContent!.trim().startsWith('Découvrir')).map((b) => b.getAttribute('href') ?? b.getAttribute('data-etat'));
+      };
+      expect(await liens({ 'simulateur-credit-immo': true })).toEqual(['/decouvrir-pret-immobilier']);
+      expect(await liens({})).toEqual(['bientot']);
     });
 
     it('interrupteurs activés : un bouton n’est « Bientôt » que si sa fonctionnalité n’a pas encore de page', async () => {

@@ -110,10 +110,18 @@ export class Landing {
       },
       error: () => undefined,
     });
+    // CU-599 : « Ouvrir mon compte » de « Découvrir le prêt immobilier » ouvre directement la première étape. La consigne
+    // est retirée de l'historique : revenir plus tard sur l'accueil, ou le recharger, ne rouvre pas le parcours.
+    if (history.state?.ouvrirCompte) {
+      const { ouvrirCompte: _, ...etat } = history.state;
+      history.replaceState(etat, '', location.href);
+      window.scrollTo(0, 0);
+      this.ouvrirParcours();
+    }
   }
 
-  protected ouvrirParcours(event: Event): void {
-    event.preventDefault();
+  protected ouvrirParcours(event?: Event): void {
+    event?.preventDefault();
     this.positionDefilement = window.scrollY;
     this.identite.set(null);
     this.annulation.set(null);

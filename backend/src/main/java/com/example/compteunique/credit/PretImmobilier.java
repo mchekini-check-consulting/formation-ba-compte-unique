@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import com.example.compteunique.arrondi.Arrondi;
+import com.example.compteunique.credit.SimulateurImmobilier.Garantie;
 
 /**
  * CU-589 : calculs d'un prêt immobilier avec les barèmes en vigueur (CU-584), sans état ni accès à la base. Un prêt est
@@ -26,15 +27,39 @@ final class PretImmobilier {
 	/** Barèmes lus par le simulateur, toutes durées de 10 à 25 ans comprises. */
 	static final List<TypeBareme> TYPES = List.of(TypeBareme.USURE_IMMO_10_A_20_ANS, TypeBareme.USURE_IMMO_20_ANS_ET_PLUS,
 			TypeBareme.TAUX_IMMO_10_A_15_ANS, TypeBareme.TAUX_IMMO_15_A_20_ANS, TypeBareme.TAUX_IMMO_20_A_25_ANS,
-			TypeBareme.ASSURANCE_IMMO, TypeBareme.FRAIS_DOSSIER_IMMO, TypeBareme.GARANTIE_IMMO);
+			TypeBareme.ASSURANCE_IMMO, TypeBareme.FRAIS_DOSSIER_IMMO, TypeBareme.GARANTIE_IMMO,
+			TypeBareme.CAUTION_PART_RENDUE, TypeBareme.HYPOTHEQUE_ANCIEN_SANS_TRAVAUX, TypeBareme.HYPOTHEQUE_AUTRES_CAS);
 
 	private static final BigDecimal CENT = new BigDecimal("100");
 	private static final BigDecimal MILLE = new BigDecimal("1000");
 
 	private final Map<TypeBareme, BigDecimal> baremes;
+	private final Garantie garantie;
+	private final boolean ancienSansTravaux;
 
-	PretImmobilier(Map<TypeBareme, BigDecimal> baremes) {
+	/** Toutes les durées et solutions sont calculées avec cette garantie. */
+	PretImmobilier(Map<TypeBareme, BigDecimal> baremes, Garantie garantie, boolean ancienSansTravaux) {
 		this.baremes = baremes;
+		this.garantie = garantie;
+		this.ancienSansTravaux = ancienSansTravaux;
+	}
+
+	/** CU-590 : le même projet avec une autre garantie. */
+	PretImmobilier avec(Garantie autre) {
+		return new PretImmobilier(baremes, autre, ancienSansTravaux);
+	}
+
+	/** Part qui peut être rendue à la fin du prêt : jamais garantie, jamais déduite du TAEG. */
+	BigDecimal partRendue(BigDecimal montant) {
+		return garantie == Garantie.CAUTION
+				? Arrondi.euros(montant.multiply(baremes.get(TypeBareme.CAUTION_PART_RENDUE)), CENT) : Arrondi.euros(BigDecimal.ZERO);
+	}
+
+	private TypeBareme baremeGarantie() {
+		if (garantie == Garantie.CAUTION) {
+			return TypeBareme.GARANTIE_IMMO;
+		}
+		return ancienSansTravaux ? TypeBareme.HYPOTHEQUE_ANCIEN_SANS_TRAVAUX : TypeBareme.HYPOTHEQUE_AUTRES_CAS;
 	}
 
 	/** Prêt chiffré ; propose : montant dans les limites et TAEG inférieur ou égal au taux d'usure. */
@@ -78,9 +103,9 @@ final class PretImmobilier {
 		BigDecimal taux = taux(TypeBareme.tauxImmo(dureeAns));
 		BigDecimal assurance = taux(TypeBareme.ASSURANCE_IMMO);
 		BigDecimal dossier = Arrondi.euros(baremes.get(TypeBareme.FRAIS_DOSSIER_IMMO));
-		BigDecimal garantie = Arrondi.euros(montant.multiply(baremes.get(TypeBareme.GARANTIE_IMMO)), CENT);
-		return new Offre(montant, dureeAns, taux, assurance, taux(TypeBareme.usureImmo(dureeAns)), dossier, garantie,
-				CalculCredit.calculer(montant, dureeAns * 12, taux, assurance, dossier.add(garantie)));
+		BigDecimal coutGarantie = Arrondi.euros(montant.multiply(baremes.get(baremeGarantie())), CENT);
+		return new Offre(montant, dureeAns, taux, assurance, taux(TypeBareme.usureImmo(dureeAns)), dossier,
+				coutGarantie, CalculCredit.calculer(montant, dureeAns * 12, taux, assurance, dossier.add(coutGarantie)));
 	}
 
 	/** Toutes les durées proposées pour ce montant. */

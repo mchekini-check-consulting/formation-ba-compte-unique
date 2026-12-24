@@ -210,6 +210,17 @@ class BaremesTest {
 				"1200,00 € (valeur de test, du 01/10/2026 au 31/12/2026)");
 	}
 
+	@Test
+	@DisplayName("CU-590 : trois décimales pour un taux des frais de notaire (0,715 %), jamais quatre")
+	void troisDecimalesPourLeNotaire() {
+		TypeBareme neuf = TypeBareme.NOTAIRE_TAXES_NEUF;
+		baremes.ajouterValeurDeTest(new ValeurDeTest(neuf, new BigDecimal("0.715"), T4, FIN_T4));
+		verify(valeurs).save(any());
+		ValeurDeTest quatre = new ValeurDeTest(neuf, new BigDecimal("0.7151"), T4, FIN_T4);
+		assertThatThrownBy(() -> baremes.ajouterValeurDeTest(quatre))
+				.hasMessage("Saisissez un taux entre 0 et 100 %, à trois décimales au plus.");
+	}
+
 	@ParameterizedTest
 	@EnumSource(TypeBareme.class)
 	@DisplayName("0 % refusé pour chaque taux d'usure ; 0 accepté pour l'assurance, les frais de dossier et la garantie")

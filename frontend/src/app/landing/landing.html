@@ -142,10 +142,10 @@
             </div>
           </div>
           <div class="cards" style="grid-template-columns: repeat(auto-fit, minmax(300px, 1fr))">
-            <a class="card" href="#parcours" (click)="ouvrirParcours($event)">
+            <div class="card">
               <div class="art"><svg viewBox="0 0 300 132" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g6" x1="0" x2="1"><stop offset="0" stop-color="#0b2545"/><stop offset="1" stop-color="#3f6b8f"/></linearGradient></defs><rect width="300" height="132" fill="url(#g6)"/><path d="M90 96 L90 58 L150 28 L210 58 L210 96Z" fill="#fff"/><rect x="132" y="70" width="36" height="26" fill="#3f6b8f"/><rect x="72" y="92" width="156" height="6" rx="3" fill="#fff" opacity=".6"/></svg></div>
-              <div class="body"><span class="tag t-blue">Crédit</span><h3>Crédit immobilier</h3><p>Un prêt pour acheter ou faire des travaux. Vous voyez la mensualité, le coût total et l'assurance avant de vous engager.</p><span class="go">Simuler mon projet →</span></div>
-            </a>
+              <div class="body"><span class="tag t-blue">Crédit</span><h3>Crédit immobilier</h3><p>Un prêt pour acheter ou faire des travaux. Vous voyez la mensualité, le coût total et l'assurance avant de vous engager.</p><app-bouton-fonctionnalite cle="simulateur-credit-immo" page="/decouvrir-pret-immobilier" classe="go">Découvrir →</app-bouton-fonctionnalite></div>
+            </div>
             <a class="card" href="#parcours" (click)="ouvrirParcours($event)">
               <div class="art"><svg viewBox="0 0 300 132" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g7" x1="0" x2="1"><stop offset="0" stop-color="#d9785a"/><stop offset="1" stop-color="#f0b49c"/></linearGradient></defs><rect width="300" height="132" fill="url(#g7)"/><rect x="100" y="34" width="100" height="64" rx="12" fill="#fff"/><rect x="116" y="50" width="68" height="8" rx="4" fill="#d9785a"/><rect x="116" y="66" width="44" height="8" rx="4" fill="#f8d5c6"/><circle cx="222" cy="92" r="14" fill="#fff" opacity=".8"/></svg></div>
               <div class="body"><span class="tag t-rose">Crédit</span><h3>Crédit à la consommation</h3><p>Un prêt pour un projet ponctuel, comme un véhicule ou des travaux. Montant, durée et taux sont affichés avant toute signature.</p><span class="go">Simuler mon projet →</span></div>

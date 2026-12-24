@@ -2,7 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Component, Injectable, OnInit, computed, inject, signal } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
-import { STYLE_TEST, enEuros, enJour, enTaux, messageRefus, nombreSaisi } from './recette';
+import { STYLE_TEST, enEuros, enJour, messageRefus } from './recette';
 
 // CU-584 : barèmes de crédit datés, section de /test/parametres. Une valeur de test s'ajoute, avec sa période, sans
 // remplacer une valeur existante. Absent en preprod et prod (le backend répond 404).
@@ -11,6 +11,8 @@ export interface LigneBareme {
   type: string;
   libelle: string;
   enEuros: boolean;
+  /** 3 pour les frais de notaire (0,715 %), 2 ailleurs. */
+  decimales: number;
   valeur: number;
   dateDebut: string;
   dateFin: string | null;
@@ -27,7 +29,7 @@ export interface ValeurDeTest {
   dateFin: string;
 }
 
-const INCOMPLET = 'Indiquez la valeur (deux décimales au plus), la date de début et la date de fin.';
+const INCOMPLET = 'Indiquez la valeur (trois décimales au plus), la date de début et la date de fin.';
 
 @Injectable({ providedIn: 'root' })
 export class BaremesCreditService {
@@ -70,7 +72,7 @@ export class BaremesCreditService {
               @for (l of lignes(); track $index) {
                 <tr>
                   <td>{{ l.libelle }}</td>
-                  <td class="droite">{{ l.enEuros ? enEuros(l.valeur) : enTaux(l.valeur) }}</td>
+                  <td class="droite">{{ l.enEuros ? enEuros(l.valeur) : tauxDe(l) }}</td>
                   <td>{{ enJour(l.dateDebut) }}</td>
                   <td>{{ l.dateFin ? enJour(l.dateFin) : 'Sans fin' }}</td>
                   <td>@if (l.deTest) { <span class="etiquette alerte">valeur de test</span> } @else { {{ l.source }} }</td>
@@ -101,7 +103,7 @@ export class BaremesCreditService {
 })
 export class BaremesCreditTest implements OnInit {
   private readonly service = inject(BaremesCreditService);
-  protected readonly enTaux = enTaux;
+  protected readonly tauxDe = (l: LigneBareme) => `${l.valeur.toFixed(l.decimales).replace('.', ',')} %`;
   protected readonly enEuros = enEuros;
   protected readonly enJour = enJour;
   protected readonly lignes = signal<LigneBareme[]>([]);
@@ -117,8 +119,10 @@ export class BaremesCreditTest implements OnInit {
   }
 
   protected ajouter(type: string, saisie: string, dateDebut: string, dateFin: string): void {
-    const valeur = nombreSaisi(saisie);
-    if (valeur === null || !dateDebut || !dateFin) {
+    // Le nombre exact de décimales dépend du barème : le serveur le contrôle.
+    const texte = saisie.replace(/\s/g, '').replace(',', '.');
+    const valeur = Number(texte);
+    if (!/^\d{1,9}(\.\d{1,3})?$/.test(texte) || !dateDebut || !dateFin) {
       this.succes.set('');
       this.erreur.set(INCOMPLET);
       return;

@@ -2,19 +2,26 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, provideRouter } from '@angular/router';
-import { HypothesesImmo, ResultatImmo } from './simulateur-immo';
+import { EstimationNotaire, HypothesesImmo, ResultatImmo } from './simulateur-immo';
 import { SimulateurImmoPage } from './simulateur-immo-page';
 
 const PUBLIC = '/api/backend/simulateur-credit-immo';
 const CLIENTE = '/api/backend/mon-simulateur-credit-immo';
 const MENTIONS = ['Simulation indicative, qui ne vaut pas offre de prêt.', 'Un crédit vous engage et doit être remboursé. Vérifiez vos capacités de remboursement avant de vous engager.'];
 const HYPOTHESES: HypothesesImmo = {
-  taux: [{ durees: 'de 10 à 15 ans', tauxPct: 3.55 }], tauxAssurancePct: 0.3, fraisDossier: 1000, garantiePct: 1.33, seuilEffortPct: 35, mentions: MENTIONS, declaration: null,
+  taux: [{ durees: 'de 10 à 15 ans', tauxPct: 3.55 }], tauxAssurancePct: 0.3, fraisDossier: 1000, garantiePct: 1.33, cautionPartRenduePct: 0.7, hypothequeAncienSansTravauxPct: 0.8, hypothequeAutresCasPct: 1.4, seuilEffortPct: 35, mentions: MENTIONS,
+  departements: [{ code: '05', nom: 'Hautes-Alpes' }, { code: '22', nom: 'Côtes-d\'Armor' }, { code: '33', nom: 'Gironde' }, { code: '974', nom: 'La Réunion' }], declaration: null,
 };
 const RESULTAT: ResultatImmo = {
   montant: 200000, dureeAns: 20, mensualite: 1240.99, assuranceMensuelle: 50, taegPct: 4.58, tauxUsurePct: 5.4, coutTotal: 101497.6, coutInterets: 85837.6,
   coutAssurance: 12000, fraisDossier: 1000, fraisGarantie: 2660, tauxNominalPct: 3.8, tauxAssurancePct: 0.3, tauxEffortPct: null, seuilEffortPct: 35, alerteEffort: null,
+  fraisNotaire: 15000.5, estimation: null, garantie: 'CAUTION', aPrevoir: 8660.5,
+  garanties: [
+    { garantie: 'CAUTION', cout: 2660, partRendue: 1400, taegPct: 4.58, proposee: true },
+    { garantie: 'HYPOTHEQUE', cout: 1600, partRendue: 0, taegPct: 4.52, proposee: true },
+  ],
 };
+const ESTIMATION: EstimationNotaire = { taxes: 15796.25, honoraires: 2873.7, contribution: 250, autres: 1200, total: 20119.95, tauxTaxesPct: 6.3185, outreMer: false };
 
 async function ouvrir(dansEspace = false, hypotheses: HypothesesImmo | null = HYPOTHESES) {
   TestBed.configureTestingModule({
@@ -45,7 +52,30 @@ async function ouvrir(dansEspace = false, hypotheses: HypothesesImmo | null = HY
     }
     await rafraichir();
   };
-  const projet = () => saisir({ 'type-bien': 'ANCIEN', usage: 'RESIDENCE_PRINCIPALE', prix: '190 000', frais: '15000,50', apport: '5000,50', duree: '20' });
+  const cliquer = async (nom: string) => {
+    el(nom)!.click();
+    await rafraichir();
+  };
+  /** Frais de notaire saisis par la cliente. */
+  const projet = async () => {
+    await saisir({ 'type-bien': 'ANCIEN', usage: 'RESIDENCE_PRINCIPALE' });
+    await saisir({ departement: '33 Gironde', prix: '190 000', apport: '5000,50', duree: '20' });
+    if (el('saisir-notaire')) {
+      await cliquer('saisir-notaire');
+    }
+    await saisir({ 'frais-notaire': '15000,50' });
+  };
+  /** Logement de 250 000 € ; l'estimation part après une courte attente. */
+  const estimer = async (corps: object = ESTIMATION, statut = 200) => {
+    const appels = await vi.waitFor(() => {
+      const trouves = http.match(`${PUBLIC}/frais-notaire`);
+      expect(trouves).toHaveLength(1);
+      return trouves;
+    });
+    appels[0].flush(corps, statut === 200 ? undefined : { status: statut, statusText: 'Refus' });
+    await rafraichir();
+    return appels[0].request;
+  };
   const envoyer = async () => {
     page.querySelector('form')!.dispatchEvent(new Event('submit'));
     await rafraichir();
@@ -56,7 +86,7 @@ async function ouvrir(dansEspace = false, hypotheses: HypothesesImmo | null = HY
     await rafraichir();
     return appel.request;
   };
-  return { page, http, base, el, texte, saisir, projet, envoyer, repondre, rafraichir };
+  return { page, http, base, el, texte, saisir, cliquer, projet, estimer, envoyer, repondre, rafraichir };
 }
 
 // CU-589 : simulateur de prêt immobilier, page publique et espace.
@@ -73,10 +103,12 @@ describe('Simulateur de prêt immobilier', () => {
 
     expect(requete.urlWithParams).toBe(`${PUBLIC}/simulations`);
     expect(requete.body).toEqual({
-      projet: { typeBien: 'ANCIEN', usage: 'RESIDENCE_PRINCIPALE', prix: 190000, travaux: null, frais: 15000.5, apport: 5000.5 },
+      projet: { typeBien: 'ANCIEN', usage: 'RESIDENCE_PRINCIPALE', prix: 190000, travaux: null, fraisAgence: null, fraisNotaire: 15000.5, departement: '33', proprietaireRecent: null, apport: 5000.5 },
       dureeAns: 20,
       charges: { revenus: null, creditsGardes: null, logement: null, nature: 'LOYER' },
+      garantie: 'CAUTION',
     });
+    expect([texte('notaire-retenu'), texte('a-prevoir')]).toEqual(['15 000,50 €', '8 660,50 €']);
     expect(texte('mensualite')).toBe('1 240,99 €');
     expect(texte('dont-assurance')).toContain('pendant 20 ans, dont 50,00 €');
     expect([texte('taeg'), texte('usure')]).toEqual(['4,58 %', '5,40 %']);
@@ -195,7 +227,7 @@ describe('Simulateur de prêt immobilier', () => {
     expect(el('me-connecter')).toBeNull();
     expect([el<HTMLInputElement>('revenus')!.value, el<HTMLInputElement>('credits')!.value, el<HTMLInputElement>('logement')!.value]).toEqual(['4500,5', '200', '800']);
     expect(texte('nature-logement')).toContain('Le montant de 800,00 € correspond à :');
-    expect(page.querySelector('input[type="radio"]:checked')).toBeNull();
+    expect(page.querySelector('input[name="nature"]:checked')).toBeNull();
     await projet();
     await envoyer();
     expect((await repondre(RESULTAT)).body.charges.nature).toBeNull();
@@ -226,6 +258,126 @@ describe('Simulateur de prêt immobilier', () => {
     http.expectOne(PUBLIC).flush(HYPOTHESES);
     await rafraichir();
     expect(el('formulaire')).not.toBeNull();
+  });
+
+  it('frais de notaire estimés : détail, mention, montant du prêt ; envoyés vides pour que le serveur les calcule', async () => {
+    const { el, texte, saisir, estimer, envoyer, repondre } = await ouvrir();
+    expect(el('departement')).toBeNull();
+    await saisir({ 'type-bien': 'ANCIEN', usage: 'LOCATION' });
+    expect(texte('estimation-vide')).toContain('le département');
+    await saisir({ departement: 'cotes d armor', prix: '250 000', 'frais-agence': '1000', apport: '40119,95', duree: '20' });
+    expect((await estimer()).body).toEqual({ typeBien: 'ANCIEN', usage: 'LOCATION', prix: 250000, departement: '22', proprietaireRecent: null });
+    expect(texte('total-notaire')).toBe('Estimation : 20 119,95 €');
+    for (const poste of ['Taxes (6,3185 %) 15 796,25 €', '2 873,70 €', '250,00 €', '1 200,00 €']) {
+      expect(texte('detail-notaire')!.replace('%)15', '%) 15')).toContain(poste);
+    }
+    expect(texte('mention-estimation')).toBe('Estimation. Seul votre notaire peut vous donner le montant exact.');
+    expect([el('outre-mer'), el('metropole'), el('premier-achat')]).toEqual([null, null, null]);
+    expect(texte('montant-pret')).toBe('Montant du prêt : 231 000,00 €');
+    await envoyer();
+    const { projet } = (await repondre({ ...RESULTAT, estimation: ESTIMATION, fraisNotaire: 20119.95 })).body;
+    expect([projet.fraisAgence, projet.fraisNotaire, projet.departement]).toEqual([1000, null, '22']);
+    expect(texte('resultat')).toContain('dont frais de notaire estimés');
+  });
+
+  it('premier achat : question pour un logement ancien en résidence principale seulement, réponse envoyée', async () => {
+    const { el, texte, saisir, cliquer, estimer } = await ouvrir();
+    await saisir({ 'type-bien': 'ANCIEN', usage: 'RESIDENCE_PRINCIPALE' });
+    await saisir({ departement: '974', prix: '250000' });
+    expect(texte('premier-achat')).toContain('au cours des 2 dernières années ?');
+    expect(texte('premier-achat')).toContain('Sans réponse, nous utilisons le taux normal.');
+    expect((await estimer({ ...ESTIMATION, outreMer: true })).body.proprietaireRecent).toBeNull();
+    expect(texte('outre-mer')).toBe('Les honoraires et la TVA sont ceux de l’outre-mer.');
+    await cliquer('proprietaire-non');
+    expect(el('total-notaire')).toBeNull();
+    expect((await estimer()).body).toEqual({ typeBien: 'ANCIEN', usage: 'RESIDENCE_PRINCIPALE', prix: 250000, departement: '974', proprietaireRecent: false });
+    await cliquer('proprietaire-oui');
+    expect((await estimer()).body.proprietaireRecent).toBe(true);
+    await saisir({ usage: 'RESIDENCE_SECONDAIRE' });
+    expect(el('premier-achat')).toBeNull();
+    expect((await estimer()).body.proprietaireRecent).toBeNull();
+  });
+
+  it('montant du notaire : gardé avec un rappel quand le prix change, puis retour à l’estimation', async () => {
+    const { el, texte, saisir, cliquer, estimer, envoyer, repondre } = await ouvrir();
+    await saisir({ 'type-bien': 'NEUF', usage: 'LOCATION', prix: '250000' });
+    expect((await estimer()).body.departement).toBeNull();
+    expect(el('departement')).toBeNull();
+    expect(texte('metropole')).toContain('Estimation pour la métropole. En outre-mer, les honoraires et la TVA sont différents.');
+    await cliquer('saisir-notaire');
+    expect(document.activeElement).toBe(el('frais-notaire'));
+
+    // Champ laissé vide : jamais remplacé en silence par l'estimation.
+    await envoyer();
+    expect((await repondre({ champs: { dureeAns: 'x' } }, 400)).body.projet.fraisNotaire).toBe(-1);
+    expect(document.querySelector('#fraisNotaire-erreur')?.textContent).toContain('revenez à l’estimation');
+
+    await saisir({ 'frais-notaire': '19000' });
+    expect(el('notaire-a-revoir')).toBeNull();
+    await saisir({ prix: '260000' });
+    expect(texte('notaire-a-revoir')).toContain('ce montant ne suit plus le prix');
+    expect(el<HTMLInputElement>('frais-notaire')!.value).toBe('19000');
+    expect(texte('montant-pret')).toBe('Montant du prêt : 279 000,00 €');
+    await estimer();
+    await cliquer('revenir-estimation');
+    expect(texte('total-notaire')).toContain('20 119,95 €');
+    expect([el('frais-notaire'), document.activeElement]).toEqual([null, el('saisir-notaire')]);
+  });
+
+  it('construction : montant à saisir, avec l’aide sur le terrain, aucune estimation demandée', async () => {
+    const { el, texte, saisir } = await ouvrir();
+    await saisir({ 'type-bien': 'CONSTRUCTION', prix: '250000' });
+    expect(texte('aide-construction')).toBe('Les taxes dépendent du prix du terrain : demandez une estimation à votre notaire.');
+    expect([el('estimation'), el('revenir-estimation')]).toEqual([null, null]);
+    expect(el('frais-notaire')!.getAttribute('aria-describedby')).toContain('aide-notaire');
+  });
+
+  it('aucun taux en vigueur pour le département, ou panne : le simulateur reste ouvert et la cliente saisit le montant', async () => {
+    const { el, texte, saisir, estimer, envoyer, repondre } = await ouvrir();
+    await saisir({ 'type-bien': 'ANCIEN', usage: 'LOCATION' });
+    await saisir({ departement: '05 Hautes-Alpes', prix: '250000' });
+    await estimer({ message: 'Nous ne pouvons pas estimer les frais pour ce département. Saisissez le montant donné par votre notaire.', champs: {} }, 422);
+    expect(texte('non-estimes')).toContain('Nous ne pouvons pas estimer les frais pour ce département.');
+    expect(el('revenir-estimation')).toBeNull();
+    await saisir({ 'frais-notaire': '19000' });
+    await envoyer();
+    expect((await repondre(RESULTAT)).body.projet.fraisNotaire).toBe(19000);
+    await saisir({ prix: '260000' });
+    await estimer({}, 500);
+    expect(texte('non-estimes')).toContain('L’estimation n’a pas pu être calculée.');
+    await saisir({ prix: '270000' });
+    await estimer({ champs: { prix: 'x' } }, 400);
+    expect(el('non-estimes')).toBeNull();
+  });
+
+  it('département non reconnu : envoyé tel quel, refusé sous son champ', async () => {
+    const { el, saisir, envoyer, repondre } = await ouvrir();
+    await saisir({ 'type-bien': 'ANCIEN', prix: '250000' });
+    await saisir({ departement: 'Atlantide' });
+    await envoyer();
+    expect((await repondre({ champs: { departement: 'Choisissez un département dans la liste' } }, 400)).body.projet.departement).toBe('Atlantide');
+    expect(el('departement')!.getAttribute('aria-describedby')).toContain('departement-erreur');
+    expect(document.activeElement).toBe(el('departement'));
+  });
+
+  it('garanties : caution choisie au départ, hypothèque envoyée si elle est choisie, comparaison dans le même ordre', async () => {
+    const { el, texte, page, cliquer, projet, envoyer, repondre } = await ouvrir();
+    expect(el<HTMLInputElement>('garantie-CAUTION')!.checked).toBe(true);
+    await projet();
+    await cliquer('garantie-HYPOTHEQUE');
+    await envoyer();
+    const requete = await repondre({ ...RESULTAT, garantie: 'HYPOTHEQUE', garanties: [{ ...RESULTAT.garanties[0], proposee: false }, RESULTAT.garanties[1]] });
+    expect(requete.body.garantie).toBe('HYPOTHEQUE');
+    const lignes = [...page.querySelectorAll('[data-test="comparaison"] > section')].map((s) => [...s.querySelectorAll('dt')].map((d) => d.textContent));
+    expect(lignes).toEqual([lignes[0], lignes[0]]);
+    expect(lignes[0]).toEqual(['Coût au départ', 'Part qui peut être rendue', 'TAEG avec cette garantie']);
+    for (const t of ['2 660,00 €', 'Environ 1 400,00 €, jamais garantis', '4,58 %', 'pas déduite du TAEG', 'dépasse le taux d’usure']) {
+      expect(texte('comparaison-CAUTION')).toContain(t);
+    }
+    for (const t of ['Hypothèque (votre choix)', '1 600,00 €', 'Aucune', '4,52 %', 'Des frais s’ajoutent si vous revendez']) {
+      expect(texte('comparaison-HYPOTHEQUE')).toContain(t);
+    }
+    expect(texte('comparaison')).not.toMatch(/meilleur|conseill|recommand/i);
   });
 
   it('double clic : une seule simulation', async () => {
