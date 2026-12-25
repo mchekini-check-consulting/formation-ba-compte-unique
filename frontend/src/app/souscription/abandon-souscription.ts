@@ -1,8 +1,24 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, ElementRef, effect, inject, input, output, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, afterNextRender, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import { EtatSouscription, Produit, SouscriptionService } from './souscription';
 
-export const ABANDONNEE = 'Votre souscription est abandonnée. Rien n’a été débité.';
+/** Confirmation de l'abandon : reçoit le focus, donc visible, une fois la page réaffichée. */
+@Component({
+  selector: 'app-message-abandon',
+  template: `<p #message class="succes" role="status" tabindex="-1">Votre souscription est abandonnée. Rien n’a été débité.</p>`,
+})
+export class MessageAbandon {
+  private readonly message = viewChild.required<ElementRef<HTMLElement>>('message');
+
+  constructor() {
+    afterNextRender(() => {
+      const message = this.message().nativeElement;
+      message.focus({ preventScroll: true });
+      // Immédiat : la page vient de raccourcir, ce qui annule un défilement en douceur. (Absent de jsdom.)
+      message.scrollIntoView?.({ block: 'center', behavior: 'instant' });
+    });
+  }
+}
 
 // CU-705 : abandon d'une souscription non signée, avec confirmation dans la page. Le serveur refuse pendant une
 // vérification de conformité ; son message est affiché tel quel. Le focus suit la question, puis revient au lien.

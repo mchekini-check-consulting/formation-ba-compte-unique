@@ -668,6 +668,16 @@ class SouscriptionServiceTest {
 	}
 
 	@Test
+	@DisplayName("CU-705 : confirmation : documents « Lus » ; la souscription suivante repart avec des documents à relire")
+	void documentsLusALaConfirmation() {
+		doAnswer(appel -> when(documents.peutContinuer(eq(CLIENTE), any())).thenReturn(false)).when(documents)
+				.servir(any(), any(), any());
+
+		assertThat(souscrire(AV, versement("500", "REVENUS", null)).documentsLus()).isTrue();
+		assertThat(service.etat(JETON, AV).documentsLus()).isFalse();
+	}
+
+	@Test
 	@DisplayName("CU-705 : signature envoyée deux fois : même confirmation, un seul contrat et un seul débit")
 	void signatureEnvoyeeDeuxFois() {
 		Etat signee = souscrire(AV, versement("500", "REVENUS", null));

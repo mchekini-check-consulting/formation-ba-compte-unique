@@ -862,6 +862,7 @@ describe('SouscriptionPage : cliente qui a déjà un contrat (CU-705)', () => {
     envoi.flush(etat({ produit: 'AV', documentsLus: false, contrats: [AV1] }));
     await rafraichir();
     expect(page.querySelector('[role="status"]')?.textContent).toBe('Votre souscription est abandonnée. Rien n’a été débité.');
+    expect(document.activeElement).toBe(page.querySelector('[role="status"]'));
     expect(bouton(page, 'nouveau')).not.toBeNull();
     expect(TestBed.inject(BrouillonSouscription).lire('CLIENTE1', 'AV')).toBeUndefined();
   });

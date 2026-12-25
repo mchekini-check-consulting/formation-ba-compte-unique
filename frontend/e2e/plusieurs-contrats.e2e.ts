@@ -51,7 +51,7 @@ async function simuler(page: Page, depart: typeof VIDE) {
       serveur.etat = { ...VIDE, contrats };
       return route.fulfill({ status: 200, json: signee });
     } else {
-      serveur.etat = VIDE;
+      serveur.etat = { ...VIDE, contrats: serveur.etat.contrats };
     }
     return route.fulfill(repondre());
   });
@@ -152,3 +152,38 @@ test('souscription non signée : reprise directe à son étape, puis abandon au 
   await expect(page.getByRole('status')).toHaveText('Votre souscription est abandonnée. Rien n’a été débité.');
   await expect(page.locator('[data-test="nouveau"]')).toBeVisible();
 });
+
+// Après l'abandon : message visible (pas sous le haut de page) et focus dessus, depuis chaque page et chaque étape.
+const EN_SIGNATURE = { ...VIDE, etape: 'SIGNATURE', montant: 500, origineFonds: 'REVENUS', documentsLus: true, souscriptionId: 7, commenceeLe: '2026-12-20T10:00:00Z', gestion: gestion(LE) };
+const TROIS = ['AV-1', 'AV-2', 'AV-3'].map((n) => contrat(n));
+const DEPARTS = [
+  { nom: 'choix de /decouvrir', url: '/decouvrir', etat: { ...EN_SIGNATURE, contrats: TROIS }, clics: [] },
+  { nom: 'choix de /souscrire', url: '/souscrire', etat: { ...EN_SIGNATURE, contrats: TROIS }, clics: [] },
+  { nom: 'signature', url: '/souscrire', etat: { ...EN_SIGNATURE, contrats: TROIS }, clics: ['reprendre'] },
+  { nom: 'versement rouvert', url: '/souscrire', etat: { ...EN_SIGNATURE, contrats: TROIS }, clics: ['reprendre', 'modifier'] },
+  { nom: 'mode de gestion', url: '/souscrire', etat: { ...EN_SIGNATURE, gestion: gestion(null), contrats: TROIS }, clics: ['reprendre'] },
+  { nom: 'signature, sans contrat', url: '/souscrire', etat: { ...EN_SIGNATURE, contrats: [] }, clics: [] },
+];
+for (const largeur of [320, 1280]) {
+  for (const depart of DEPARTS) {
+    test(`${largeur} px, abandon depuis ${depart.nom} : message visible, avec le focus`, async ({ page }) => {
+      await page.setViewportSize({ width: largeur, height: 640 });
+      await simuler(page, depart.etat);
+      await page.goto(`${depart.url}?produit=AV`);
+      await expect(page.locator('h1')).toBeVisible({ timeout: 30_000 });
+      for (const clic of [...depart.clics, 'abandonner', 'oui-abandonner']) {
+        // Le défilement vers le bouton se termine avant l'appui, comme pour une personne.
+        await page.locator(`[data-test="${clic}"]`).first().focus();
+        await page.waitForTimeout(500);
+        await entree(page, clic);
+      }
+      const message = page.getByRole('status').filter({ hasText: 'Votre souscription est abandonnée. Rien n’a été débité.' });
+      await expect(message).toBeFocused();
+      // Une fois le défilement fini, rien ne recouvre le message : le haut et le bas du texte lui appartiennent.
+      await expect.poll(() => message.evaluate((m) => {
+        const r = m.getBoundingClientRect();
+        return [r.top + 2, r.bottom - 2].every((y) => document.elementFromPoint(r.left + 5, y) === m);
+      })).toBe(true);
+    });
+  }
+}

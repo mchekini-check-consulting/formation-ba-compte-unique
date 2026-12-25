@@ -1,7 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
-import { ABANDONNEE } from '../souscription/abandon-souscription';
+import { MessageAbandon } from '../souscription/abandon-souscription';
 import { ChoixContrat, ChoixSouscription } from '../souscription/choix-contrat';
 import { EtatSouscription, SouscriptionService } from '../souscription/souscription';
 import { BrouillonSouscription } from '../tunnel/brouillon';
@@ -59,12 +59,12 @@ export const PRESENTATIONS: Record<Produit, Presentation> = {
 // sans rien enregistrer.
 @Component({
   selector: 'app-decouverte-page',
-  imports: [Tunnel, TauxFondsEuros, BoutonFonctionnalite, ChoixContrat],
+  imports: [Tunnel, TauxFondsEuros, BoutonFonctionnalite, ChoixContrat, MessageAbandon],
   template: `
     <div class="page decouverte">
       @if (choix()) {
         @if (abandonnee()) {
-          <p class="succes" role="status">{{ texteAbandon }}</p>
+          <app-message-abandon />
         }
         <app-choix-contrat [etat]="souscription()!" (continuer)="suivre()" (abandonnee)="abandon($event)" />
       } @else {
@@ -162,7 +162,6 @@ export class DecouvertePage {
   protected readonly produit: Produit = this.parametres.get('produit') === 'PER' ? 'PER' : 'AV';
   /** Documents d'un contrat déjà signé : lecture seule, hors tunnel. */
   protected readonly lecture = this.parametres.get('lecture') !== null;
-  protected readonly texteAbandon = ABANDONNEE;
   protected readonly souscription = signal<EtatSouscription | null>(null);
   protected readonly choix = signal(false);
   protected readonly abandonnee = signal(false);

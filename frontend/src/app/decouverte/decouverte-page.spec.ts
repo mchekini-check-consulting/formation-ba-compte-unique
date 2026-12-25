@@ -214,6 +214,7 @@ describe('DecouvertePage : cliente qui a déjà un contrat (CU-705)', () => {
     http.expectOne('/api/backend/souscriptions/av/abandon').flush(SOUSCRIPTION);
     fixture.detectChanges();
     expect(page.querySelector('[role="status"]')?.textContent).toContain('Votre souscription est abandonnée');
+    expect(document.activeElement).toBe(page.querySelector('[role="status"]'));
     expect(page.querySelector('[data-test="nouveau"]')).not.toBeNull();
   });
 

@@ -20,7 +20,7 @@ import { effacerSimulation, lireSimulation } from '../simulateur-av/simulateur-a
 import { effacerSimulationPer, lireSimulationPer } from '../simulateur-per/simulateur-per';
 import { SaisieEnCours, enPart } from '../clause-deces/clause';
 import { SaisieClause } from '../clause-deces/saisie-clause';
-import { ABANDONNEE, AbandonSouscription } from './abandon-souscription';
+import { AbandonSouscription, MessageAbandon } from './abandon-souscription';
 import { ChoixContrat, ChoixSouscription } from './choix-contrat';
 import { DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EtapeACorriger, EtatSouscription, FRAIS_MIS_A_JOUR, GESTION_CHANGEE, ORIGINES, OrigineFonds, Produit, SouscriptionService, lireMontant } from './souscription';
 
@@ -56,17 +56,17 @@ export { lireMontant };
 // Puis signature par code SMS (valable 5 minutes ; 3 codes erronés : 30 minutes de blocage). Refus : message du backend.
 @Component({
   selector: 'app-souscription-page',
-  imports: [BoutonFonctionnalite, RouterLink, Tunnel, ErreurChamp, SignatureSms, EstimationFiscaleBloc, CartesGestion, SaisieRepartition, ListeSupports, SaisieClause, ChoixContrat, AbandonSouscription],
+  imports: [BoutonFonctionnalite, RouterLink, Tunnel, ErreurChamp, SignatureSms, EstimationFiscaleBloc, CartesGestion, SaisieRepartition, ListeSupports, SaisieClause, ChoixContrat, AbandonSouscription, MessageAbandon],
   template: `
     <div class="page souscription">
       @if (choix()) {
         @if (abandonnee()) {
-          <p class="succes" role="status">{{ texteAbandon }}</p>
+          <app-message-abandon />
         }
         <app-choix-contrat [etat]="donnees()!" (continuer)="suivre()" (abandonnee)="abandon($event)" />
       } @else if (abandonnee()) {
         <h1>{{ textes.titre }}</h1>
-        <p class="succes" role="status">{{ texteAbandon }}</p>
+        <app-message-abandon />
         <p><a class="btn o" routerLink="/espace">Retour à mon espace</a></p>
       } @else {
       <app-tunnel [produit]="produit" [etape]="etapeTunnel()" [etat]="donnees()" [autonome]="false">
@@ -321,7 +321,6 @@ export class SouscriptionPage {
   /** CU-555 : simulation PER gardée dans ce navigateur (24 h) ; absente ou expirée : rien d'affiché. */
   protected readonly simulationPer = this.produit === 'PER' ? lireSimulationPer() : null;
 
-  protected readonly texteAbandon = ABANDONNEE;
   private readonly choixFait = inject(ChoixSouscription);
   /** CU-705 : la cliente a déjà un contrat de ce produit et n'a pas encore choisi. */
   protected readonly choix = signal(false);

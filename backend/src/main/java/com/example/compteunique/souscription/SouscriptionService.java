@@ -235,10 +235,12 @@ public class SouscriptionService {
 		}
 		Souscription s = souscription.get();
 		Clause clause = clause(s);
+		// Signée : ses lectures viennent de lui être rattachées, elles ne comptent plus pour la souscription suivante.
+		boolean lus = s.estSignee() || documentsLus;
 		Optional<Verdict> controle = s.estSignee() ? Optional.empty() : conformite.etatSouscription(s.getId());
 		return new Etat(produit, profil, s.estSignee() ? Etape.SIGNEE : Etape.SIGNATURE, MINIMUM, s.getMontant(),
 				s.getOrigineFonds(), s.getOriginePrecision(),
-				clause.beneficiaires(), s.getCodeEnvoyeLe(), s.getBloqueeJusquAu(), s.getNumeroContrat(), documentsLus, parDefaut,
+				clause.beneficiaires(), s.getCodeEnvoyeLe(), s.getBloqueeJusquAu(), s.getNumeroContrat(), lus, parDefaut,
 				controle.map(v -> v.statut().name()).orElse(null), controle.map(Verdict::message).orElse(null),
 				tarifs.fraisASouscrire(produit, typesDeFrais(s.getModeGestion())), tarifs.versionASouscrire(produit),
 				estimationFiscale(compte, s), gestionChoisie.vue(s, kyc), clause.type(),

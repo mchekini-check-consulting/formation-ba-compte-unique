@@ -477,6 +477,7 @@ class GestionAvantSignatureIT {
 		assertThat(service.etat(JETON, produit).documentsLus()).isTrue();
 		Etat premier = signer(produit);
 		assertThat(premier.etape()).isEqualTo(Etape.SIGNEE);
+		assertThat(premier.documentsLus()).as("résumé de la confirmation").isTrue();
 
 		// Page rechargée, comme si la réponse de la signature s'était perdue : le contrat est dans la liste, une fois.
 		Etat recharge = service.etat(JETON, produit);
@@ -493,6 +494,8 @@ class GestionAvantSignatureIT {
 
 		assertThat(second.numeroContrat()).isNotEqualTo(premier.numeroContrat());
 		assertThat(second.montant()).isEqualByComparingTo("700");
+		assertThat(second.documentsLus()).isTrue();
+		assertThat(service.etat(JETON, produit).documentsLus()).as("souscription suivante").isFalse();
 		assertThat(compter("select solde_centimes from compte where id = ?", compteId)).isEqualTo(SOLDE - 120_000L);
 		assertThat(sql.queryForList("select distinct souscription_id from conformite.controle where customer_id = ? "
 				+ "and operation = 'SOUSCRIPTION' and utilise_le is not null", Long.class, cliente))
