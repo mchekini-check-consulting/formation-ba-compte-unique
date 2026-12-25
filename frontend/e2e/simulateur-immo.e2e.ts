@@ -84,6 +84,16 @@ for (const connectee of [false, true]) {
       await page.screenshot({ path: info.outputPath('page.png'), fullPage: true });
       expect(horsEcran).toEqual([]);
       expect(defilable).toBeLessThanOrEqual(largeur);
+
+      // CU-606 : fiche d'information sur l'assurance, au clavier ; seule son adresse est appelée.
+      await page.route('**/api/backend/fiche-assurance-emprunteur', (r) => r.fulfill({ status: 200, json: { titre: 'Fiche', mention: null, parties: [{ titre: 'À quoi sert-elle ?', paragraphes: ['Texte.'] }] } }));
+      const appels: string[] = [];
+      page.on('request', (r) => { if (r.url().includes('/api/')) appels.push(`${r.method()} ${new URL(r.url()).pathname}`); });
+      const fiche = page.waitForEvent('download');
+      await page.locator('[data-test="fiche-assurance"]').focus();
+      await page.keyboard.press('Enter');
+      expect((await fiche).suggestedFilename()).toBe('fiche-assurance-emprunteur.pdf');
+      expect(appels.filter((a) => !a.includes('/connexion/'))).toEqual(['GET /api/backend/fiche-assurance-emprunteur']);
     });
   }
 }

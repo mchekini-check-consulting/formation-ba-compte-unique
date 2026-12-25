@@ -32,6 +32,7 @@ import jakarta.servlet.http.HttpServletRequest;
 // POST /simulateur-credit-immo/frais-notaire   : CU-590, estimation des frais de notaire, visiteuse et cliente, même
 //                                                limite ; 422 si aucun taux n'est en vigueur (la cliente saisit le montant)
 // GET  /decouverte-credit-immo                 : CU-599, page « Découvrir le prêt immobilier », visiteuse et cliente
+// GET  /fiche-assurance-emprunteur             : CU-606, texte de la fiche sur l'assurance ; rien n'est enregistré
 // GET  /mon-simulateur-credit-immo             : hypothèses et déclaration de la cliente connectée (401 sans session)
 // POST /mon-simulateur-credit-immo/simulations : calcul enregistré pour la cliente connectée (401 sans session)
 // Refus : {message, champs} : 400 saisie, 422 prêt non proposé, 503 barème absent ou périmé, 409 tant que
@@ -46,12 +47,14 @@ public class SimulateurImmobilierController {
 
 	private final SimulateurImmobilier simulateur;
 	private final DecouvertePretImmobilier decouverte;
+	private final FicheAssurance fiche;
 	private final LimiteDeDebit limite;
 
 	public SimulateurImmobilierController(SimulateurImmobilier simulateur, DecouvertePretImmobilier decouverte,
-			LimiteDeDebit limite) {
+			FicheAssurance fiche, LimiteDeDebit limite) {
 		this.simulateur = simulateur;
 		this.decouverte = decouverte;
+		this.fiche = fiche;
 		this.limite = limite;
 	}
 
@@ -71,6 +74,12 @@ public class SimulateurImmobilierController {
 	@GetMapping("/decouverte-credit-immo")
 	public DecouvertePretImmobilier.Contenu decouvrir() {
 		return decouverte.contenu();
+	}
+
+	@GetMapping("/fiche-assurance-emprunteur")
+	public FicheAssurance.Fiche ficheAssurance() {
+		simulateur.exigerActive();
+		return fiche.lire();
 	}
 
 	@PostMapping(VISITEUSE + "/frais-notaire")

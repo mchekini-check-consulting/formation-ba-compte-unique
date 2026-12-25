@@ -4,6 +4,7 @@ import { Component, ElementRef, Injector, afterNextRender, computed, inject, sig
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
 import { Observable, catchError, concat, map, of, switchMap, timer } from 'rxjs';
+import { BoutonFicheAssurance } from '../fiche-assurance/bouton-fiche-assurance';
 import { eurosAuCentime, pourcentage } from '../livret-a/parametres';
 import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
 import { EntetePublique } from '../simulateurs/entete-publique';
@@ -53,7 +54,7 @@ const sansAccents = (texte: string): string => texte.normalize('NFD').replace(/[
 // clic sur « Simuler » seulement : chaque simulation d'une cliente est enregistrée. Une saisie modifiée efface le résultat.
 @Component({
   selector: 'app-simulateur-immo-page',
-  imports: [EntetePublique, ErreurChamp, NgTemplateOutlet],
+  imports: [BoutonFicheAssurance, EntetePublique, ErreurChamp, NgTemplateOutlet],
   templateUrl: './simulateur-immo-page.html',
   styles: STYLE_SIMULATEUR + `
     .comparaison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px; }

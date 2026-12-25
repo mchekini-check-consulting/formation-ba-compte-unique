@@ -51,6 +51,7 @@ import com.example.compteunique.credit.SimulateurImmobilier.SimulationImmoRefuse
 import com.example.compteunique.credit.SimulateurImmobilier.TypeBien;
 import com.example.compteunique.credit.SimulateurImmobilier.UsageBien;
 import com.example.compteunique.datemetier.DateMetier;
+import com.example.compteunique.dossier.DossierRepository;
 import com.example.compteunique.fonctionnalites.Fonctionnalites;
 
 // CU-600 : règles de chaque étape du dossier, avec les vrais contrôles du simulateur. Base réelle : DossierImmobilierIT.
@@ -80,7 +81,9 @@ class DossiersImmobiliersTest {
 	private final DossiersImmobiliers dossiers = new DossiersImmobiliers(comptes, depots, simulations,
 			new SimulateurImmobilier(comptes, baremes, frais, mock(BudgetCliente.class), simulations, dateMetier,
 					fonctionnalites, d("35")),
-			situations, baremes, dateMetier, fonctionnalites);
+			situations, new FinancementDossier(baremes, mock(PlanFinancementRepository.class),
+					mock(AssuranceEmprunteurRepository.class), situations, mock(DossierRepository.class), dateMetier),
+			dateMetier, fonctionnalites);
 
 	private static BigDecimal d(String valeur) {
 		return valeur == null ? null : new BigDecimal(valeur);

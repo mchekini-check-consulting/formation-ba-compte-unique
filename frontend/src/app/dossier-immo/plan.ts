@@ -23,7 +23,9 @@ export interface ContenuPlan {
   coutTotal: number;
   taegPct: number;
   tauxNominalPct: number;
-  tauxAssurancePct: number;
+  /** Coût de l'assurance, par mois, et sa part dans le TAEG. */
+  assuranceMensuelle: number;
+  tauxAnnuelAssurancePct: number;
   garantiePct: number;
   tauxUsurePct: number;
   fraisDossier: number;

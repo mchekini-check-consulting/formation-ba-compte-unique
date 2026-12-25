@@ -9,6 +9,7 @@ const VIDE = {
   coutTotal: null as number | null, apport: null as number | null, origines: [] as string[], dureeAns: null as number | null, montant: null as number | null,
   messageDateLimite: null as string | null, messageUsure: null as string | null, compteRequis: null,
   confirmeLe: null as string | null, confirmationARefaire: false, messageSuppression: 'Votre situation (revenus, crédits, épargne et foyer) est gardée jusqu’au 24/12/2027 pour un prochain projet, puis effacée.', decalageMois: 0,
+  plan: null as object | null, assurance: { ouverte: false, planAJour: false, type: null as string | null, nomAssureur: null, aRevoir: false, contratDepose: false },
 };
 const RIEN = { le: null, aVerifier: false };
 const SITUATION = {
@@ -44,7 +45,7 @@ async function serveur(page: Page, connectee = () => true) {
   });
   await page.route('**/api/backend/dossiers-credit-immo/7', (r) => r.fulfill({ status: 200, json: dossier }));
   await page.route('**/api/backend/dossiers-credit-immo/7/**', (r) => {
-    if (r.request().url().includes('/documents')) {
+    if (/\/(documents|assurance)/.test(r.request().url())) {
       return r.fallback();
     }
     const corps = r.request().postDataJSON();
@@ -60,7 +61,7 @@ async function serveur(page: Page, connectee = () => true) {
         jour = corps.jourPrelevement ?? jour;
       }
       const montants = decalage ? { mensualitePendant: 700, mensualite: 1251.45, coutTotal: 120808, taegPct: 4.62, tauxNominalPct: 3.9 } : { mensualitePendant: null, mensualite: 1240.99, coutTotal: 101497.6, taegPct: 4.58, tauxNominalPct: 3.8 };
-      const contenu = { natureBien: 'ANCIEN', usage: 'RESIDENCE_PRINCIPALE', prix: 250000, travaux: 0, fraisAgence: 0, fraisNotaire: 20119.95, coutProjet: 270119.95, apport: 70119.95, montant: 200000, dureeAns: 20, decalageMois: decalage, jourPrelevement: jour, ...montants, tauxAssurancePct: 0.3, garantiePct: 1.33, tauxUsurePct: 5.4, fraisDossier: 1000, fraisGarantie: 2660, aPrevoir: 73779.95 };
+      const contenu = { natureBien: 'ANCIEN', usage: 'RESIDENCE_PRINCIPALE', prix: 250000, travaux: 0, fraisAgence: 0, fraisNotaire: 20119.95, coutProjet: 270119.95, apport: 70119.95, montant: 200000, dureeAns: 20, decalageMois: decalage, jourPrelevement: jour, ...montants, assuranceMensuelle: 50, tauxAnnuelAssurancePct: 0.5, garantiePct: 1.33, tauxUsurePct: 5.4, fraisDossier: 1000, fraisGarantie: 2660, aPrevoir: 73779.95 };
       const ancien = { le: VIDE.modifieLe, contenu, aRevalider: ['Votre apport a changé.', 'La durée de remboursement a changé.'] };
       const plan = {
         lecture: null, plan: contenu, indisponible: null, decalagePossible: true, decalageRetire: 0, effetDecalage: decalage ? { cout: 19310.4, tauxPlusEleve: true } : null,
@@ -68,6 +69,7 @@ async function serveur(page: Page, connectee = () => true) {
         messageEffort: 'Votre taux d’effort (41,72 %) dépasse 35 %, le repère utilisé par les banques. Vous pouvez valider ce plan. La banque étudiera votre dossier.', messageUsure: null,
         messageEpargne: 'Vous utilisez toute votre épargne pour ce projet. Gardez si possible une réserve pour les imprévus.', valide: etape === 'validation' ? { ...ancien, aRevalider: [] } : decalage ? ancien : null,
       };
+      dossier = { ...dossier, plan: contenu, assurance: { ...dossier.assurance, ouverte: dossier.assurance.ouverte || etape === 'validation', planAJour: true } };
       return r.fulfill({ status: 200, json: { dossier, plan } });
     }
     dossier = { ...dossier, version: dossier.version + 1 };
@@ -92,6 +94,41 @@ async function serveur(page: Page, connectee = () => true) {
       dossier = { ...dossier, apport: corps.apport, origines: corps.origines, dureeAns: corps.dureeAns, montant: 200000, etape: 'REVENUS', aCompleter: ['REVENUS', 'CHARGES', 'EPARGNE'], messageUsure: 'Aux taux du jour et avec une caution, le TAEG estimé dépasse le taux maximum autorisé. Vous pouvez continuer votre dossier.' };
     }
     return r.fulfill({ status: 200, json: dossier });
+  });
+  // CU-606 : assurance. Premier choix coupé, les suivants enregistrés.
+  const cout = { mensuel: 50, huitAns: 4800, total: 13200, tauxAnnuelPct: 0.46 };
+  const choix = {
+    numero: 31, type: 'BANQUE', nomAssureur: null as string | null, etat: 'ACCEPTEE', sansQuestionnaire: true, cout, aRevoir: [], plan: { decalageMois: 24, mensualitePendant: 700, mensualite: 1251.45, coutTotal: 120808, taegPct: 4.62 } as object | null,
+    messageUsure: null, contrat: null as object | null, contratEfface: false, garantiesManquantes: [], texteRefus: null, demandeLe: VIDE.modifieLe, reponseLe: VIDE.modifieLe, confirmeLe: null as string | null,
+  };
+  const assurance = {
+    lecture: null, ficheLe: null as string | null, banque: cout, enCours: null as typeof choix | null, confirmee: null as typeof choix | null,
+    pretsEnCours: [{ id: 5, capitalRestant: 80000, banque: 'Une banque au nom vraiment très long pour vérifier le retour à la ligne', part: null as number | null }],
+    garanties: [{ code: 'DECES', libelle: 'Décès', explication: 'le prêt est remboursé si vous mourez.' }, { code: 'PERTE_AUTONOMIE', libelle: 'Perte totale d’autonomie', explication: 'vous ne pouvez plus travailler et vous avez besoin d’une aide pour les gestes de tous les jours.' }],
+  };
+  let choisies = 0;
+  await page.route('**/api/backend/dossiers-credit-immo/7/assurance**', (r) => r.fulfill({ status: 200, json: { dossier, assurance } }));
+  await page.route('**/api/backend/dossiers-credit-immo/7/assurance/*', (r) => {
+    const action = r.request().url().split('/').pop();
+    if (action === 'fiche') {
+      assurance.ficheLe = VIDE.modifieLe;
+      return r.fulfill({ status: 200, json: { titre: 'L’assurance de votre prêt immobilier', mention: 'Version provisoire', parties: [{ titre: 'À quoi sert-elle ?', paragraphes: ['Texte.'] }] } });
+    }
+    if (action === 'banque') {
+      if (choisies++ === 0) {
+        return r.abort('connectionreset');
+      }
+      assurance.pretsEnCours[0].part = 50;
+      assurance.enCours = choix;
+    } else if (action === 'autre') {
+      assurance.enCours = { ...choix, numero: 32, type: 'AUTRE', nomAssureur: 'Un assureur au nom vraiment très long pour vérifier le retour à la ligne', etat: 'EN_ETUDE', sansQuestionnaire: false, plan: null, contratEfface: true, contrat: { id: 9, nom: 'un_contrat_vraiment_tres_long_sans_aucun_espace_pour_verifier_la_coupure.pdf', format: 'PDF', taille: 2048, deposeLe: VIDE.modifieLe } };
+    } else {
+      assurance.confirmee = { ...choix, plan: null, confirmeLe: VIDE.modifieLe };
+      assurance.enCours = null;
+      dossier = { ...dossier, assurance: { ...dossier.assurance, type: 'BANQUE' } };
+    }
+    dossier = { ...dossier, version: dossier.version + 1 };
+    return r.fulfill({ status: 200, json: { dossier, assurance } });
   });
   // CU-604 : justificatifs. Premier dépôt coupé, le suivant enregistré.
   const demande = (cle: string, titre: string, reste: object = {}) => ({ cle, titre, aFournir: 'Vos 3 derniers bulletins de salaire', utilite: 'Pour vérifier vos revenus.', etat: 'A_DEPOSER', raison: null, le: null, depot: true, suppression: false, fichiers: [], ...reste });
@@ -140,7 +177,7 @@ async function choisir(page: Page, champ: string, touches: string) {
 
 for (const largeur of [320, 768, 1280]) {
   test(`${largeur} px : dossier complet au clavier, rien ne dépasse, rien dans l'adresse ni le stockage`, async ({ page }, info) => {
-    test.slow(); // neuf étapes, touche par touche
+    test.slow(); // dix étapes, touche par touche
     await page.setViewportSize({ width: largeur, height: 900 });
     await serveur(page);
     await page.goto('/dossier-pret-immobilier');
@@ -309,9 +346,54 @@ for (const largeur of [320, 768, 1280]) {
     await expect(page.locator('[data-test="erreur-plan"]')).toHaveCount(0);
     await lisible('etat-plan');
 
+    // CU-606 : assurance. Fiche, réseau coupé, choix, confirmation, contrat d'un autre assureur et question avant de l'effacer.
+    await presser('vers-assurance');
+    await expect(titre).toHaveText('Mon assurance');
+    await expect(titre).toBeFocused();
+    await expect(page.locator('[data-test="titre-fiche"]')).toBeVisible();
+    await cadre('16-assurance');
+    const fiche = page.waitForEvent('download');
+    await presser('fiche-assurance');
+    expect((await fiche).suggestedFilename()).toBe('fiche-assurance-emprunteur.pdf');
+    await expect(page.locator('[data-test="fiche-le"]')).toContainText('24 décembre 2026');
+    await presser('choisir-banque');
+    await expect(page.locator('[id="part-5"]')).toBeFocused();
+    await taper('part-5', '50');
+    await presser('choisir-banque');
+    await expect(page.locator('[data-test="erreur-assurance"]')).toContainText('La connexion a été interrompue.');
+    await lisible('erreur-assurance');
+    await expect(page.getByText('Failed to fetch')).toHaveCount(0);
+    await cadre('17-coupure');
+    await presser('choisir-banque');
+    await expect(page.locator('[data-test="etat-assurance"]')).toHaveText('Acceptée, sans question de santé');
+    await lisible('titre-en-cours');
+    await cadre('18-acceptee');
+    await presser('confirmer-assurance');
+    await lisible('titre-confirmee');
+    await cadre('19-confirmee');
+    await taper('nom', 'Assureur Test');
+    await taper('coutTotal', '7200');
+    await taper('coutHuitAns', '2880');
+    await tabuler(page, 'fichier');
+    const choixContrat = page.waitForEvent('filechooser');
+    await page.keyboard.press('Enter');
+    await (await choixContrat).setFiles({ name: 'contrat-secret.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF') });
+    await presser('envoyer-contrat');
+    await expect(page.locator('[data-test="etat-assurance"]')).toHaveText('En étude');
+    await lisible('titre-en-cours');
+    await cadre('20-en-etude');
+    await presser('choisir-banque');
+    await lisible('garder-contrat');
+    await cadre('21-question');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-test="question-contrat"]')).toHaveCount(0);
+    await presser('aller-RECAPITULATIF');
+    await expect(page.locator('[data-test="recap-mensualite"]')).toContainText('251,45');
+    await cadre('22-recapitulatif');
+
     expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe('/dossier-pret-immobilier');
     const stockage = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
-    expect(stockage).not.toMatch(/Secrète|secret|250000|70119|71[.,]5|4500|5317|120808|1251/);
+    expect(stockage).not.toMatch(/Secrète|secret|250000|70119|71[.,]5|4500|5317|120808|1251|7200|Assureur Test/);
   });
 }
 

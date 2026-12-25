@@ -308,6 +308,14 @@ public class SituationsDeclarees {
 						.filter(e -> utilisable(d, e) && declare(utilise(d, e))).toList());
 	}
 
+	/** CU-606 : prêts immobiliers en cours, sauf ceux qui seront soldés avec ce projet. */
+	List<CreditDeclare> pretsImmobiliersGardes(DossierImmobilier d) {
+		return credits.findByCustomerIdOrderById(d.getCustomerId()).stream()
+				.filter(c -> c.getContenu().type() == TypeCredit.IMMOBILIER
+						&& !Boolean.TRUE.equals(d.getCreditsSoldes().get(c.getId())))
+				.toList();
+	}
+
 	private static boolean declare(BigDecimal montant) {
 		return montant != null && montant.signum() > 0;
 	}

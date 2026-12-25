@@ -1,15 +1,17 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { ResumeAssurance } from './assurance';
 import { Dossier } from './dossier-immo';
 import { EtapePlan } from './etape-plan';
 import { ContenuPlan, Plan } from './plan';
 
 const URL_PLAN = '/api/backend/dossiers-credit-immo/7/plan';
-const DOSSIER = { id: 7, version: 9 } as Dossier;
+const SANS_ASSURANCE: ResumeAssurance = { ouverte: false, planAJour: false, type: null, nomAssureur: null, aRevoir: false, contratDepose: false };
+const DOSSIER = { id: 7, version: 9, assurance: SANS_ASSURANCE } as Dossier;
 const CONTENU: ContenuPlan = {
   natureBien: 'NEUF', usage: 'RESIDENCE_PRINCIPALE', prix: 250000, travaux: 0, fraisAgence: 5000, fraisNotaire: 18780, coutProjet: 273780, apport: 73780, montant: 200000,
-  dureeAns: 20, decalageMois: 0, jourPrelevement: null, mensualitePendant: null, mensualite: 1240.99, coutTotal: 101497.6, taegPct: 4.58, tauxNominalPct: 3.8, tauxAssurancePct: 0.3,
+  dureeAns: 20, decalageMois: 0, jourPrelevement: null, mensualitePendant: null, mensualite: 1240.99, coutTotal: 101497.6, taegPct: 4.58, tauxNominalPct: 3.8, assuranceMensuelle: 50, tauxAnnuelAssurancePct: 0.5,
   garantiePct: 1.33, tauxUsurePct: 5.4, fraisDossier: 1000, fraisGarantie: 2660, aPrevoir: 77440,
 };
 const DECALE: ContenuPlan = { ...CONTENU, decalageMois: 24, jourPrelevement: 10, mensualitePendant: 700, mensualite: 1251.45, coutTotal: 120808, taegPct: 4.62, tauxNominalPct: 3.9 };
@@ -68,7 +70,7 @@ async function ouvrir(plan: Plan | null = PLAN, compteCloture = false) {
 describe('Mon plan de financement', () => {
   afterEach(() => document.body.replaceChildren());
 
-  it('deux colonnes égales, argent à prévoir, comparaison sans durée conseillée, choix ultérieurs et envoi « Bientôt »', async () => {
+  it('deux colonnes égales, argent à prévoir, comparaison sans durée conseillée, choix ultérieurs ; l’envoi est à l’étape 10', async () => {
     const { page, texte, el, lu, aller, clic } = await ouvrir();
     expect(texte('total-cout')).toBe('273 780,00 €');
     expect(texte('total-paie')).toBe('273 780,00 €');
@@ -76,16 +78,28 @@ describe('Mon plan de financement', () => {
     expect(texte('comparaison')).toContain('20 ans (votre choix)');
     expect(el('comparaison')!.children.length).toBe(3);
     expect(texte('phrase-duree')).toBe('Une durée plus longue baisse la mensualité, mais augmente le coût total.');
-    expect(texte('garantie-assurance')).toContain('Estimation : vous choisirez votre assurance et votre garantie aux prochaines étapes.');
+    expect(texte('garantie-assurance')).toContain('Estimation : vous choisirez votre assurance à la prochaine étape et votre garantie plus tard.');
     expect(texte('plus-tard')).toContain('6 mois d’intérêts sur la somme remboursée, ni 3 % du capital restant dû');
     expect(texte('plus-tard')).toContain('Ces possibilités seront précisées dans votre offre de prêt.');
     expect(texte('taux-effort')).toContain('27,58 %');
     expect(el('effet-decalage')).toBeNull();
     expect(page.textContent).not.toMatch(/conseill|recommand/i);
-    expect(page.querySelector('[data-fonctionnalite="envoi-dossier-immo"]')!.getAttribute('data-etat')).toBe('bientot');
+    expect(page.querySelector('[data-fonctionnalite="envoi-dossier-immo"]')).toBeNull();
+    expect(texte('pret')).toContain('Assurance, par mois50,00 €');
+    expect(texte('pret')).toContain('Taux annuel de l’assurance (sa part dans le TAEG)0,50 %');
     expect(lu).toHaveBeenCalledWith(DOSSIER);
     await clic('modifier-apport');
     expect(aller).toHaveBeenCalledWith('FINANCEMENT');
+  });
+
+  it.each<[Partial<ResumeAssurance>, string]>([
+    [{ type: 'BANQUE' }, 'l’assurance de la banque, que vous avez confirmée'],
+    [{ type: 'AUTRE', nomAssureur: 'Assur Test' }, 'votre assurance confirmée : Assur Test. Pour les autres durées'],
+    [{ type: 'AUTRE', nomAssureur: 'Assur Test', aRevoir: true }, 'à revoir à l’étape « Mon assurance »'],
+  ])('CU-606 : assurance du calcul indiquée %o', async (resume, phrase) => {
+    const { texte, repondre } = await ouvrir(null);
+    await repondre('GET', URL_PLAN, { dossier: { ...DOSSIER, assurance: { ...SANS_ASSURANCE, ...resume } }, plan: PLAN });
+    expect(texte('garantie-assurance')).toContain(phrase);
   });
 
   it('choix mis à jour : version envoyée, deux mensualités, coût du décalage et résultat annoncé ; saisie non mise à jour : pas de validation', async () => {

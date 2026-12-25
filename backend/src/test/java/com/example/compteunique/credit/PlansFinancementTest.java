@@ -58,6 +58,7 @@ import com.example.compteunique.credit.SituationsDeclarees.SaisieEpargne;
 import com.example.compteunique.credit.SituationsDeclarees.SaisieEpargnes;
 import com.example.compteunique.credit.SituationsDeclarees.SaisieRevenus;
 import com.example.compteunique.datemetier.DateMetier;
+import com.example.compteunique.dossier.DossierRepository;
 import com.example.compteunique.fonctionnalites.Fonctionnalites;
 import com.example.compteunique.patrimoine.TypeProduit;
 
@@ -82,11 +83,13 @@ class PlansFinancementTest {
 	private final Fonctionnalites fonctionnalites = mock(Fonctionnalites.class);
 	private final SituationsDeclarees situations = new SituationsDeclarees(depotSituations, mock(CreditDeclareRepository.class),
 			depotEpargnes, mock(SituationFinanciereRepository.class), baremes, dateMetier, d("35"));
+	private final FinancementDossier financement = new FinancementDossier(baremes, depotPlans,
+			mock(AssuranceEmprunteurRepository.class), situations, mock(DossierRepository.class), dateMetier);
 	private final DossiersImmobiliers dossiers = new DossiersImmobiliers(comptes, depots, simulations,
 			new SimulateurImmobilier(comptes, baremes, mock(FraisNotaire.class), mock(BudgetCliente.class), simulations,
 					dateMetier, fonctionnalites, d("35")),
-			situations, baremes, dateMetier, fonctionnalites);
-	private final PlansFinancement plans = new PlansFinancement(dossiers, depotPlans, situations, baremes, dateMetier);
+			situations, financement, dateMetier, fonctionnalites);
+	private final PlansFinancement plans = new PlansFinancement(dossiers, depotPlans, situations, financement, dateMetier);
 
 	private final Map<TypeBareme, BigDecimal> valeurs = new EnumMap<>(TypeBareme.class);
 	private final SituationDeclaree situation = SituationDeclaree.vide();

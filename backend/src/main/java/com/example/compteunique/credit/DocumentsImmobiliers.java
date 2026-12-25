@@ -10,7 +10,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -179,6 +181,9 @@ public class DocumentsImmobiliers {
 	public Vue supprimer(String jetonSession, long id, long fichier) {
 		Compte compte = acces.compte(jetonSession);
 		FichierDocumentRepository.Proprietaire p = trouver(compte, id, fichier, Acces.SUPPRESSION);
+		if (p.type() == TypeDocument.CONTRAT_ASSURANCE) {
+			throw new DocumentRefuse(Refus.INTROUVABLE);
+		}
 		return trace.suivre(Acces.SUPPRESSION, id, p.type(), () -> transaction.execute(t -> {
 			DossierImmobilier dossier = verrouiller(compte, id);
 			DocumentImmobilier document = stockage.documents().findById(p.documentId())
@@ -212,6 +217,48 @@ public class DocumentsImmobiliers {
 			trace.reussi(Acces.TELECHARGEMENT, id, p.type());
 			return new Telechargement(avecExtension(nom, f.getFormat()), f.getFormat(), contenu);
 		});
+	}
+
+	/** CU-606 : dépôt d'un contrat d'assurance, avec la même trace que les autres documents. */
+	<T> T suivreContrat(long id, Supplier<T> depot) {
+		return trace.suivre(Acces.DEPOT, id, TypeDocument.CONTRAT_ASSURANCE, depot);
+	}
+
+	/** Contrôlé, passé à l'antivirus et chiffré, hors de toute transaction. */
+	Chiffre preparerContrat(Compte compte, long id, long reference, List<MultipartFile> envoi) {
+		if (!protection.complete()) {
+			throw new DocumentRefuse(Refus.DEPOT_INDISPONIBLE);
+		}
+		return preparer(compte, id, new Cle(TypeDocument.CONTRAT_ASSURANCE, reference), envoi);
+	}
+
+	/** Un document par dépôt : le contrat confirmé reste à côté de celui qui est étudié. */
+	long prochainContrat(long id) {
+		return 1 + contrats(id).mapToLong(DocumentImmobilier::getReference).max().orElse(0);
+	}
+
+	Long enregistrerContrat(DossierImmobilier dossier, long reference, Chiffre chiffre) {
+		Long document = enregistrer(dossier, null, new Cle(TypeDocument.CONTRAT_ASSURANCE, reference), chiffre);
+		trace.reussi(Acces.DEPOT, dossier.getId(), TypeDocument.CONTRAT_ASSURANCE);
+		return document;
+	}
+
+	void effacerContrat(long id, Long documentId) {
+		stockage.fichiers().effacerDuDocument(documentId);
+		stockage.documents().findById(documentId).ifPresent(stockage.documents()::delete);
+		trace.reussi(Acces.SUPPRESSION, id, TypeDocument.CONTRAT_ASSURANCE);
+	}
+
+	VueFichier contrat(long id, Long documentId) {
+		DocumentImmobilier document = contrats(id).filter(d -> d.getId().equals(documentId)).findFirst().orElseThrow();
+		return stockage.fichiers().resumes(id).stream().filter(f -> f.documentId().equals(documentId)).findFirst()
+				.map(f -> new VueFichier(f.id(), nom(id, document, f), f.format(), f.taille(), DateMetier.heureDeParis(f.deposeLe())))
+				.orElseThrow();
+	}
+
+	private Stream<DocumentImmobilier> contrats(long id) {
+		return stockage.documents().findByDossierIdOrderById(id).stream()
+				.filter(d -> d.getType() == TypeDocument.CONTRAT_ASSURANCE);
 	}
 
 	/** « Je n'ai aucun compte dans une autre banque » : les relevés ne sont plus demandés. */
@@ -329,7 +376,7 @@ public class DocumentsImmobiliers {
 	}
 
 	/** Les anciens fichiers d'un document « À remplacer » partent avec l'arrivée du nouveau, et ne comptent plus dans la place. */
-	private void enregistrer(DossierImmobilier dossier, DocumentImmobilier existant, Cle cle, Chiffre chiffre) {
+	private Long enregistrer(DossierImmobilier dossier, DocumentImmobilier existant, Cle cle, Chiffre chiffre) {
 		OffsetDateTime quand = maintenant();
 		DocumentImmobilier document = existant;
 		if (document == null) {
@@ -350,6 +397,7 @@ public class DocumentsImmobiliers {
 			throw new DocumentRefuse(Refus.LIMITE_TOTALE);
 		}
 		stockage.fichiers().save(new FichierDocument(document.getId(), chiffre, quand));
+		return document.getId();
 	}
 
 	private static boolean plusTard(DossierImmobilier dossier, TypeDocument type) {
@@ -366,7 +414,8 @@ public class DocumentsImmobiliers {
 
 	private Vue vue(DossierImmobilier dossier, Compte compte) {
 		Map<String, DocumentImmobilier> deposes = new HashMap<>();
-		List<DocumentImmobilier> ordre = stockage.documents().findByDossierIdOrderById(dossier.getId());
+		List<DocumentImmobilier> ordre = stockage.documents().findByDossierIdOrderById(dossier.getId()).stream()
+				.filter(d -> d.getType() != TypeDocument.CONTRAT_ASSURANCE).toList();
 		ordre.forEach(d -> deposes.put(Cle.ecrire(d.getType(), d.getReference()), d));
 		Map<Long, List<FichierDocumentRepository.Resume>> fichiers = stockage.fichiers().resumes(dossier.getId()).stream()
 				.collect(Collectors.groupingBy(FichierDocumentRepository.Resume::documentId));

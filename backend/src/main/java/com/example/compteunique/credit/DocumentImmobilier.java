@@ -50,7 +50,10 @@ public class DocumentImmobilier {
 		DIAGNOSTIC("Diagnostic énergétique", "Le diagnostic énergétique du logement (DPE)",
 				"Il indique la consommation d'énergie du logement.", true),
 		CONSTRUCTION("Construction", "Le contrat de construction ou les devis",
-				"Ils confirment le prix et les étapes de la construction.", true);
+				"Ils confirment le prix et les étapes de la construction.", true),
+		/** CU-606 : contrat ou devis d'un autre assureur, déposé et étudié à l'étape « Mon assurance », jamais dans la liste. */
+		CONTRAT_ASSURANCE("Contrat d'assurance", "Votre contrat ou votre devis d'assurance",
+				"Il nous permet de vérifier les garanties.");
 
 		final String titre;
 		final String aFournir;

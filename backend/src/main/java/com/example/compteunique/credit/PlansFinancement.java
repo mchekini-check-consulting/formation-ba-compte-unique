@@ -2,7 +2,6 @@ package com.example.compteunique.credit;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,11 +16,9 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.compteunique.beneficiaire.DemandeRefusee;
 import com.example.compteunique.compte.Compte;
 import com.example.compteunique.credit.BanqueCliente.Banque;
-import com.example.compteunique.credit.DossierImmobilier.Bien;
-import com.example.compteunique.credit.DossierImmobilier.Cout;
+import com.example.compteunique.credit.FinancementDossier.Calcul;
 import com.example.compteunique.credit.PlanFinancement.Contenu;
 import com.example.compteunique.credit.PretImmobilier.Financement;
-import com.example.compteunique.credit.SimulateurImmobilier.Garantie;
 import com.example.compteunique.credit.SituationsDeclarees.VueEpargne;
 import com.example.compteunique.credit.SituationsDeclarees.VueSituation;
 import com.example.compteunique.datemetier.DateMetier;
@@ -30,8 +27,7 @@ import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.patrimoine.TypeProduit;
 
 /**
- * CU-605 : plan de financement du dossier immobilier, calculé avec les taux du jour, une caution et l'assurance de la
- * banque. Il s'ouvre après la première confirmation ; confirmation à refaire ou compte clôturé : lecture seulement. Le taux
+ * CU-605 : plan de financement du dossier immobilier, calculé par {@link FinancementDossier}. Il s'ouvre après la première confirmation ; confirmation à refaire ou compte clôturé : lecture seulement. Le taux
  * d'effort n'est jamais enregistré : il est recalculé avec la situation déclarée.
  */
 @Service
@@ -56,15 +52,15 @@ public class PlansFinancement {
 	private final DossiersImmobiliers dossiers;
 	private final PlanFinancementRepository plans;
 	private final SituationsDeclarees situations;
-	private final Baremes baremes;
+	private final FinancementDossier financement;
 	private final DateMetier dateMetier;
 
 	public PlansFinancement(DossiersImmobiliers dossiers, PlanFinancementRepository plans, SituationsDeclarees situations,
-			Baremes baremes, DateMetier dateMetier) {
+			FinancementDossier financement, DateMetier dateMetier) {
 		this.dossiers = dossiers;
 		this.plans = plans;
 		this.situations = situations;
-		this.baremes = baremes;
+		this.financement = financement;
 		this.dateMetier = dateMetier;
 	}
 
@@ -150,8 +146,7 @@ public class PlansFinancement {
 			throw refus(calcul.indisponible());
 		}
 		DossiersImmobiliers.refuserSi(plan.jourPrelevement() == null ? Map.of("jourPrelevement", JOUR) : Map.of());
-		if (differe(plan.mensualite(), affiche.mensualite()) || differe(plan.coutTotal(), affiche.coutTotal())
-				|| differe(plan.taegPct(), affiche.taegPct())) {
+		if (!plan.memesMontants(affiche.mensualite(), affiche.coutTotal(), affiche.taegPct())) {
 			throw refus(AFFICHAGE_DEPASSE);
 		}
 		OffsetDateTime maintenant = maintenant();
@@ -168,39 +163,11 @@ public class PlansFinancement {
 		return d;
 	}
 
-	/** contenu et prets : vides si indisponible donne une raison. */
-	private record Calcul(Contenu contenu, String indisponible, boolean decalagePossible, PretImmobilier prets) {
-	}
-
-	private Calcul calculer(DossierImmobilier d) {
-		BigDecimal montant = dossiers.montant(d);
-		if (montant == null) {
-			return new Calcul(null, DossiersImmobiliers.PROJET_INCOMPLET, false, null);
-		}
-		var projet = d.projet(d.getCout());
-		boolean possible = projet.debutDecalePossible();
-		return baremes.trouver(PretImmobilier.TYPES, Baremes.SIMULATEUR_INDISPONIBLE).map(valeurs -> {
-			PretImmobilier prets = new PretImmobilier(valeurs, Garantie.CAUTION, projet.ancienSansTravaux());
-			Financement f = prets.financer(montant, d.getDureeAns(), possible ? d.getDecalageMois() : 0);
-			return new Calcul(contenu(d, montant, f), null, possible, prets);
-		}).orElseGet(() -> new Calcul(null, DossiersImmobiliers.BAREME_ABSENT, possible, null));
-	}
-
-	private static Contenu contenu(DossierImmobilier d, BigDecimal montant, Financement f) {
-		Bien b = d.getBien();
-		Cout c = d.getCout();
-		return new Contenu(b.natureBien(), b.usage(), c.prix(), c.travaux(), c.fraisAgence(), c.fraisNotaire(), d.getApport(),
-				montant, f.dureeAns(), f.decalageMois(), d.getJourPrelevement(), f.mensualitePendant(), f.calcul().mensualite(),
-				f.calcul().coutTotal(), f.calcul().taegPct(), f.tauxNominalPct(), f.tauxAssurancePct(), f.garantiePct(),
-				f.fraisDossier(), f.fraisGarantie(), f.tauxUsurePct());
-	}
-
 	private EnsemblePlan ensemble(DossierImmobilier d, Compte compte, Banque banque) {
 		Calcul calcul = calculer(d);
 		Contenu plan = calcul.contenu();
-		PlanFinancement enregistre = plans.findById(d.getId()).orElse(null);
-		Contenu montre = plan == null && enregistre != null ? enregistre.getContenu() : plan;
-		VueSituation situation = situations.vue(d, montre == null ? null : montre.mensualiteMax(), calcul.indisponible(), banque);
+		PlanFinancement enregistre = financement.valide(d).orElse(null);
+		VueSituation situation = dossiers.situation(d, banque);
 		BigDecimal effort = situation.calcul().tauxEffortPct();
 		return new EnsemblePlan(dossiers.vue(d, compte),
 				new VuePlan(lecture(d, compte), plan, calcul.indisponible(), calcul.decalagePossible(),
@@ -208,7 +175,11 @@ public class PlansFinancement {
 						effort, situation.aCalculer(), messageEffort(effort, situation.seuilPct()), messageUsure(plan),
 						messageEpargne(situation), enregistre == null ? null
 								: new PlanValide(DateMetier.heureDeParis(enregistre.getValideLe()), enregistre.getContenu(),
-										raisons(d, calcul, enregistre.getContenu()))));
+										FinancementDossier.planARevalider(d, calcul, enregistre.getContenu()))));
+	}
+
+	private Calcul calculer(DossierImmobilier d) {
+		return financement.calculer(d, dossiers.montant(d));
 	}
 
 	private String lecture(DossierImmobilier d, Compte compte) {
@@ -243,43 +214,6 @@ public class PlansFinancement {
 				.toList();
 	}
 
-	/**
-	 * Ce qui a changé depuis la validation. Sans taux du jour, ils ne sont pas comparés : le plan reste « Validé ». Le taux
-	 * d'usure compte seulement si le prêt, qui le respectait, passe au-dessus du nouveau (PO, 25/12/2026).
-	 */
-	private static List<String> raisons(DossierImmobilier d, Calcul calcul, Contenu valide) {
-		List<String> raisons = new ArrayList<>();
-		Bien b = d.getBien();
-		Cout c = d.getCout();
-		ajouterSi(raisons, b.natureBien() != valide.natureBien() || b.usage() != valide.usage(),
-				"Le type de bien ou son usage a changé.");
-		ajouterSi(raisons, differe(valide.prix(), c.prix()) || differe(valide.travaux(), c.travaux())
-				|| differe(valide.fraisAgence(), c.fraisAgence()) || differe(valide.fraisNotaire(), c.fraisNotaire()),
-				"Les coûts de votre projet ont changé.");
-		ajouterSi(raisons, differe(valide.apport(), d.getApport()), "Votre apport a changé.");
-		boolean dureeChangee = !Objects.equals(valide.dureeAns(), d.getDureeAns());
-		ajouterSi(raisons, dureeChangee, "La durée de remboursement a changé.");
-		boolean decalageChange = valide.decalageMois() != (calcul.decalagePossible() ? d.getDecalageMois() : 0);
-		ajouterSi(raisons, decalageChange, "Le début de remboursement a changé.");
-		ajouterSi(raisons, !Objects.equals(valide.jourPrelevement(), d.getJourPrelevement()), "Le jour de prélèvement a changé.");
-		Contenu plan = calcul.contenu();
-		if (plan != null) {
-			boolean tauxDuPret = !dureeChangee && !decalageChange && differe(valide.tauxNominalPct(), plan.tauxNominalPct());
-			ajouterSi(raisons, tauxDuPret || differe(valide.tauxAssurancePct(), plan.tauxAssurancePct())
-					|| differe(valide.fraisDossier(), plan.fraisDossier()) || differe(valide.garantiePct(), plan.garantiePct()),
-					"Les taux ou les frais de la banque ont changé.");
-			ajouterSi(raisons, raisons.isEmpty() && !valide.depasseUsure() && plan.depasseUsure(),
-					"Le taux d'usure a baissé : le TAEG de votre prêt le dépasse maintenant.");
-		}
-		return raisons;
-	}
-
-	private static void ajouterSi(List<String> raisons, boolean change, String raison) {
-		if (change) {
-			raisons.add(raison);
-		}
-	}
-
 	/** À 35 % exactement, aucun message. */
 	private static String messageEffort(BigDecimal effort, BigDecimal seuil) {
 		return effort == null || effort.compareTo(seuil) <= 0 ? null
@@ -287,7 +221,7 @@ public class PlansFinancement {
 						+ ", le repère utilisé par les banques." + ETUDIERA;
 	}
 
-	private static String messageUsure(Contenu plan) {
+	static String messageUsure(Contenu plan) {
 		return plan == null || !plan.depasseUsure() ? null
 				: "Le TAEG estimé de ce prêt (" + TauxUsure.libelle(plan.taegPct())
 						+ ") dépasse le taux maximum autorisé, appelé taux d'usure (" + TauxUsure.libelle(plan.tauxUsurePct()) + ")."
@@ -309,10 +243,6 @@ public class PlansFinancement {
 				|| e.comptes().stream().filter(x -> x.type() != TypeProduit.COMPTE_COURANT)
 						.anyMatch(x -> x.solde().compareTo(x.utilise()) > 0);
 		return utilise && !reste ? TOUTE_EPARGNE : null;
-	}
-
-	private static boolean differe(BigDecimal a, BigDecimal b) {
-		return a == null || b == null ? a != b : a.compareTo(b) != 0;
 	}
 
 	private static DemandeRefusee refus(String message) {

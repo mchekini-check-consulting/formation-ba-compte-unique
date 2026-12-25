@@ -227,6 +227,7 @@
                 <dt>dont frais de dossier</dt><dd data-test="frais-dossier">{{ euros(r.fraisDossier) }}</dd>
                 <dt>dont frais de garantie</dt><dd data-test="frais-garantie">{{ euros(r.fraisGarantie) }}</dd>
               </dl>
+              <app-bouton-fiche-assurance />
               <dl><dt>À prévoir au départ</dt><dd data-test="a-prevoir"><strong>{{ euros(r.aPrevoir) }}</strong></dd></dl>
               <p class="aide">Apport + frais de dossier + garantie. Ces frais ne sont pas compris dans le prêt.</p>
               <h3>Comparer les garanties</h3>

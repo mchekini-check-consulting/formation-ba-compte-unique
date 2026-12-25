@@ -23,7 +23,8 @@ public class PlanFinancement {
 
 	/**
 	 * Un plan complet, du jour ou validé : projet, choix, montants, taux et frais utilisés. mensualitePendant : vide sans
-	 * décalage. jourPrelevement : vide tant qu'il n'est pas choisi, jamais dans un plan validé.
+	 * décalage. jourPrelevement : vide tant qu'il n'est pas choisi, jamais dans un plan validé. tauxAssurancePct : tarif normal
+	 * de la banque ; vide pour un autre assureur ou un prix particulier (CU-606).
 	 */
 	@Embeddable
 	public record Contenu(@Enumerated(EnumType.STRING) @Column(name = "nature_bien", length = 20) NatureBien natureBien,
@@ -40,6 +41,7 @@ public class PlanFinancement {
 			@Column(name = "taeg_pct", precision = 5, scale = 2) BigDecimal taegPct,
 			@Column(name = "taux_nominal_pct", precision = 5, scale = 2) BigDecimal tauxNominalPct,
 			@Column(name = "taux_assurance_pct", precision = 5, scale = 2) BigDecimal tauxAssurancePct,
+			@Column(name = "assurance_mensuelle", precision = 12, scale = 2) BigDecimal assuranceMensuelle,
 			@Column(name = "garantie_pct", precision = 5, scale = 2) BigDecimal garantiePct,
 			@Column(name = "frais_dossier", precision = 12, scale = 2) BigDecimal fraisDossier,
 			@Column(name = "frais_garantie", precision = 12, scale = 2) BigDecimal fraisGarantie,
@@ -57,8 +59,30 @@ public class PlanFinancement {
 			return apport.add(fraisDossier).add(fraisGarantie);
 		}
 
+		/** CU-606 : ce que l'assurance ajoute au TAEG. */
+		@JsonProperty
+		public BigDecimal tauxAnnuelAssurancePct() {
+			return tauxAnnuel(assuranceMensuelle);
+		}
+
+		/** Le même calcul pour une autre assurance de ce prêt, en euros par mois. */
+		BigDecimal tauxAnnuel(BigDecimal assurance) {
+			return CalculCredit.tauxAnnuelAssurance(montant, decalageMois, dureeAns * 12, tauxNominalPct, assurance,
+					fraisDossier.add(fraisGarantie));
+		}
+
+		int mois() {
+			return dureeAns * 12 + decalageMois;
+		}
+
 		BigDecimal mensualiteMax() {
 			return mensualitePendant == null ? mensualite : mensualite.max(mensualitePendant);
+		}
+
+		/** Montants affichés à la cliente ; un montant absent diffère toujours. */
+		boolean memesMontants(BigDecimal autreMensualite, BigDecimal autreCout, BigDecimal autreTaeg) {
+			return !FinancementDossier.differe(mensualite, autreMensualite) && !FinancementDossier.differe(coutTotal, autreCout)
+					&& !FinancementDossier.differe(taegPct, autreTaeg);
 		}
 
 		boolean depasseUsure() {

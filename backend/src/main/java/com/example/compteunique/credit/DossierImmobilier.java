@@ -168,6 +168,17 @@ public class DossierImmobilier {
 	@Column(name = "solde", nullable = false)
 	private Map<Long, Boolean> creditsSoldes = new HashMap<>();
 
+	/** CU-606 : part assurée au nom de la cliente, en %, par prêt immobilier en cours. */
+	@ElementCollection
+	@CollectionTable(schema = "credit", name = "part_assuree", joinColumns = @JoinColumn(name = "dossier_id"))
+	@MapKeyColumn(name = "credit_id")
+	@Column(name = "part", nullable = false)
+	private Map<Long, Integer> partsAssurees = new HashMap<>();
+
+	/** CU-606 : première ouverture de la fiche d'information sur l'assurance. */
+	@Column(name = "fiche_assurance_le")
+	private OffsetDateTime ficheAssuranceLe;
+
 	@ElementCollection
 	@CollectionTable(schema = "credit", name = "epargne_dossier", joinColumns = @JoinColumn(name = "dossier_id"))
 	@MapKeyColumn(name = "epargne_id")
@@ -278,6 +289,17 @@ public class DossierImmobilier {
 	void repondreCredits(Map<Long, Boolean> reponses) {
 		creditsSoldes.clear();
 		creditsSoldes.putAll(reponses);
+		partsAssurees.keySet().retainAll(reponses.keySet());
+	}
+
+	void assurer(Map<Long, Integer> parts) {
+		partsAssurees.putAll(parts);
+	}
+
+	void ouvrirLaFiche(OffsetDateTime quand) {
+		if (ficheAssuranceLe == null) {
+			ficheAssuranceLe = quand;
+		}
 	}
 
 	void utiliser(Map<Long, BigDecimal> parEpargne, Map<String, BigDecimal> parCompte) {
@@ -360,6 +382,14 @@ public class DossierImmobilier {
 
 	public Map<Long, Boolean> getCreditsSoldes() {
 		return creditsSoldes;
+	}
+
+	public Map<Long, Integer> getPartsAssurees() {
+		return partsAssurees;
+	}
+
+	public OffsetDateTime getFicheAssuranceLe() {
+		return ficheAssuranceLe;
 	}
 
 	public Map<Long, BigDecimal> getEpargnesUtilisees() {

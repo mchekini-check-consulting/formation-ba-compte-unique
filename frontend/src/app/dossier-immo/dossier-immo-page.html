@@ -51,7 +51,14 @@
         <div class="actions"><button type="button" class="btn o" data-test="precedent" (click)="avantDeQuitter(aller.bind(this, 'RECAPITULATIF'))">Étape précédente</button><button type="button" class="btn p" data-test="vers-plan" (click)="avantDeQuitter(aller.bind(this, 'PLAN'))">Mon plan de financement</button></div>
       } @else if (etape() === 'PLAN') {
         <app-etape-plan #ouverte [dossierId]="d.id" (lu)="suivrePlan($event)" (aller)="avantDeQuitter(aller.bind(this, $event))" />
-        <div class="actions"><button type="button" class="btn o" data-test="precedent" (click)="avantDeQuitter(aller.bind(this, 'DOCUMENTS'))">Étape précédente</button></div>
+        <div class="actions">
+          <button type="button" class="btn o" data-test="precedent" (click)="avantDeQuitter(aller.bind(this, 'DOCUMENTS'))">Étape précédente</button>
+          @if (d.assurance.ouverte) { <button type="button" class="btn p" data-test="vers-assurance" (click)="avantDeQuitter(aller.bind(this, 'ASSURANCE'))">Mon assurance</button> }
+          @else { <p class="aide" data-test="assurance-fermee">Validez votre plan pour choisir votre assurance.</p> }
+        </div>
+      } @else if (etape() === 'ASSURANCE') {
+        <app-etape-assurance #ouverte [dossierId]="d.id" (lu)="suivrePlan($event)" (aller)="avantDeQuitter(aller.bind(this, $event))" />
+        <div class="actions"><button type="button" class="btn o" data-test="precedent" (click)="avantDeQuitter(aller.bind(this, 'PLAN'))">Étape précédente</button></div>
       } @else {
         @switch (etape()) {
           @case ('PROJET') {
@@ -106,9 +113,15 @@
           <dt>Apport</dt><dd>{{ montant(d.apport) }}{{ d.origines.length ? ' (' + listeOrigines(d) + ')' : '' }}</dd>
           <dt>Durée</dt><dd>{{ d.dureeAns ? d.dureeAns + ' ans' : 'Non renseigné' }}</dd>
           <dt>Montant du prêt</dt><dd data-test="montant"><strong>{{ montant(d.montant) }}</strong></dd>
+          @if (d.plan; as p) {
+            @if (p.mensualitePendant !== null) { <dt>Par mois, pendant les {{ p.decalageMois }} mois de décalage</dt><dd>{{ euros(p.mensualitePendant) }}</dd> }
+            <dt>{{ p.mensualitePendant === null ? 'Par mois, assurance comprise' : 'Par mois, ensuite' }}</dt><dd data-test="recap-mensualite">{{ euros(p.mensualite) }}</dd>
+            <dt>Assurance, par mois</dt><dd data-test="recap-assurance">{{ euros(p.assuranceMensuelle) }} ({{ d.assurance.type ? (d.assurance.nomAssureur ?? 'assurance de la banque') + (d.assurance.aRevoir ? ', à revoir' : ', confirmée') : 'estimation, assurance de la banque' }})</dd>
+            <dt>Coût total du prêt</dt><dd>{{ euros(p.coutTotal) }}</dd>
+            <dt>TAEG (coût total du crédit, par an)</dt><dd data-test="recap-taeg">{{ taux(p.taegPct) }}</dd>
+          }
         </dl>
         @if (d.messageUsure) { <p class="info" data-test="message-usure">{{ d.messageUsure }}</p> }
-        @if (d.decalageMois) { <p class="info" data-test="sans-decalage">Calculé sans début de remboursement décalé</p> }
         @if (situation(); as s) { <app-recap-situation [situation]="s" /> } @else if (!message()) { <p>Chargement de votre situation…</p> }
         @if (!d.compteRequis) {
           <div class="confirmation">
@@ -141,6 +154,12 @@
         <h2>Mon plan de financement</h2>
         <app-etape-plan [dossierId]="d.id" [compteCloture]="true" />
       </section>
+      @if (d.assurance.ouverte) {
+        <section class="carte" data-test="assurance-lecture">
+          <h2>Mon assurance</h2>
+          <app-etape-assurance [dossierId]="d.id" [compteCloture]="true" />
+        </section>
+      }
     }
 
     <section class="carte pied" aria-labelledby="titre-suivi">
@@ -154,7 +173,7 @@
       @if (suppression()) {
         <div class="alerte" role="alertdialog" aria-labelledby="titre-suppression" aria-describedby="texte-suppression" data-test="confirmer-suppression" (keydown.escape)="annulerSuppression()">
           <p><strong id="titre-suppression">Supprimer ce dossier ?</strong></p>
-          <p id="texte-suppression">{{ avecDocuments(d) ? 'Vos réponses sur ce projet et vos documents déposés seront effacés.' : 'Vos réponses sur ce projet seront effacées.' }} Vous ne pourrez pas les retrouver.@if (d.messageSuppression) { {{ d.messageSuppression }}}</p>
+          <p id="texte-suppression">{{ texteSuppression(d) }} Vous ne pourrez pas les retrouver.@if (d.messageSuppression) { {{ d.messageSuppression }}}</p>
           <div class="actions">
             <button type="button" class="btn o" data-test="garder" (click)="annulerSuppression()">Garder mon dossier</button>
             <button type="button" class="btn p" data-test="supprimer-oui" [disabled]="envoi()" (click)="supprimer(d.id)">Oui, supprimer</button>
