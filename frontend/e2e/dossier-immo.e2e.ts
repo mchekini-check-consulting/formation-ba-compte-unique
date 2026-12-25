@@ -8,7 +8,7 @@ const VIDE = {
   cout: { prix: null as number | null, travaux: null, fraisAgence: null, fraisNotaire: null as number | null, proprietaireRecent: null }, fraisNotaireOrigine: null as string | null,
   coutTotal: null as number | null, apport: null as number | null, origines: [] as string[], dureeAns: null as number | null, montant: null as number | null,
   messageDateLimite: null as string | null, messageUsure: null as string | null, compteRequis: null,
-  confirmeLe: null as string | null, confirmationARefaire: false, messageSuppression: 'Votre situation (revenus, crédits, épargne et foyer) est gardée jusqu’au 24/12/2027 pour un prochain projet, puis effacée.',
+  confirmeLe: null as string | null, confirmationARefaire: false, messageSuppression: 'Votre situation (revenus, crédits, épargne et foyer) est gardée jusqu’au 24/12/2027 pour un prochain projet, puis effacée.', decalageMois: 0,
 };
 const RIEN = { le: null, aVerifier: false };
 const SITUATION = {
@@ -25,6 +25,8 @@ const SITUATION = {
 async function serveur(page: Page, connectee = () => true) {
   let dossier = structuredClone(VIDE);
   let existe = false;
+  let decalage = 0;
+  let jour: number | null = null;
   let situation = structuredClone(SITUATION) as Record<string, unknown>;
   const le = { le: VIDE.modifieLe, aVerifier: false };
   await page.route('**/api/**', (r) => r.fulfill({ status: 404 }));
@@ -49,6 +51,24 @@ async function serveur(page: Page, connectee = () => true) {
     const etape = r.request().url().split('/').pop();
     if (etape === 'situation') {
       return r.fulfill({ status: 200, json: situation });
+    }
+    // CU-605 : plan de financement, avec et sans décalage de 24 mois.
+    if (etape === 'plan' || etape === 'validation') {
+      if (corps) {
+        dossier = { ...dossier, version: dossier.version + 1 };
+        decalage = corps.decalageMois ?? decalage;
+        jour = corps.jourPrelevement ?? jour;
+      }
+      const montants = decalage ? { mensualitePendant: 700, mensualite: 1251.45, coutTotal: 120808, taegPct: 4.62, tauxNominalPct: 3.9 } : { mensualitePendant: null, mensualite: 1240.99, coutTotal: 101497.6, taegPct: 4.58, tauxNominalPct: 3.8 };
+      const contenu = { natureBien: 'ANCIEN', usage: 'RESIDENCE_PRINCIPALE', prix: 250000, travaux: 0, fraisAgence: 0, fraisNotaire: 20119.95, coutProjet: 270119.95, apport: 70119.95, montant: 200000, dureeAns: 20, decalageMois: decalage, jourPrelevement: jour, ...montants, tauxAssurancePct: 0.3, garantiePct: 1.33, tauxUsurePct: 5.4, fraisDossier: 1000, fraisGarantie: 2660, aPrevoir: 73779.95 };
+      const ancien = { le: VIDE.modifieLe, contenu, aRevalider: ['Votre apport a changé.', 'La durée de remboursement a changé.'] };
+      const plan = {
+        lecture: null, plan: contenu, indisponible: null, decalagePossible: true, decalageRetire: 0, effetDecalage: decalage ? { cout: 19310.4, tauxPlusEleve: true } : null,
+        durees: [15, 20, 25].map((dureeAns) => ({ dureeAns, ...montants, choisie: dureeAns === 20, depasseUsure: dureeAns === 15 })), tauxEffortPct: 41.72, effortACalculer: null,
+        messageEffort: 'Votre taux d’effort (41,72 %) dépasse 35 %, le repère utilisé par les banques. Vous pouvez valider ce plan. La banque étudiera votre dossier.', messageUsure: null,
+        messageEpargne: 'Vous utilisez toute votre épargne pour ce projet. Gardez si possible une réserve pour les imprévus.', valide: etape === 'validation' ? { ...ancien, aRevalider: [] } : decalage ? ancien : null,
+      };
+      return r.fulfill({ status: 200, json: { dossier, plan } });
     }
     dossier = { ...dossier, version: dossier.version + 1 };
     if (etape === 'projet') {
@@ -120,6 +140,7 @@ async function choisir(page: Page, champ: string, touches: string) {
 
 for (const largeur of [320, 768, 1280]) {
   test(`${largeur} px : dossier complet au clavier, rien ne dépasse, rien dans l'adresse ni le stockage`, async ({ page }, info) => {
+    test.slow(); // neuf étapes, touche par touche
     await page.setViewportSize({ width: largeur, height: 900 });
     await serveur(page);
     await page.goto('/dossier-pret-immobilier');
@@ -127,6 +148,16 @@ for (const largeur of [320, 768, 1280]) {
     const cadre = async (nom: string) => {
       await page.screenshot({ path: info.outputPath(`${nom}.png`), fullPage: true });
       expect(await page.evaluate(() => document.documentElement.scrollWidth), nom).toBeLessThanOrEqual(largeur);
+    };
+    /** Focus reçu, dans l'écran, et ni caché sous l'en-tête fixe ni recouvert. */
+    const lisible = async (nom: string) => {
+      const cible = page.locator(`[data-test="${nom}"]`);
+      await expect(cible).toBeFocused();
+      await expect(cible).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => cible.evaluate((e) => {
+        const { left, top, bottom } = e.getBoundingClientRect();
+        return [top + 2, bottom - 2].every((y) => e.contains(document.elementFromPoint(left + 8, y)));
+      }), nom).toBe(true);
     };
     await cadre('0-depart');
     await tabuler(page, 'de-zero');
@@ -244,9 +275,43 @@ for (const largeur of [320, 768, 1280]) {
     await expect(page.locator('[data-test="garder-fichier"]')).toBeFocused();
     await cadre('11-recu');
 
+    // CU-605 : plan de financement, choix au clavier, résultat annoncé, puis validation.
+    await presser('garder-fichier');
+    await presser('vers-plan');
+    await expect(titre).toHaveText('Mon plan de financement');
+    await expect(titre).toBeFocused();
+    await expect(page.locator('[data-test="total-paie"]')).toContainText('119,95');
+    await cadre('12-plan');
+    await taper('decalageMois', '24');
+    await taper('jourPrelevement', 'Le 15');
+    await presser('mettre-a-jour');
+    await expect(page.locator('[data-test="annonce-plan"]')).toContainText('pendant 24 mois, puis');
+    await lisible('titre-pret');
+    await expect(page.locator('[data-test="ancien-plan"]')).toBeVisible();
+    await cadre('13-plan-a-valider');
+    await presser('valider-plan');
+    await expect(page.locator('[data-test="etat-plan"]')).toBeFocused();
+    await expect(page.locator('[data-test="etat-plan"]')).toHaveText('Validé le 24 décembre 2026.');
+    await lisible('etat-plan');
+    await cadre('14-plan-valide');
+
+    // Recette du PO : erreurs sans champ en cause, message lu et visible, y compris après la relecture du plan (409).
+    for (const statut of [503, 409, 412]) {
+      await page.route('**/api/backend/dossiers-credit-immo/7/plan', (r) => (r.request().method() === 'PUT' ? r.fulfill({ status: statut, json: { message: `Refus ${statut}`, champs: {} } }) : r.fallback()), { times: statut === 409 ? 2 : 1 });
+      const relecture = statut === 409 ? page.waitForResponse((r) => r.url().endsWith('/7/plan') && r.request().method() === 'GET') : null;
+      await presser('mettre-a-jour');
+      await relecture;
+      await expect(page.locator('[data-test="erreur-plan"]')).toHaveText(`Refus ${statut}`);
+      await lisible('erreur-plan');
+      await page.screenshot({ path: info.outputPath(`15-erreur-${statut}.png`) });
+    }
+    await presser('derniere-version');
+    await expect(page.locator('[data-test="erreur-plan"]')).toHaveCount(0);
+    await lisible('etat-plan');
+
     expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe('/dossier-pret-immobilier');
     const stockage = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
-    expect(stockage).not.toMatch(/Secrète|secret|250000|70119|71[.,]5|4500|5317/);
+    expect(stockage).not.toMatch(/Secrète|secret|250000|70119|71[.,]5|4500|5317|120808|1251/);
   });
 }
 

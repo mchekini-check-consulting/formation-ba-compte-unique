@@ -142,6 +142,13 @@ public class DossierImmobilier {
 	@Column(name = "duree_ans")
 	private Integer dureeAns;
 
+	/** CU-605 : début de remboursement décalé choisi, 0 sans décalage ; ignoré si le projet ne le permet plus. */
+	@Column(name = "decalage_mois", nullable = false)
+	private int decalageMois;
+
+	@Column(name = "jour_prelevement")
+	private Integer jourPrelevement;
+
 	@Column(name = "simulee_le", updatable = false)
 	private OffsetDateTime simuleeLe;
 
@@ -251,6 +258,23 @@ public class DossierImmobilier {
 		this.dureeAns = duree;
 	}
 
+	/** CU-605 : choix du plan de financement. */
+	void planifier(int duree, int decalage, Integer jour, OffsetDateTime quand) {
+		this.dureeAns = duree;
+		this.decalageMois = decalage;
+		this.jourPrelevement = jour;
+		modifierLePlan(quand);
+	}
+
+	/** Nouvelle version, donc un autre onglet n'écrase rien ; une confirmation valable pour l'ancienne version la suit. */
+	void modifierLePlan(OffsetDateTime quand) {
+		boolean confirmee = confirmeVersion != null && confirmeVersion == version;
+		modifier(quand);
+		if (confirmee) {
+			this.confirmeVersion = version;
+		}
+	}
+
 	void repondreCredits(Map<Long, Boolean> reponses) {
 		creditsSoldes.clear();
 		creditsSoldes.putAll(reponses);
@@ -324,6 +348,14 @@ public class DossierImmobilier {
 
 	public Integer getDureeAns() {
 		return dureeAns;
+	}
+
+	public int getDecalageMois() {
+		return decalageMois;
+	}
+
+	public Integer getJourPrelevement() {
+		return jourPrelevement;
 	}
 
 	public Map<Long, Boolean> getCreditsSoldes() {

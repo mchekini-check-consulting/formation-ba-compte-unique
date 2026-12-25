@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { Observable } from 'rxjs';
 import { DossierImmoService } from './dossier-immo';
+import { ContenuPlan } from './plan';
 
 const URL = '/api/backend/dossiers-credit-immo';
 
@@ -21,6 +22,9 @@ describe('DossierImmoService', () => {
     ['declarerAutresBanques', 'PUT', `${URL}/7/documents/autres-banques`, (s) => s.declarerAutresBanques(7, true)],
     ['telechargerFichier', 'GET', `${URL}/7/documents/fichiers/3`, (s) => s.telechargerFichier(7, 3)],
     ['supprimerFichier', 'DELETE', `${URL}/7/documents/fichiers/3`, (s) => s.supprimerFichier(7, 3)],
+    ['plan', 'GET', `${URL}/7/plan`, (s) => s.plan(7)],
+    ['choisirPlan', 'PUT', `${URL}/7/plan`, (s) => s.choisirPlan(7, 1, { dureeAns: 20, decalageMois: 0, jourPrelevement: 5 })],
+    ['validerPlan', 'POST', `${URL}/7/plan/validation`, (s) => s.validerPlan(7, 1, { mensualite: 1, coutTotal: 1, taegPct: 1 } as ContenuPlan)],
     ['supprimer', 'DELETE', `${URL}/7`, (s) => s.supprimer(7)],
   ];
 

@@ -28,6 +28,9 @@ import com.example.compteunique.credit.DossiersImmobiliers.SaisieBien;
 import com.example.compteunique.credit.DossiersImmobiliers.SaisieCout;
 import com.example.compteunique.credit.DossiersImmobiliers.SaisieFinancement;
 import com.example.compteunique.credit.DossiersImmobiliers.Vue;
+import com.example.compteunique.credit.PlansFinancement.Choix;
+import com.example.compteunique.credit.PlansFinancement.EnsemblePlan;
+import com.example.compteunique.credit.PlansFinancement.Validation;
 import com.example.compteunique.credit.SimulateurImmobilier.SimulationImmoRefusee;
 import com.example.compteunique.credit.SituationsDeclarees.SaisieCharges;
 import com.example.compteunique.credit.SituationsDeclarees.SaisieEpargnes;
@@ -44,9 +47,13 @@ import com.example.compteunique.credit.SituationsDeclarees.VueSituation;
 // GET    /dossiers-credit-immo/{id}/situation    : situation, comptes et crédits de la banque, taux d'effort
 // PUT    /dossiers-credit-immo/{id}/situation/revenus, /charges, /epargne -> {dossier, situation}
 // POST   /dossiers-credit-immo/{id}/confirmation : {version, versionSituation, exact} -> {dossier, situation}
+// CU-605, plan de financement, ouvert après la première confirmation -> {dossier, plan} :
+// GET    /dossiers-credit-immo/{id}/plan            : plan du jour, comparaison des durées, dernier plan validé
+// PUT    /dossiers-credit-immo/{id}/plan            : {version, dureeAns, decalageMois, jourPrelevement}
+// POST   /dossiers-credit-immo/{id}/plan/validation : {version, mensualite, coutTotal, taegPct} (montants affichés)
 // DELETE /dossiers-credit-immo/{id}              : 204
 // Refus : {message, champs} : 400 saisie, 404 dossier inconnu ou d'une autre cliente, 412 version dépassée (autre onglet),
-// 409 compte courant non ouvert, dossier déjà en cours, ou interrupteur « demande-credit-immo » désactivé ; 401 sans session.
+// 409 compte courant non ouvert, dossier déjà en cours, confirmation à refaire, taux absents ou changés (plan), ou interrupteur « demande-credit-immo » désactivé ; 401 sans session.
 @RestController
 @RequestMapping("/dossiers-credit-immo")
 public class DossierImmobilierController {
@@ -54,10 +61,12 @@ public class DossierImmobilierController {
 	private static final String COOKIE = ConnexionController.COOKIE_SESSION;
 
 	private final DossiersImmobiliers dossiers;
+	private final PlansFinancement plans;
 	private final BanqueCliente banque;
 
-	public DossierImmobilierController(DossiersImmobiliers dossiers, BanqueCliente banque) {
+	public DossierImmobilierController(DossiersImmobiliers dossiers, PlansFinancement plans, BanqueCliente banque) {
 		this.dossiers = dossiers;
+		this.plans = plans;
 		this.banque = banque;
 	}
 
@@ -126,6 +135,23 @@ public class DossierImmobilierController {
 	public Ensemble confirmer(@CookieValue(name = COOKIE, required = false) String jetonSession, @PathVariable long id,
 			@RequestBody Confirmation saisie) {
 		return dossiers.confirmer(jetonSession, id, saisie, banque.lire(jetonSession));
+	}
+
+	@GetMapping("/{id}/plan")
+	public EnsemblePlan plan(@CookieValue(name = COOKIE, required = false) String jetonSession, @PathVariable long id) {
+		return plans.consulter(jetonSession, id, banque.lire(jetonSession));
+	}
+
+	@PutMapping("/{id}/plan")
+	public EnsemblePlan choisirPlan(@CookieValue(name = COOKIE, required = false) String jetonSession, @PathVariable long id,
+			@RequestBody Choix choix) {
+		return plans.choisir(jetonSession, id, choix, banque.lire(jetonSession));
+	}
+
+	@PostMapping("/{id}/plan/validation")
+	public EnsemblePlan validerPlan(@CookieValue(name = COOKIE, required = false) String jetonSession, @PathVariable long id,
+			@RequestBody Validation affiche) {
+		return plans.valider(jetonSession, id, affiche, banque.lire(jetonSession));
 	}
 
 	@DeleteMapping("/{id}")

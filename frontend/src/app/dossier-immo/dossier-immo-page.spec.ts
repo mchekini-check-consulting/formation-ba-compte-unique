@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { AccueilDossiers, Dossier } from './dossier-immo';
 import { SaisiesEnCours } from '../session/saisies-en-cours';
+import { EnsemblePlan } from './plan';
 import { Situation } from './situation';
 import { DossierImmoPage } from './dossier-immo-page';
 
@@ -14,7 +15,7 @@ const VIDE: Dossier = {
   effaceLe: '2027-06-24', simuleeLe: null, fraisACompleter: false,
   bien: { avancement: null, natureBien: null, usage: null, departement: null, commune: null, surface: null, dpe: null, loyerPrevu: null, dateLimite: null },
   cout: { prix: null, travaux: null, fraisAgence: null, fraisNotaire: null, proprietaireRecent: null }, fraisNotaireOrigine: null,
-  coutTotal: null, apport: null, origines: [], dureeAns: null, montant: null, messageDateLimite: null, messageUsure: null, compteRequis: null, confirmeLe: null, confirmationARefaire: false, messageSuppression: null,
+  coutTotal: null, apport: null, origines: [], dureeAns: null, montant: null, messageDateLimite: null, messageUsure: null, compteRequis: null, confirmeLe: null, confirmationARefaire: false, messageSuppression: null, decalageMois: 0,
 };
 const RIEN = { le: null, aVerifier: false };
 const SITUATION: Situation = {
@@ -49,6 +50,10 @@ const FINANCEMENT: Dossier = {
   cout: { prix: 250000, travaux: 0, fraisAgence: 0, fraisNotaire: 20120, proprietaireRecent: false },
 };
 const COMPLET: Dossier = { ...FINANCEMENT, version: 4, etape: 'RECAPITULATIF', aCompleter: [], apport: 70120, origines: ['EPARGNE', 'VENTE'], dureeAns: 20, montant: 200000 };
+const PLAN = {
+  lecture: null, indisponible: null, decalagePossible: true, decalageRetire: 0, effetDecalage: null, durees: [], tauxEffortPct: 27.58, effortACalculer: null, messageEffort: null, messageUsure: null, messageEpargne: null, valide: null,
+  plan: { dureeAns: 20, decalageMois: 0, jourPrelevement: 5, mensualitePendant: null, prix: 250000, travaux: 0, fraisAgence: 0, fraisNotaire: 20120, coutProjet: 270120, apport: 70120, montant: 200000, mensualite: 1240.99, coutTotal: 101497.6, taegPct: 4.58, tauxNominalPct: 3.8, tauxAssurancePct: 0.3, tauxUsurePct: 5.4, fraisDossier: 1000, fraisGarantie: 2660, aPrevoir: 73780 },
+} as unknown as EnsemblePlan['plan'];
 const resume = (d: Dossier) => ({ id: d.id, natureBien: d.bien.natureBien, commune: d.bien.commune, prix: d.cout.prix, modifieLe: d.modifieLe, effaceLe: d.effaceLe, dateLimite: d.bien.dateLimite });
 
 async function ouvrir(accueil: Partial<AccueilDossiers> = {}, dossier?: Dossier) {
@@ -416,7 +421,7 @@ describe('Mon dossier de prêt immobilier', () => {
     const documents = { recus: 0, obligatoires: 1, complet: false, messageDepot: null, environnementTest: false, aucunCompteAilleurs: false, choixComptesPossible: true, documents: [{ cle: 'IMPOTS-0', titre: 'Avis d’imposition', aFournir: '', utilite: '', etat: 'A_DEPOSER', raison: null, le: null, depot: true, suppression: false, fichiers: [] }] };
     const confirme = { ...COMPLET, confirmeLe: '2026-12-24T11:00:00+01:00' };
     const { page, http, el, texte, clic, situer, rafraichir } = await ouvrir({}, confirme);
-    expect(texte('etape')).toBe('Étape 8 sur 8 : Mes documents');
+    expect(texte('etape')).toBe('Étape 8 sur 9 : Mes documents');
     http.expectNone(`${URL}/7/situation`);
     http.expectOne(`${URL}/7/documents`).flush(documents);
     await rafraichir();
@@ -451,6 +456,52 @@ describe('Mon dossier de prêt immobilier', () => {
     const cloture = await ouvrir({}, { ...confirme, compteRequis: 'Compte clôturé.' });
     cloture.http.expectOne(`${URL}/7/documents`).flush(documents);
     expect(cloture.el('documents-lecture')).not.toBeNull();
+    cloture.http.expectOne(`${URL}/7/plan`).flush({ dossier: { ...confirme, compteRequis: 'Compte clôturé.' }, plan: { ...PLAN, lecture: 'Compte clôturé.' } });
+    await cloture.rafraichir();
+    expect(cloture.el('plan-lecture')!.querySelector('[data-test="colonnes"]')).not.toBeNull();
+    expect(cloture.el('valider-plan')).toBeNull();
+  });
+
+  it('CU-605 : le plan suit les documents ; sa durée est celle du dossier ; situation relue ; décalage signalé au récapitulatif', async () => {
+    const documents = { recus: 1, obligatoires: 1, complet: true, messageDepot: null, environnementTest: false, aucunCompteAilleurs: false, choixComptesPossible: true, documents: [] };
+    const confirme = { ...COMPLET, confirmeLe: '2026-12-24T11:00:00+01:00' };
+    const { page, http, el, texte, clic, saisir, situer, rafraichir } = await ouvrir({}, confirme);
+    http.expectOne(`${URL}/7/documents`).flush(documents);
+    await rafraichir();
+    expect(texte('complet')).toBe('Tous vos documents sont reçus.');
+    expect(page.querySelector('[data-fonctionnalite="envoi-dossier-immo"]')).toBeNull();
+    await clic('vers-plan');
+    expect(texte('etape')).toBe('Étape 9 sur 9 : Mon plan de financement');
+    expect(document.activeElement).toBe(el('titre-etape'));
+    http.expectOne(`${URL}/7/plan`).flush({ dossier: confirme, plan: PLAN });
+    http.expectOne(`${URL}/7/documents`).flush(documents);
+    await rafraichir();
+    expect(page.querySelector('[data-fonctionnalite="envoi-dossier-immo"]')).not.toBeNull();
+
+    await saisir('dureeAns', '25');
+    await clic('precedent');
+    expect(texte('confirmer-sortie')).toContain('Vos dernières réponses ne sont pas enregistrées.');
+    await clic('rester');
+    el('choix')!.dispatchEvent(new Event('submit'));
+    await rafraichir();
+    http.expectOne({ method: 'PUT', url: `${URL}/7/plan` }).flush({ dossier: { ...confirme, version: 5, dureeAns: 25, decalageMois: 24, effaceLe: '2027-07-20' }, plan: { ...PLAN, plan: { ...PLAN.plan, dureeAns: 25 } } });
+    await rafraichir();
+    expect(texte('effacement')).toContain('20 juillet 2027');
+
+    await clic('aller-RECAPITULATIF');
+    http.expectOne(`${URL}/7/documents`).flush(documents);
+    await situer(DECLAREE);
+    expect(texte('recap-pret')).toContain('25 ans');
+    expect(texte('confirme')).toContain('24 décembre 2026');
+    expect(texte('sans-decalage')).toBe('Calculé sans début de remboursement décalé');
+    await clic('aller-FINANCEMENT');
+    expect(page.querySelector<HTMLInputElement>('#dureeAns')!.value).toBe('25');
+
+    TestBed.resetTestingModule();
+    document.body.replaceChildren();
+    const sans = await ouvrir({}, COMPLET);
+    expect(sans.el('sans-decalage')).toBeNull();
+    expect(sans.el('aller-PLAN')).toBeNull();
   });
 
   it('CU-604, recette : récapitulatif et suppression selon les documents reçus ; quitter pendant un envoi l’abandonne', async () => {

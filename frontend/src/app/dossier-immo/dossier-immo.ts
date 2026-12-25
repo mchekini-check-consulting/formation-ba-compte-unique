@@ -3,13 +3,14 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, timeout } from 'rxjs';
 import { apiBase } from '../api';
 import { Documents } from './documents';
+import { ChoixPlan, ContenuPlan, EnsemblePlan } from './plan';
 import { Ensemble, PartieSituation, Situation } from './situation';
 import { Departement, TypeBien, UsageBien } from '../simulateur-immo/simulateur-immo';
 
 // CU-600 et CU-602 : dossier de prêt immobilier. Le backend contrôle et calcule tout ; montants et adresse du bien sont dans le corps
 // de la demande, jamais dans l'adresse de la page. Rien n'est gardé dans le navigateur.
 
-export type CleEtape = 'PROJET' | 'COUT' | 'FINANCEMENT' | 'REVENUS' | 'CHARGES' | 'EPARGNE' | 'RECAPITULATIF' | 'DOCUMENTS';
+export type CleEtape = 'PROJET' | 'COUT' | 'FINANCEMENT' | 'REVENUS' | 'CHARGES' | 'EPARGNE' | 'RECAPITULATIF' | 'DOCUMENTS' | 'PLAN';
 export const ETAPES: { cle: CleEtape; libelle: string }[] = [
   { cle: 'PROJET', libelle: 'Mon projet' },
   { cle: 'COUT', libelle: 'Coût et frais' },
@@ -19,6 +20,7 @@ export const ETAPES: { cle: CleEtape; libelle: string }[] = [
   { cle: 'EPARGNE', libelle: 'Mon épargne et mon foyer' },
   { cle: 'RECAPITULATIF', libelle: 'Récapitulatif' },
   { cle: 'DOCUMENTS', libelle: 'Mes documents' },
+  { cle: 'PLAN', libelle: 'Mon plan de financement' },
 ];
 
 export type EtapeProjetImmo = 'projet' | 'cout' | 'financement';
@@ -103,6 +105,8 @@ export interface Dossier {
   confirmationARefaire: boolean;
   /** Dernier dossier : ce que devient la situation déclarée. */
   messageSuppression: string | null;
+  /** CU-605 : début décalé choisi dans le plan et possible pour ce projet, 0 sinon. */
+  decalageMois: number;
 }
 
 export interface ResumeDossier {
@@ -192,6 +196,20 @@ export class DossierImmoService {
 
   supprimerFichier(id: number, fichier: number): Observable<Documents> {
     return this.http.delete<Documents>(`${this.url}/${id}/documents/fichiers/${fichier}`, { withCredentials: true });
+  }
+
+  /** CU-605 : plan de financement, avec le dossier à jour. */
+  plan(id: number): Observable<EnsemblePlan> {
+    return this.http.get<EnsemblePlan>(`${this.url}/${id}/plan`, { withCredentials: true });
+  }
+
+  choisirPlan(id: number, version: number, choix: ChoixPlan): Observable<EnsemblePlan> {
+    return this.http.put<EnsemblePlan>(`${this.url}/${id}/plan`, { version, ...choix }, { withCredentials: true });
+  }
+
+  /** Les montants affichés sont renvoyés : si les taux ont changé depuis, le serveur refuse. */
+  validerPlan(id: number, version: number, { mensualite, coutTotal, taegPct }: ContenuPlan): Observable<EnsemblePlan> {
+    return this.http.post<EnsemblePlan>(`${this.url}/${id}/plan/validation`, { version, mensualite, coutTotal, taegPct }, { withCredentials: true });
   }
 
   supprimer(id: number): Observable<void> {
