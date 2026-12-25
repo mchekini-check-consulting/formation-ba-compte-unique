@@ -39,7 +39,7 @@ class SouscriptionControleeTest {
 	private final Etat etat = mock(Etat.class);
 
 	private void verdict(Statut statut) {
-		when(souscriptions.verifierAvantCode("jeton", Produit.PER)).thenReturn(new DemandeSignature(CLIENTE, 7L));
+		when(souscriptions.verifierAvantCode("jeton", Produit.PER)).thenReturn(new DemandeSignature(CLIENTE, 7L, 7L));
 		when(conformite.controlerSouscription(CLIENTE, Produit.PER, 7L)).thenReturn(new Verdict(statut, "m"));
 	}
 
@@ -62,17 +62,17 @@ class SouscriptionControleeTest {
 	@DisplayName("CU-528 (CU-348) : unités de compte refusées sans contrôle favorable des supports, fonds en euros accepté "
 			+ "sans contrôle")
 	void supportsSansAccord() {
-		when(souscriptions.verifierAvantGestion("jeton", Produit.PER)).thenReturn(new DemandeSignature(CLIENTE, 7L));
+		when(souscriptions.verifierAvantGestion("jeton", Produit.PER)).thenReturn(new DemandeSignature(CLIENTE, 7L, 7L));
 		DemandeGestion uc = libre("QZ0000000215");
 		for (Statut statut : new Statut[] { Statut.ATTENTE_RESPONSABLE, Statut.BLOQUE, Statut.EN_ATTENTE, Statut.REFUSE }) {
-			when(conformite.controlerProposition(CLIENTE, Produit.PER)).thenReturn(new Verdict(statut, "m"));
+			when(conformite.controlerProposition(CLIENTE, Produit.PER, 7L)).thenReturn(new Verdict(statut, "m"));
 			assertThatThrownBy(() -> controlee.choisirGestion("jeton", Produit.PER, uc)).isInstanceOf(GestionRefusee.class)
 					.hasMessage("m");
 		}
 		verify(souscriptions, never()).choisirGestion(any(), any(), any());
 
 		controlee.choisirGestion("jeton", Produit.PER, libre("FONDS_EUROS"));
-		when(conformite.controlerProposition(CLIENTE, Produit.PER)).thenReturn(new Verdict(Statut.ACCORDE, null));
+		when(conformite.controlerProposition(CLIENTE, Produit.PER, 7L)).thenReturn(new Verdict(Statut.ACCORDE, null));
 		controlee.choisirGestion("jeton", Produit.PER, uc);
 		verify(souscriptions).choisirGestion("jeton", Produit.PER, uc);
 		verify(souscriptions).choisirGestion("jeton", Produit.PER, libre("FONDS_EUROS"));

@@ -28,6 +28,7 @@ import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilClientService.Etat;
 import com.example.compteunique.profil.ProfilClientService.Statut;
 import com.example.compteunique.profil.ProfilKyc;
+import com.example.compteunique.souscription.SouscriptionService;
 import com.example.compteunique.recette.JournalRecette;
 
 // CU-412 (CAT-01B) : route GET /catalogue/supports de la cliente connectée (l'écran « Supports disponibles »).
@@ -41,12 +42,13 @@ class SupportsControllerTest {
 	private final Adequation adequation = mock(Adequation.class);
 	private final CatalogueService catalogue = mock(CatalogueService.class);
 	private final ControleConformite conformite = mock(ControleConformite.class);
+	private final SouscriptionService souscriptions = mock(SouscriptionService.class);
 	private final SupportsController routes = new SupportsController(eligibles, profils, new SimulationSupports(), adequation,
-			catalogue, conformite);
+			catalogue, conformite, souscriptions);
 
 	@BeforeEach
 	void sansCorrespondance() {
-		when(conformite.controlerProposition(any(), any())).thenReturn(new Verdict(Controle.Statut.VALIDE, null));
+		when(conformite.controlerProposition(any(), any(), any())).thenReturn(new Verdict(Controle.Statut.VALIDE, null));
 	}
 
 	private void profil(Statut statut, String profilInvestisseur) {
@@ -63,7 +65,7 @@ class SupportsControllerTest {
 		when(eligibles.lister(Produit.PER, "PRUDENT")).thenReturn(List.of(SCPI));
 		when(eligibles.fraisContrat(Produit.PER)).thenReturn(new BigDecimal("0.50"));
 
-		var vue = routes.supports("jeton", "PER");
+		var vue = routes.supports("jeton", "PER", false);
 
 		assertThat(vue.profilValide()).isTrue();
 		assertThat(vue.profilInvestisseur()).isEqualTo("PRUDENT");
@@ -81,14 +83,14 @@ class SupportsControllerTest {
 		for (Statut statut : List.of(Statut.A_REVALIDER, Statut.A_COMPLETER)) {
 			profil(statut, "DYNAMIQUE");
 
-			var vue = routes.supports("jeton", "AV");
+			var vue = routes.supports("jeton", "AV", false);
 
 			assertThat(vue.profilValide()).isFalse();
 			assertThat(vue.supports()).isEmpty();
 			assertThat(vue.message()).isEqualTo("Votre profil doit être validé pour investir en unités de compte");
 		}
 		when(profils.etat("jeton")).thenReturn(new Etat(Statut.A_COMPLETER, Optional.empty()));
-		assertThat(routes.supports("jeton", "AV").profilInvestisseur()).isNull();
+		assertThat(routes.supports("jeton", "AV", false).profilInvestisseur()).isNull();
 		verify(eligibles, never()).lister(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
 	}
 
@@ -98,19 +100,19 @@ class SupportsControllerTest {
 	void serviceIndisponibleSimule() {
 		SimulationSupports simulation = new SimulationSupports();
 		SupportsController avecSimulation = new SupportsController(eligibles, profils, simulation, adequation, catalogue,
-				conformite);
+				conformite, souscriptions);
 		profil(Statut.VALIDE, "PRUDENT");
 		when(eligibles.lister(Produit.PER, "PRUDENT")).thenReturn(List.of(SCPI));
 
 		simulation.indisponible(true);
-		assertThatThrownBy(() -> avecSimulation.supports("jeton", "PER"))
+		assertThatThrownBy(() -> avecSimulation.supports("jeton", "PER", false))
 				.isInstanceOf(SupportsController.ListeIndisponible.class);
 		assertThat(avecSimulation.indisponible().getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
 		assertThat(avecSimulation.indisponible().getBody().message())
 				.isEqualTo("La liste des supports est momentanément indisponible");
 
 		simulation.indisponible(false);
-		assertThat(avecSimulation.supports("jeton", "PER").supports()).containsExactly(SCPI);
+		assertThat(avecSimulation.supports("jeton", "PER", false).supports()).containsExactly(SCPI);
 	}
 
 	@Test
@@ -128,10 +130,10 @@ class SupportsControllerTest {
 	@Test
 	@DisplayName("Produit inconnu : 400 ; cliente non connectée : 401 (renvoi vers la connexion)")
 	void refus() {
-		assertThatThrownBy(() -> routes.supports("jeton", "LIVRET")).isInstanceOf(SupportsController.ProduitInconnu.class);
+		assertThatThrownBy(() -> routes.supports("jeton", "LIVRET", false)).isInstanceOf(SupportsController.ProduitInconnu.class);
 		assertThat(routes.produitInconnu().getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 		when(profils.etat(null)).thenThrow(new ClienteNonConnecteeException());
-		assertThatThrownBy(() -> routes.supports(null, "PER")).isInstanceOf(ClienteNonConnecteeException.class);
+		assertThatThrownBy(() -> routes.supports(null, "PER", false)).isInstanceOf(ClienteNonConnecteeException.class);
 		assertThat(routes.nonConnectee().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 		assertThat(routes.sansCompte().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
 	}
@@ -162,16 +164,31 @@ class SupportsControllerTest {
 	@DisplayName("CU-494 : cliente PPE, aucune proposition ni rapport, message « en cours de validation »")
 	void ppeSansProposition() {
 		profil(Statut.VALIDE, "PRUDENT");
-		when(conformite.controlerProposition(any(), any())).thenReturn(
+		when(conformite.controlerProposition(any(), any(), any())).thenReturn(
 				new Verdict(Controle.Statut.ATTENTE_RESPONSABLE, ControleConformite.EN_COURS_DE_VALIDATION));
 
-		var vue = routes.supports("jeton", "PER");
+		var vue = routes.supports("jeton", "PER", false);
 
 		assertThat(vue.profilValide()).isTrue();
 		assertThat(vue.supports()).isEmpty();
 		assertThat(vue.message()).isEqualTo("Votre demande est en cours de validation. Vous serez informée de la décision.");
 		verify(adequation, never()).rapporter(any(), any(), any(), any());
 		verify(eligibles, never()).lister(any(), any());
+	}
+
+	@Test
+	@DisplayName("CU-705 : liste du tunnel : contrôle de la souscription en cours ; page des supports : contrôle du produit")
+	void controleDeLaSouscription() {
+		profil(Statut.VALIDE, "PRUDENT");
+		when(souscriptions.porteeDesSupports("jeton", Produit.AV)).thenReturn(9L);
+
+		routes.supports("jeton", "AV", true);
+		org.mockito.Mockito.verify(conformite).controlerProposition(any(), org.mockito.ArgumentMatchers.eq(Produit.AV),
+				org.mockito.ArgumentMatchers.eq(9L));
+
+		routes.supports("jeton", "AV", false);
+		org.mockito.Mockito.verify(conformite).controlerProposition(any(), org.mockito.ArgumentMatchers.eq(Produit.AV),
+				org.mockito.ArgumentMatchers.isNull());
 	}
 
 }

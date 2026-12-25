@@ -94,6 +94,24 @@ public class DocumentsProduits {
 		return etat(customerId, produit).peutContinuer();
 	}
 
+	/** CU-705 : la souscription commencée garde ces lectures jusqu'à sa signature ou son abandon. */
+	@Transactional
+	public void rattacher(UUID customerId, Produit produit, Long souscriptionId) {
+		consultations.rattacher(customerId, produit, souscriptionId);
+	}
+
+	/** CU-705 : souscription signée ou abandonnée : ses lectures sont gardées, les documents sont à relire ensuite. */
+	@Transactional
+	public void servir(UUID customerId, Produit produit, Long souscriptionId) {
+		consultations.servir(customerId, produit, souscriptionId, maintenant());
+	}
+
+	/** CU-705 : contrat de test, sans souscription ; une souscription en cours garde ses lectures. */
+	@Transactional
+	public void servirSansSouscription(UUID customerId, Produit produit) {
+		consultations.servirSansSouscription(customerId, produit, maintenant());
+	}
+
 	/** Enregistre l'ouverture du document (date, heure métier et version), à chaque ouverture. */
 	@Transactional
 	public Etat ouvrir(String jetonSession, Produit produit, Document document) {
@@ -107,8 +125,8 @@ public class DocumentsProduits {
 	@Transactional
 	public Etat cocher(String jetonSession, Produit produit, Document document) {
 		UUID customerId = customerId(jetonSession);
-		consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentOrderByIdDesc(customerId, produit,
-				document, presente(produit, document).version()).orElseThrow(DocumentNonOuvert::new)
+		consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndServieLeIsNullOrderByIdDesc(
+				customerId, produit, document, presente(produit, document).version()).orElseThrow(DocumentNonOuvert::new)
 				.cocher(maintenant());
 		return etat(customerId, produit);
 	}
@@ -116,10 +134,10 @@ public class DocumentsProduits {
 	private Etat etat(UUID customerId, Produit produit) {
 		List<EtatDocument> documents = DOCUMENTS.get(produit).stream().map(d -> new EtatDocument(d.code(), d.titre(),
 				d.version(), contenu(produit, d),
-				consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentOrderByIdDesc(customerId,
-						produit, d.code(), d.version()).isPresent(),
-				consultations.existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNull(customerId,
-						produit, d.code(), d.version())))
+				consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndServieLeIsNullOrderByIdDesc(
+						customerId, produit, d.code(), d.version()).isPresent(),
+				consultations.existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNull(
+						customerId, produit, d.code(), d.version())))
 				.toList();
 		return new Etat(produit, documents, documents.stream().allMatch(EtatDocument::lu));
 	}

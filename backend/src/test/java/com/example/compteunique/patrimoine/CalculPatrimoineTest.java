@@ -34,11 +34,11 @@ class CalculPatrimoineTest {
 
 	private static Produit per(long euros, Long enCours) {
 		return new Produit(TypeProduit.PER, "PER-1", "PER-1", e(euros), null, enCours == null ? null : e(enCours),
-				null, null, null, null);
+				null, null, null, null, null);
 	}
 
 	private static Produit credit(StatutCredit statut, long euros) {
-		return new Produit(TypeProduit.CREDIT, "7", "7", e(euros), null, null, statut.name(), null, null, null);
+		return new Produit(TypeProduit.CREDIT, "7", "7", e(euros), null, null, statut.name(), null, null, null, null);
 	}
 
 	private static List<Rubrique> patrimoine(long compte, long livret, long per, Produit... credits) {

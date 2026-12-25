@@ -7,9 +7,9 @@ import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { afficherDate } from '../date-metier-test/date-metier';
 import { euros, eurosAuCentime } from '../livret-a/parametres';
 import { CartesGestion } from './cartes-gestion';
-import { EtatGestion, GestionService, ModeGestion, Produit, ProfilGestion, LIBELLE_MODE, PROFILS } from './gestion';
+import { EtatGestion, GestionService, LigneContrat, ModeGestion, Produit, ProfilGestion, LIBELLE_MODE, PROFILS, nomContrat } from './gestion';
 
-type Etat = 'chargement' | 'affiche' | 'indisponible';
+type Etat = 'chargement' | 'choix' | 'affiche' | 'refuse' | 'indisponible';
 
 export { PROFILS } from './gestion';
 
@@ -20,7 +20,8 @@ export const ANNONCE_REEQUILIBRAGE = 'Le rééquilibrage de votre contrat sera e
 const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
 
 // CU-314 (PER-07) et CU-338 (AV-07) : choisir son mode de gestion (?produit=PER|AV), après « Continuer » sur la page
-// Découvrir puis la souscription (PER-04, AV-01). Sans contrat, la page mène à la souscription ; le contrat de test
+// Découvrir puis la souscription (PER-04, AV-01). CU-706 : gestion d'un seul contrat (&contrat=<numéro>) ; sans numéro,
+// un seul contrat s'ouvre directement, plusieurs : la cliente choisit. Sans contrat, la page mène à la souscription ; le contrat de test
 // (dev et qualif) se crée sur la page /test/contrats, jamais ici (aucun élément de test visible). Les conditions du mandat
 // (taux tout compris, montant minimum) s'affichent dès que le
 // mandat est sélectionné, avant validation ; les refus viennent du backend avec leur message.
@@ -30,7 +31,10 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
   template: `
     <div class="page gestion">
       <h1>Choisir mon mode de gestion</h1>
-      <p class="lead">{{ produit === 'PER' ? 'Plan d’épargne retraite' : 'Assurance vie' }} : changer de mode ou de profil est gratuit.</p>
+      <p class="lead">{{ produit() === 'PER' ? 'Plan d’épargne retraite' : 'Assurance vie' }} : changer de mode ou de profil est gratuit.</p>
+      @if (donnees()?.contrat; as c) {
+        <p class="contrat" data-test="contrat"><strong>{{ nomContrat({ produit: produit(), numeroContrat: c.numeroContrat, ouvertLe: c.ouvertLe }) }}</strong></p>
+      }
 
       @if (message()) {
         <p class="succes" role="status">{{ message() }}</p>
@@ -45,6 +49,20 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
       @switch (etat()) {
         @case ('chargement') {
           <p>Chargement…</p>
+        }
+        @case ('choix') {
+          <section class="carte" data-test="choix-contrat">
+            <h2>Quel contrat voulez-vous gérer ?</h2>
+            <ul class="contrats">
+              @for (c of contrats(); track c.numeroContrat) {
+                <li><a class="btn o" routerLink="/gestion" [queryParams]="{ produit: c.produit, contrat: c.numeroContrat }">{{ nomContrat(c) }}</a></li>
+              }
+            </ul>
+          </section>
+        }
+        @case ('refuse') {
+          <p class="erreur" role="alert" data-test="refus">Ce contrat n’est pas accessible.</p>
+          <p><a routerLink="/espace" fragment="contrats">Revenir à mes contrats</a></p>
         }
         @case ('indisponible') {
           <p class="erreur" role="alert">Le choix du mode de gestion est momentanément indisponible. Réessayez plus tard.</p>
@@ -73,10 +91,10 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
               <app-cartes-gestion [(mode)]="mode" [(profil)]="profil" [profilInvestisseur]="donnees()!.profilInvestisseur" [mandat]="donnees()!.mandat">
                 @if (mode() === 'LIBRE') {
                   <!-- Lot 5 : en gestion libre, la cliente choisit ses supports (lot 6). -->
-                  <p data-test="vers-supports"><a routerLink="/supports" [queryParams]="{ produit }">Choisir mes supports</a></p>
+                  <p data-test="vers-supports"><a routerLink="/supports" [queryParams]="{ produit: produit() }">Choisir mes supports</a></p>
                 }
               </app-cartes-gestion>
-              @if (produit === 'AV' && mode() === 'PILOTEE' && contrat.mode !== 'PILOTEE' && contrat.encoursNonCote > 0) {
+              @if (produit() === 'AV' && mode() === 'PILOTEE' && contrat.mode !== 'PILOTEE' && contrat.encoursNonCote > 0) {
                 <p class="mandat" data-test="non-cotes">Vos supports non cotés ({{ euros(contrat.encoursNonCote) }}) restent dans votre contrat et ne sont pas gérés par la gestion pilotée.</p>
               }
               <button class="btn p" type="submit" data-test="valider" [disabled]="envoi() || inchange()">Valider mon choix</button>
@@ -85,7 +103,7 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
             @if (contrat.mode === 'PILOTEE') {
               <section class="carte" data-test="allocation">
                 <h2>Ma répartition en gestion pilotée</h2>
-                @if (produit === 'PER') {
+                @if (produit() === 'PER') {
                   <p>
                     @if (contrat.contraintes.horizonAnnees !== null) {
                       À {{ contrat.contraintes.horizonAnnees }} an(s) de votre retraite :
@@ -141,8 +159,8 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
             </section>
           } @else {
             <section class="carte" data-test="sans-contrat">
-              <p>Vous n’avez pas encore de contrat {{ nomCourt }}. Vous choisirez votre mode de gestion pendant la souscription ; vous pourrez ensuite en changer ici.</p>
-              <a class="btn p" data-test="souscrire" routerLink="/produit" [queryParams]="{ produit }">{{ produit === 'PER' ? 'Souscrire mon PER' : 'Souscrire mon assurance vie' }}</a>
+              <p>Vous n’avez pas encore de contrat {{ produit() === 'PER' ? 'PER' : 'd’assurance vie' }}. Vous choisirez votre mode de gestion pendant la souscription ; vous pourrez ensuite en changer ici.</p>
+              <a class="btn p" data-test="souscrire" routerLink="/produit" [queryParams]="{ produit: produit() }">{{ produit() === 'PER' ? 'Souscrire mon PER' : 'Souscrire mon assurance vie' }}</a>
             </section>
           }
         }
@@ -156,15 +174,17 @@ const pourcent = (valeur: number) => `${String(valeur).replace('.', ',')} %`;
     .mandat p { margin: 0 0 4px; }
     .badge { margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: #fff4e5; color: #8a4b00; font-size: 12px; font-weight: 700; white-space: nowrap; }
     .versement { margin-top: 12px; }
+    .contrats { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+    .contrats .btn { white-space: normal; }
     .annonce { margin: -4px 0 12px; line-height: 1.6; color: #5d6887; }
   `,
 })
 export class GestionPage {
   private readonly service = inject(GestionService);
-  protected readonly produit: Produit =
-    inject(ActivatedRoute).snapshot.queryParamMap.get('produit') === 'PER' ? 'PER' : 'AV';
-  protected readonly nomProduit = this.produit === 'PER' ? 'le PER' : 'l’assurance vie';
-  protected readonly nomCourt = this.produit === 'PER' ? 'PER' : 'd’assurance vie';
+  private readonly adresse = inject(ActivatedRoute).snapshot.queryParamMap;
+  protected readonly produit = signal<Produit>(this.adresse.get('produit') === 'PER' ? 'PER' : 'AV');
+  protected readonly contrats = signal<LigneContrat[]>([]);
+  protected readonly nomContrat = nomContrat;
   protected readonly etat = signal<Etat>('chargement');
   protected readonly donnees = signal<EtatGestion | null>(null);
   protected readonly mode = signal<ModeGestion>('PILOTEE');
@@ -183,12 +203,32 @@ export class GestionPage {
   protected readonly date = afficherDate;
 
   constructor() {
-    this.service.etat(this.produit).subscribe({
+    const contrat = this.adresse.get('contrat');
+    if (contrat) {
+      this.ouvrir(this.service.etat(contrat));
+      return;
+    }
+    this.service.contrats().subscribe({
+      next: (tous) => {
+        const contrats = tous.filter((c) => c.produit === this.produit());
+        if (contrats.length > 1) {
+          this.contrats.set(contrats);
+          this.etat.set('choix');
+        } else {
+          this.ouvrir(contrats.length ? this.service.etat(contrats[0].numeroContrat) : this.service.sansContrat(this.produit()));
+        }
+      },
+      error: () => this.etat.set('indisponible'),
+    });
+  }
+
+  private ouvrir(lecture: Observable<EtatGestion>): void {
+    lecture.subscribe({
       next: (donnees) => {
         this.afficher(donnees);
         this.etat.set('affiche');
       },
-      error: () => this.etat.set('indisponible'),
+      error: (refus: HttpErrorResponse) => this.etat.set(refus.status === 404 ? 'refuse' : 'indisponible'),
     });
   }
 
@@ -202,17 +242,17 @@ export class GestionPage {
 
   protected valider(event: Event): void {
     event.preventDefault();
-    const contrat = this.donnees()?.contrat;
-    const avant = contrat?.mode;
+    const contrat = this.donnees()!.contrat!;
+    const avant = contrat.mode;
     const vers = this.mode();
-    let texte = 'Votre choix est enregistré, sans frais.';
+    let texte = `Votre choix est enregistré, sans frais, sur le contrat n° ${contrat.numeroContrat}.`;
     if (avant === 'MANDAT' && vers !== 'MANDAT') {
       texte = 'Votre sortie du mandat est enregistrée, sans préavis ni frais.';
     }
     // CU-544 règle 6 : passage en pilotée ou changement de profil en pilotée → rééquilibrage annoncé, pas immédiat.
-    const reequilibre = vers === 'PILOTEE' && (avant !== 'PILOTEE' || this.profil() !== contrat?.profil);
+    const reequilibre = vers === 'PILOTEE' && (avant !== 'PILOTEE' || this.profil() !== contrat.profil);
     // CU-460 : en gestion libre, le profil (champ masqué) n'est pas envoyé.
-    this.envoyer(this.service.choisir(this.produit, vers, vers === 'LIBRE' ? null : this.profil()), texte,
+    this.envoyer(this.service.choisir(contrat.numeroContrat, vers, vers === 'LIBRE' ? null : this.profil()), texte,
       reequilibre ? ANNONCE_REEQUILIBRAGE : '');
   }
 
@@ -243,6 +283,7 @@ export class GestionPage {
 
   private afficher(donnees: EtatGestion): void {
     this.donnees.set(donnees);
+    this.produit.set(donnees.produit);
     if (donnees.contrat) {
       this.mode.set(donnees.contrat.mode);
       this.profil.set(donnees.contrat.profil);

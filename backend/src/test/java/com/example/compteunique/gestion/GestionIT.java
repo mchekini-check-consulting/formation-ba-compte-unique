@@ -65,7 +65,7 @@ class GestionIT {
 
 		UUID cliente = UUID.randomUUID();
 		ContratGestion contrat = gestion.initialiser("PER-TEST-IT000001", cliente, Produit.PER, 2041, "DYNAMIQUE");
-		assertThat(contrats.findByCustomerIdAndProduit(cliente, Produit.PER)).get().satisfies(c -> {
+		assertThat(contrats.findByNumeroContrat(contrat.getNumeroContrat())).get().satisfies(c -> {
 			assertThat(c.getMode()).isEqualTo(ModeGestion.PILOTEE);
 			assertThat(c.getProfil()).isEqualTo(ProfilGestion.EQUILIBRE);
 			assertThat(c.getAnneeDepartRetraite()).isEqualTo(2041);

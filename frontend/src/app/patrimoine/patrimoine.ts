@@ -18,6 +18,8 @@ export interface ProduitPatrimoine {
   finRetractation: string | null;
   mensualite: number | null;
   prochaineEcheance: string | null;
+  /** CU-706 : ouverture du contrat (PER, assurance vie). */
+  ouvertLe: string | null;
 }
 
 export interface Rubrique {

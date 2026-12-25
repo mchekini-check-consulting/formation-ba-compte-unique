@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -42,6 +43,7 @@ import com.example.compteunique.fiscalite.Fiscalite.Estimation;
 import com.example.compteunique.fiscalite.Fiscalite.Origine;
 import com.example.compteunique.fonctionnalites.Fonctionnalites;
 import com.example.compteunique.gestion.ModeDeGestion;
+import com.example.compteunique.gestion.ModeDeGestion.LigneContrat;
 import com.example.compteunique.gestion.ModeGestion;
 import com.example.compteunique.gestion.ProfilGestion;
 import com.example.compteunique.logging.Activite;
@@ -99,8 +101,10 @@ public class SouscriptionService {
 	static final String ORIGINE_REQUISE = "Indiquez l'origine des fonds.";
 	static final String PRECISION_REQUISE = "Précisez l'origine des fonds (200 caractères au plus).";
 	static final String SOLDE_INSUFFISANT = "Solde de votre compte courant insuffisant";
-	static final Map<Produit, String> DEJA_SOUSCRIT = Map.of(Produit.PER, "Vous avez déjà un PER.", Produit.AV,
-			"Vous avez déjà une assurance vie.");
+	static final String ABANDONNEE = "Cette souscription a été abandonnée. Aucun contrat n'est créé et rien n'est débité.";
+	static final String ABANDON_IMPOSSIBLE = "Vous ne pouvez pas abandonner cette souscription : une vérification est en "
+			+ "cours ou n'a pas abouti.";
+	static final String DEJA_SIGNEE = "Cette souscription est déjà signée : votre contrat est ouvert.";
 	static final String VERSEMENT_REQUIS = "Indiquez d'abord votre premier versement.";
 	static final String CODE_REQUIS = "Demandez un code pour signer.";
 	/** CU-539 (PO 03/12/2026) : conditions changées depuis l'affichage du récapitulatif. */
@@ -125,7 +129,8 @@ public class SouscriptionService {
 			Map.entry(CODE_REQUIS, "CODE_NON_DEMANDE"), Map.entry(ESTIMATION_CHANGEE, "ESTIMATION_CHANGEE"),
 			Map.entry(FRAIS_MIS_A_JOUR, "FRAIS_MIS_A_JOUR"),
 			Map.entry(GESTION_CHANGEE, "REPARTITION_CHANGEE"), Map.entry(CODE_EXPIRE, "CODE_EXPIRE"),
-			Map.entry(CODE_INCORRECT, "CODE_SMS_FAUX"));
+			Map.entry(CODE_INCORRECT, "CODE_SMS_FAUX"), Map.entry(ABANDONNEE, "SOUSCRIPTION_ABANDONNEE"),
+			Map.entry(ABANDON_IMPOSSIBLE, "CONTROLE_NON_ABOUTI"), Map.entry(DEJA_SIGNEE, "DEJA_SIGNEE"));
 
 	private static final Map<Produit, String> NOMS = Map.of(Produit.PER, "PER", Produit.AV, "assurance vie");
 	private static final DateTimeFormatter HEURE = DateTimeFormatter.ofPattern("H 'h' mm", Locale.FRENCH);
@@ -134,8 +139,8 @@ public class SouscriptionService {
 		VERSEMENT, SIGNATURE, SIGNEE
 	}
 
-	/** Souscription dont la cliente demande le code de signature. */
-	record DemandeSignature(UUID cliente, Long souscriptionId) {
+	/** Souscription à contrôler ; porteeDesSupports : {@link GestionAvantSignature#porteeDesSupports}. */
+	record DemandeSignature(UUID cliente, Long souscriptionId, Long porteeDesSupports) {
 	}
 
 	/** Versions affichées au récapitulatif : conditions tarifaires (CU-539), gestion et répartition (CU-528). */
@@ -150,13 +155,15 @@ public class SouscriptionService {
 	/**
 	 * État du parcours, pour reprendre au même endroit ; CU-539 : frais du contrat montrés avant la signature. CU-343 :
 	 * texteClause : clause standard choisie ; clauseStandard : proposée, vide si les trois choix ne sont pas ouverts.
+	 * CU-705 : souscriptionId et commenceeLe : souscription en cours ; contrats : ceux de ce produit déjà ouverts. L'étape
+	 * SIGNEE n'est renvoyée que par la signature, pour le contrat qu'elle vient de créer.
 	 */
 	public record Etat(Produit produit, Statut profil, Etape etape, BigDecimal minimum, BigDecimal montant,
 			String origineFonds, String originePrecision, List<Beneficiaire> beneficiaires, OffsetDateTime codeEnvoyeLe,
 			OffsetDateTime bloqueeJusquAu, String numeroContrat, boolean documentsLus, ProfilGestion profilGestionParDefaut,
 			String statutControle, String messageControle, List<FraisAffiche> frais, String versionConditions,
 			Estimation estimationFiscale, GestionAvantSignature.Vue gestion, TypeClause typeClause, String texteClause,
-			ClauseStandard clauseStandard) {
+			ClauseStandard clauseStandard, Long souscriptionId, OffsetDateTime commenceeLe, List<LigneContrat> contrats) {
 	}
 
 	private final CompteService comptes;
@@ -204,20 +211,27 @@ public class SouscriptionService {
 	@Transactional // la lecture du profil peut enregistrer « à revalider » (CU-415)
 	public Etat etat(String jetonSession, Produit produit) {
 		Compte compte = comptes.compteCourant(jetonSession);
+		return etat(compte, produit, enCours(compte.getCustomerId(), produit));
+	}
+
+	private Optional<Souscription> enCours(UUID cliente, Produit produit) {
+		return souscriptions.findByCustomerIdAndProduitAndStatut(cliente, produit, Souscription.EN_COURS);
+	}
+
+	private Etat etat(Compte compte, Produit produit, Optional<Souscription> souscription) {
 		UUID cliente = compte.getCustomerId();
+		List<LigneContrat> contrats = gestion.contratsDe(cliente).stream().filter(c -> c.produit() == produit).toList();
 		Statut profil = profils.statut(cliente);
 		boolean documentsLus = documentsLus(cliente, produit);
 		// Lot 5 : profil de la gestion pilotée par défaut (règle de PER-07 / AV-07, module Gestion).
 		Optional<ProfilKyc> kyc = profils.profilValide(cliente);
 		ProfilGestion parDefaut = kyc.map(ProfilKyc::getProfilInvestisseur)
 				.map(gestion::profilParDefaut).orElse(null);
-		Optional<Souscription> souscription = souscriptions.findByCustomerIdAndProduit(cliente, produit);
 		if (souscription.isEmpty()) {
-			String contratExistant = contratExistant(cliente, produit);
-			return new Etat(produit, profil, contratExistant == null ? Etape.VERSEMENT : Etape.SIGNEE, MINIMUM, null,
-					null, null, List.of(), null, null, contratExistant, documentsLus, parDefaut, null, null,
+			return new Etat(produit, profil, Etape.VERSEMENT, MINIMUM, null,
+					null, null, List.of(), null, null, null, documentsLus, parDefaut, null, null,
 					tarifs.fraisASouscrire(produit, typesDeFrais(null)), tarifs.versionASouscrire(produit), null, null,
-					TypeClause.AUCUN, null, clauseProposee());
+					TypeClause.AUCUN, null, clauseProposee(), null, null, contrats);
 		}
 		Souscription s = souscription.get();
 		Clause clause = clause(s);
@@ -228,7 +242,7 @@ public class SouscriptionService {
 				controle.map(v -> v.statut().name()).orElse(null), controle.map(Verdict::message).orElse(null),
 				tarifs.fraisASouscrire(produit, typesDeFrais(s.getModeGestion())), tarifs.versionASouscrire(produit),
 				estimationFiscale(compte, s), gestionChoisie.vue(s, kyc), clause.type(),
-				ClauseStandard.texte(clause.versionTexte()), clauseProposee());
+				ClauseStandard.texte(clause.versionTexte()), clauseProposee(), s.getId(), s.getCreeLe(), contrats);
 	}
 
 	/** CU-528 : frais du mode choisi ; mandat : taux tout compris ; surcoût seulement en gestion pilotée (défaut). */
@@ -292,10 +306,8 @@ public class SouscriptionService {
 		if (centimes(montant) > compte.getSoldeCentimes()) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, SOLDE_INSUFFISANT);
 		}
-		Optional<Souscription> existante = souscriptions.findWithLockByCustomerIdAndProduit(cliente, produit);
-		if (existante.map(Souscription::estSignee).orElse(false) || contratExistant(cliente, produit) != null) {
-			throw new DemandeRefusee(HttpStatus.CONFLICT, DEJA_SOUSCRIT.get(produit));
-		}
+		souscriptions.verrouillerCliente(cliente.toString());
+		Optional<Souscription> existante = enCoursVerrouillee(cliente, produit);
 		if (existante.isPresent()) {
 			Souscription s = existante.get();
 			boolean inchangee = s.memeVersement(montant, origine, precision) && clause(s).memeQue(clause);
@@ -307,10 +319,57 @@ public class SouscriptionService {
 			}
 		}
 		// CU-521 : le montant et l'origine sont renseignés avant le premier enregistrement (colonnes obligatoires).
-		Souscription souscription = existante.orElseGet(() -> new Souscription(cliente, produit, maintenant()));
+		Souscription souscription = existante.orElseGet(() -> nouvelle(cliente, produit));
 		souscription.versement(montant, origine, precision);
 		enregistrer(souscriptions.saveAndFlush(souscription), clause);
+		if (existante.isEmpty()) {
+			documents.rattacher(cliente, documentsDe(produit), souscription.getId());
+		}
 		return etat(jetonSession, produit);
+	}
+
+	/** CU-705 : après un abandon, les codes erronés et le blocage de 30 minutes continuent. */
+	private Souscription nouvelle(UUID cliente, Produit produit) {
+		Souscription souscription = new Souscription(cliente, produit, maintenant());
+		souscriptions.findFirstByCustomerIdAndProduitOrderByIdDesc(cliente, produit).filter(Souscription::estAbandonnee)
+				.ifPresent(souscription::reprendreBlocage);
+		return souscription;
+	}
+
+	/**
+	 * CU-705 : abandon d'une souscription non signée ; rien n'est débité. Refusé tant qu'un contrôle de conformité
+	 * (souscription ou supports) est en attente, bloqué ou refusé. Gardés : dates, montant, origine des fonds, gestion,
+	 * codes erronés, blocage, contrôles et lectures ; effacés : bénéficiaires, précision libre et code SMS.
+	 */
+	@Transactional
+	@LogMetier(message = "souscription abandonnée", messageEchec = "abandon de souscription refusé")
+	public Etat abandonner(String jetonSession, Produit produit, Long souscriptionId) {
+		Activite.produit(produit);
+		try {
+			Compte compte = comptes.compteCourant(jetonSession);
+			UUID cliente = compte.getCustomerId();
+			Activite.cliente(cliente);
+			Souscription souscription = deLaCliente(cliente, produit, souscriptionId);
+			if (souscription.estSignee()) {
+				throw new DemandeRefusee(HttpStatus.CONFLICT, DEJA_SIGNEE);
+			}
+			if (souscription.estAbandonnee()) {
+				Activite.sansLigne();
+				return etat(jetonSession, produit);
+			}
+			if (Stream.of(conformite.etatSouscription(souscriptionId),
+					conformite.etatProposition(cliente, produit, gestionChoisie.porteeDesSupports(souscription)))
+					.anyMatch(controle -> controle.map(Verdict::message).isPresent())) {
+				throw new DemandeRefusee(HttpStatus.CONFLICT, ABANDON_IMPOSSIBLE);
+			}
+			souscription.abandonner(maintenant());
+			clauses.supprimer(souscriptionId);
+			documents.servir(cliente, documentsDe(produit), souscriptionId);
+			return etat(jetonSession, produit);
+		} catch (RuntimeException refus) {
+			Activite.motifSiAbsent(motif(refus));
+			throw refus;
+		}
 	}
 
 	private void enregistrer(Souscription souscription, Clause clause) {
@@ -377,7 +436,7 @@ public class SouscriptionService {
 		UUID cliente = comptes.compteCourant(jetonSession).getCustomerId();
 		Souscription souscription = enCoursAvecVersement(cliente, produit);
 		conformite.refuserPendantAttente(souscription.getId());
-		return new DemandeSignature(cliente, souscription.getId());
+		return new DemandeSignature(cliente, souscription.getId(), gestionChoisie.porteeDesSupports(souscription));
 	}
 
 	/**
@@ -409,7 +468,14 @@ public class SouscriptionService {
 		refuserSiBloquee(souscription, maintenant());
 		exigerClausePermise(souscription);
 		gestionChoisie.proposer(souscription, exigerProfilValide(cliente));
-		return new DemandeSignature(cliente, souscription.getId());
+		return new DemandeSignature(cliente, souscription.getId(), gestionChoisie.porteeDesSupports(souscription));
+	}
+
+	/** CU-705 : contrôle à utiliser pour la liste des supports du tunnel ; vide : celui du produit. */
+	@Transactional(readOnly = true)
+	public Long porteeDesSupports(String jetonSession, Produit produit) {
+		return enCours(comptes.compteCourant(jetonSession).getCustomerId(), produit)
+				.map(gestionChoisie::porteeDesSupports).orElse(null);
 	}
 
 	/** Envoie un code de signature par SMS (nouveau code après expiration ou erreur), sauf pendant un blocage. */
@@ -427,13 +493,14 @@ public class SouscriptionService {
 
 	/**
 	 * Signature : code correct dans les 5 minutes → débit, contrat et versement ; sinon le refus (code erroné, expiré,
-	 * blocage) est enregistré et la cliente peut demander un nouveau code.
+	 * blocage) est enregistré et la cliente peut demander un nouveau code. CU-705 : un second envoi de la même signature
+	 * (double clic) attend le premier, puis reçoit la même confirmation : un seul contrat, un seul débit.
 	 */
 	@Transactional(noRollbackFor = DemandeRefusee.class)
 	@LogMetier(message = "contrat souscrit", messageEchec = "souscription refusée")
-	public Etat signer(String jetonSession, Produit produit, String code, VersionsVues vues) {
+	public Etat signer(String jetonSession, Produit produit, Long souscriptionId, String code, VersionsVues vues) {
 		try {
-			return signerControle(jetonSession, produit, code, vues);
+			return signerControle(jetonSession, produit, souscriptionId, code, vues);
 		} catch (RuntimeException refus) {
 			Activite.motifSiAbsent(motif(refus));
 			throw refus;
@@ -458,18 +525,23 @@ public class SouscriptionService {
 		if (MESSAGE_MINIMUM.containsValue(message)) {
 			return "MONTANT_SOUS_MINIMUM";
 		}
-		if (DEJA_SOUSCRIT.containsValue(message)) {
-			return "DEJA_SOUSCRIT";
-		}
 		return MOTIFS.getOrDefault(message, Clause.MOTIFS.getOrDefault(message, AUTRE));
 	}
 
-	private Etat signerControle(String jetonSession, Produit produit, String code, VersionsVues vues) {
+	private Etat signerControle(String jetonSession, Produit produit, Long souscriptionId, String code,
+			VersionsVues vues) {
 		Compte compte = comptes.compteCourant(jetonSession);
 		UUID cliente = compte.getCustomerId();
 		Activite.cliente(cliente);
 		Activite.produit(produit);
-		Souscription souscription = enCoursAvecVersement(cliente, produit);
+		Souscription souscription = deLaCliente(cliente, produit, souscriptionId);
+		if (souscription.estSignee()) {
+			Activite.sansLigne();
+			return etat(compte, produit, Optional.of(souscription));
+		}
+		if (souscription.estAbandonnee()) {
+			throw new DemandeRefusee(HttpStatus.CONFLICT, ABANDONNEE);
+		}
 		OffsetDateTime maintenant = maintenant();
 		refuserSiBloquee(souscription, maintenant);
 		exigerClausePermise(souscription);
@@ -534,7 +606,8 @@ public class SouscriptionService {
 			fiscalite.signer(Origine.SOUSCRIPTION, souscription.getId().toString(), numero);
 		}
 		souscription.signer(numero, maintenant);
-		return etat(jetonSession, produit);
+		documents.servir(cliente, documentsDe(produit), souscription.getId());
+		return etat(compte, produit, Optional.of(souscription));
 	}
 
 	/**
@@ -596,22 +669,28 @@ public class SouscriptionService {
 	}
 
 	private Souscription enCoursAvecVersement(UUID cliente, Produit produit) {
-		Souscription souscription = souscriptions.findWithLockByCustomerIdAndProduit(cliente, produit)
+		return enCoursVerrouillee(cliente, produit)
 				.orElseThrow(() -> new DemandeRefusee(HttpStatus.CONFLICT, VERSEMENT_REQUIS));
-		if (souscription.estSignee()) {
-			throw new DemandeRefusee(HttpStatus.CONFLICT, DEJA_SOUSCRIT.get(produit));
-		}
-		return souscription;
 	}
 
-	/** Contrat déjà ouvert pour ce produit (par exemple un contrat de test du module Gestion), vide sinon. */
-	private String contratExistant(UUID cliente, Produit produit) {
-		return gestion.numeroContrat(cliente, produit).orElse(null);
+	private Optional<Souscription> enCoursVerrouillee(UUID cliente, Produit produit) {
+		return souscriptions.findWithLockByCustomerIdAndProduitAndStatut(cliente, produit, Souscription.EN_COURS);
+	}
+
+	/** Souscription désignée par l'écran, verrouillée ; inconnue ou d'une autre cliente : même refus. */
+	private Souscription deLaCliente(UUID cliente, Produit produit, Long id) {
+		return Optional.ofNullable(id).flatMap(souscriptions::findWithLockById)
+				.filter(s -> s.getCustomerId().equals(cliente) && s.getProduit() == produit)
+				.orElseThrow(() -> new DemandeRefusee(HttpStatus.CONFLICT, VERSEMENT_REQUIS));
+	}
+
+	private static DocumentsProduits.Produit documentsDe(Produit produit) {
+		return DocumentsProduits.Produit.valueOf(produit.name());
 	}
 
 	/** PER-02 / AV-02 : les deux documents du produit ouverts et cochés (fonction publique du module Découverte). */
 	private boolean documentsLus(UUID cliente, Produit produit) {
-		return documents.peutContinuer(cliente, DocumentsProduits.Produit.valueOf(produit.name()));
+		return documents.peutContinuer(cliente, documentsDe(produit));
 	}
 
 	private void exigerDocumentsLus(UUID cliente, Produit produit) {

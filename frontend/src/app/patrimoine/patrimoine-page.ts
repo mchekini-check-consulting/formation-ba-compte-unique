@@ -1,5 +1,6 @@
 import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
+import { ouvertLe } from '../gestion/gestion';
 import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { jourMois, montant } from '../suivi/suivi';
@@ -116,7 +117,7 @@ export const COULEURS: Record<Categorie, string> = {
       <ng-template #ligne let-p>
         <span class="nom">
           <b>{{ libelle(p) }}</b>
-          <span class="ref">{{ p.reference }}</span>
+          <span class="ref">{{ p.reference }}@if (p.ouvertLe) {<span data-test="ouverture">, {{ ouvertLe(p.type, p.ouvertLe) }}</span>}</span>
         </span>
         <span class="valeur">
           <b data-test="montant">{{ montant(p.montant) }}</b>
@@ -184,6 +185,7 @@ export class PatrimoinePage {
   protected readonly totalIndisponible = TOTAL_INDISPONIBLE;
   protected readonly montant = montant;
   protected readonly jourMois = jourMois;
+  protected readonly ouvertLe = ouvertLe;
   protected readonly ancre = ancre;
   protected readonly lien = lienDetail;
   protected readonly libelleLien = libelleLien;

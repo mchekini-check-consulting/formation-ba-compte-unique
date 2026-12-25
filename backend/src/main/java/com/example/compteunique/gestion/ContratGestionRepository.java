@@ -9,16 +9,9 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 
-import com.example.compteunique.catalogue.CatalogueService.Produit;
-
 interface ContratGestionRepository extends JpaRepository<ContratGestion, Long> {
 
-	Optional<ContratGestion> findByCustomerIdAndProduit(UUID customerId, Produit produit);
-
 	/** Verrou pendant un changement de mode : deux choix simultanés ne se mélangent pas. */
-	@Lock(LockModeType.PESSIMISTIC_WRITE)
-	Optional<ContratGestion> findWithLockByCustomerIdAndProduit(UUID customerId, Produit produit);
-
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<ContratGestion> findWithLockByNumeroContrat(String numeroContrat);
 
@@ -30,7 +23,7 @@ interface ContratGestionRepository extends JpaRepository<ContratGestion, Long> {
 
 	List<ContratGestion> findByModeOrderByNumeroContrat(ModeGestion mode);
 
-	/** Lot 4 : contrats PER et assurance vie de la cliente, pour leurs lignes dans l'espace. */
-	List<ContratGestion> findByCustomerIdOrderByProduit(UUID customerId);
+	/** Lot 4 : contrats PER et assurance vie de la cliente, du plus ancien au plus récent pour un même produit. */
+	List<ContratGestion> findByCustomerIdOrderByProduitAscIdAsc(UUID customerId);
 
 }

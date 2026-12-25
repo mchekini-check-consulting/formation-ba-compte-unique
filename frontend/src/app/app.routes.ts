@@ -172,35 +172,35 @@ const PAGES_DE_L_ESPACE: Routes = [
       garderProduit: true,
     }),
   },
-  // CU-314 / CU-338 : choisir son mode de gestion (libre, pilotée, sous mandat) (?produit=PER|AV).
+  // CU-314 / CU-338 : choisir son mode de gestion (libre, pilotée, sous mandat) (?produit=PER|AV, &contrat=<numéro> : CU-706).
   {
     path: 'gestion',
     loadComponent: () => import('./gestion/gestion-page').then((m) => m.GestionPage),
-    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Mon mode de gestion', retour: EPARGNE }), recreerSi: 'produit' },
+    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Mon mode de gestion', retour: EPARGNE }), recreerSi: ['produit', 'contrat'] },
   },
   // AV-03 (CU-332) / PER-05 (CU-350) : verser sur son contrat (?contrat=<numéro> ; sans contrat : choix du contrat).
   {
     path: 'versement-libre',
     loadComponent: () => import('./versement-libre/versement-libre-page').then((m) => m.VersementLibrePage),
-    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Verser sur mon contrat', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }), recreerSi: 'contrat' },
+    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Verser sur mon contrat', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }), recreerSi: ['contrat'] },
   },
   // AV-08 (CU-339) / PER-12 (CU-319) : arbitrer sur son contrat (?contrat=<numéro>), bouton « Arbitrer » de l'espace.
   {
     path: 'arbitrage',
     loadComponent: () => import('./arbitrage/arbitrage-page').then((m) => m.ArbitragePage),
-    data: ariane({ rubrique: 'Épargne et placements', page: 'Arbitrer', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }),
+    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Arbitrer', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }), recreerSi: ['contrat'] },
   },
   // AV-11 (CU-340) : rachat partiel d'une assurance vie, /rachat?contrat=<numéro>, ouvert depuis la ligne du contrat.
   {
     path: 'rachat',
     loadComponent: () => import('./rachat/rachat-page').then((m) => m.RachatPage),
-    data: ariane({ rubrique: 'Épargne et placements', page: 'Racheter', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }),
+    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Racheter', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }), recreerSi: ['contrat'] },
   },
   // CU-343 / CU-620 : bénéficiaires en cas de décès d'un contrat (?contrat=<numéro>), ouvert depuis la ligne du contrat.
   {
     path: 'beneficiaires-deces',
     loadComponent: () => import('./clause-deces/beneficiaires-deces-page').then((m) => m.BeneficiairesDecesPage),
-    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Bénéficiaires en cas de décès', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }), recreerSi: 'contrat' },
+    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Bénéficiaires en cas de décès', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }), recreerSi: ['contrat'] },
   },
   // CU-34 : copie d'un document signé, bouton « Consulter » de « Mes documents ».
   {
@@ -262,7 +262,7 @@ const PAGES_DE_L_ESPACE: Routes = [
   {
     path: 'suivi',
     loadComponent: () => import('./suivi/suivi-page').then((m) => m.SuiviPage),
-    data: ariane({ rubrique: 'Mes comptes et contrats', page: 'Suivre mon contrat', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }),
+    data: { ...ariane({ rubrique: 'Mes comptes et contrats', page: 'Suivre mon contrat', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }), recreerSi: ['contrat'] },
   },
 ];
 

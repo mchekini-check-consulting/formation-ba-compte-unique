@@ -37,21 +37,21 @@ class ConsultationDocumentIT {
 		ConsultationDocument derniere = consultations
 				.save(new ConsultationDocument(cliente, Produit.PER, Document.DIC, "DIC-PER-2026-11", le.plusMinutes(1)));
 
-		assertThat(consultations.existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNull(cliente,
+		assertThat(consultations.existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNull(cliente,
 				Produit.PER, Document.DIC, "DIC-PER-2026-11")).isFalse();
 
 		derniere.cocher(le.plusMinutes(2));
 		consultations.save(derniere);
 
-		assertThat(consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentOrderByIdDesc(cliente,
+		assertThat(consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndServieLeIsNullOrderByIdDesc(cliente,
 				Produit.PER, Document.DIC, "DIC-PER-2026-11")).get().satisfies(c -> {
 					assertThat(c.getOuvertLe().toInstant()).isEqualTo(le.plusMinutes(1).toInstant());
 					assertThat(c.getCocheLe().toInstant()).isEqualTo(le.plusMinutes(2).toInstant());
 				});
-		assertThat(consultations.existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNull(cliente,
+		assertThat(consultations.existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNull(cliente,
 				Produit.PER, Document.DIC, "DIC-PER-2026-11")).isTrue();
 		// Une autre version du document n'est pas lue.
-		assertThat(consultations.existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNull(cliente,
+		assertThat(consultations.existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNull(cliente,
 				Produit.PER, Document.DIC, "DIC-PER-2027-01")).isFalse();
 	}
 

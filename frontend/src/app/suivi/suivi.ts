@@ -63,6 +63,7 @@ export type TypeFrais = 'UNITES_DE_COMPTE' | 'FONDS_EUROS' | 'GESTION_PILOTEE' |
 
 export interface DetailContrat {
   numeroContrat: string;
+  ouvertLe: string;
   produit: Produit;
   mode: ModeGestion;
   profil: ProfilGestion;

@@ -113,14 +113,6 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
     navigate.mockRestore();
   });
 
-  it('contrat déjà signé : affiché même si les documents ne sont plus à lire', async () => {
-    const navigate = vi.spyOn(Router.prototype, 'navigate');
-    const { page } = await ouvrirPage(etat({ etape: 'SIGNEE', numeroContrat: 'PER-1', documentsLus: false }));
-    expect(navigate).not.toHaveBeenCalled();
-    expect(page.querySelector('[data-test="signee"]')).not.toBeNull();
-    navigate.mockRestore();
-  });
-
   it('PER : « Continuer » désactivé sous 100 € (avec le message), sans origine, ou « autre » sans précision ; pas de clause', async () => {
     const { http, page, rafraichir, base } = await ouvrirPage(etat());
     expect(page.querySelector('h1')?.textContent).toBe('Souscrire mon PER');
@@ -332,10 +324,10 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
   });
 
   it('code reçu puis signé : le contrat est ouvert, avec un lien vers la gestion du produit', async () => {
-    const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ produit: 'AV' }), 'AV');
+    const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ produit: 'AV', souscriptionId: 7 }), 'AV');
     expect(page.querySelector('[data-test="formulaire-code"]')).toBeNull();
     bouton(page, 'code').click();
-    http.expectOne(`${base}/code`).flush(enSignature({ produit: 'AV', codeEnvoyeLe: '2026-11-27T10:00:00+01:00' }));
+    http.expectOne(`${base}/code`).flush(enSignature({ produit: 'AV', souscriptionId: 7, codeEnvoyeLe: '2026-11-27T10:00:00+01:00' }));
     await rafraichir();
     expect(page.querySelector('.succes')?.textContent).toContain('envoyé par SMS');
     expect(bouton(page, 'code').textContent).toContain('nouveau code');
@@ -344,7 +336,7 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
     await rafraichir();
     page.querySelector<HTMLFormElement>('[data-test="formulaire-code"]')!.dispatchEvent(new Event('submit'));
     const signature = http.expectOne(`${base}/signature`);
-    expect(signature.request.body).toEqual({ code: '123456', versionConditions: undefined, versionGestion: undefined });
+    expect(signature.request.body).toEqual({ souscriptionId: 7, code: '123456', versionConditions: undefined, versionGestion: undefined });
     signature.flush(etat({ produit: 'AV', etape: 'SIGNEE', numeroContrat: 'AV-1A2B3C4D' }));
     await rafraichir();
     expect(page.querySelector('[data-test="signee"]')?.textContent).toContain('AV-1A2B3C4D');
@@ -465,12 +457,6 @@ describe('SouscriptionPage (CU-312, CU-330)', () => {
     http.expectOne(`${base}/versement`).flush(null, { status: 500, statusText: 'Erreur' });
     await rafraichir();
     expect(page.querySelector('[role="alert"]')?.textContent).toContain('n’a pas pu être enregistrée');
-  });
-
-  it('contrat déjà souscrit : numéro du contrat affiché', async () => {
-    const { page } = await ouvrirPage(etat({ etape: 'SIGNEE', numeroContrat: 'PER-TEST-1' }));
-    expect(page.querySelector('[data-test="signee"]')?.textContent).toContain('PER-TEST-1');
-    expect(page.querySelector('[data-test="signee"]')?.textContent).not.toContain('gestion pilotée');
   });
 
   it('CU-503 / CU-515 : cliente PPE : aucun code envoyé, message « en cours de validation », plus de bouton', async () => {
@@ -803,5 +789,135 @@ describe('SouscriptionPage : ma gestion et mes supports avant de signer (CU-528)
     const { page } = await ouvrirPage(enSignature({ gestion: gestion(), statutControle: 'ATTENTE_RESPONSABLE', messageControle: 'En cours de validation.' }));
     expect(texte(page, 'controle')).toContain('En cours de validation.');
     expect(page.querySelector('[data-test="gestion"]')).toBeNull();
+  });
+});
+
+// CU-705 : ouvrir un nouveau contrat quand la cliente en a déjà un du même produit.
+describe('SouscriptionPage : cliente qui a déjà un contrat (CU-705)', () => {
+  const ligne = (produit: Produit, numeroContrat: string) =>
+    ({ produit, numeroContrat, ouvertLe: '2026-11-27T22:30:00Z', mode: 'PILOTEE' as const, profil: 'EQUILIBRE' as const });
+  const AV1 = ligne('AV', 'AV-1');
+  const texte = (page: HTMLElement) => page.textContent!.replace(/\s+/g, ' ');
+  let navigate: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
+  });
+  afterEach(() => {
+    navigate.mockRestore();
+    effacerSimulation();
+    TestBed.inject(HttpTestingController).verify();
+  });
+
+  it('choix avant tout le reste : contrats avec numéro et date, « Verser sur mon contrat » ; jamais « Votre contrat est ouvert »', async () => {
+    const { http, page, rafraichir } = await ouvrirPage(etat({ produit: 'AV', profil: 'A_REVALIDER', documentsLus: false, contrats: [AV1, ligne('AV', 'AV-2')] }), 'AV');
+    http.match('/api/backend/fonctionnalites').forEach((r) => r.flush({ 'versement-libre': true }));
+    await rafraichir();
+    expect(page.querySelector('h1')?.textContent).toBe('Vous avez déjà 2 assurances vie');
+    expect(texte(page)).toContain('Assurance vie n° AV-1, ouverte le 27/11/2026');
+    expect(texte(page)).toContain('Vous pouvez aussi ouvrir un autre contrat. Vous relirez les documents et signerez de nouveau.');
+    expect(page.querySelectorAll('[data-fonctionnalite="versement-libre"]')).toHaveLength(2);
+    expect(texte(page)).not.toContain('Votre contrat est ouvert');
+    expect(page.querySelector('[data-test="etape"]')).toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
+
+    bouton(page, 'nouveau').click();
+    expect(navigate).toHaveBeenCalledWith(['/profil'], { replaceUrl: true });
+  });
+
+  it('un seul PER : titre au singulier ; nouveau contrat, profil valide : documents à relire', async () => {
+    const { page } = await ouvrirPage(etat({ documentsLus: false, contrats: [ligne('PER', 'PER-1')] }));
+    expect(page.querySelector('h1')?.textContent).toBe('Vous avez déjà un PER');
+    bouton(page, 'nouveau').click();
+    expect(navigate).toHaveBeenCalledWith(['/decouvrir'], { queryParams: { produit: 'PER' }, replaceUrl: true });
+  });
+
+  it('souscription non signée : reprise à son étape, sans la simulation gardée', async () => {
+    garderSimulation({ versementInitial: 10000, versementProgramme: 0, frequence: 'AUCUNE', dureeAns: 8, capital: 13868 });
+    const { page, rafraichir } = await ouvrirPage(enSignature({ produit: 'AV', souscriptionId: 7, commenceeLe: '2026-12-20T09:00:00Z', contrats: [AV1] }), 'AV');
+    expect(texte(page)).toContain('Vous avez une souscription non signée de 500,00 €, commencée le 20/12/2026.');
+    bouton(page, 'reprendre').click();
+    await rafraichir();
+    expect(page.querySelector('[data-test="signature"]')).not.toBeNull();
+    bouton(page, 'modifier').click();
+    await rafraichir();
+    expect(champ(page, 'montant').value).toBe('500');
+    expect(page.querySelector('[data-test="votre-simulation"]')).toBeNull();
+  });
+
+  it('abandon depuis le choix : confirmation, brouillon effacé, message, puis choix sans la souscription', async () => {
+    const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ produit: 'AV', souscriptionId: 7, commenceeLe: '2026-12-20T09:00:00Z', contrats: [AV1] }), 'AV');
+    TestBed.inject(BrouillonSouscription).garder('CLIENTE1', 'AV', { montant: '777', origineFonds: 'REVENUS', precision: '', typeClause: 'AUCUN', lignes: [] });
+    bouton(page, 'abandonner').click();
+    await rafraichir();
+    expect(texte(page)).toContain('Abandonner cette souscription ? Vos choix seront perdus. Rien n’a été débité.');
+    bouton(page, 'non-garder').click();
+    await rafraichir();
+    expect(page.querySelector('[data-test="confirmer-abandon"]')).toBeNull();
+
+    bouton(page, 'abandonner').click();
+    await rafraichir();
+    bouton(page, 'oui-abandonner').click();
+    const envoi = http.expectOne(`${base}/abandon`);
+    expect(envoi.request.body).toEqual({ souscriptionId: 7 });
+    envoi.flush(etat({ produit: 'AV', documentsLus: false, contrats: [AV1] }));
+    await rafraichir();
+    expect(page.querySelector('[role="status"]')?.textContent).toBe('Votre souscription est abandonnée. Rien n’a été débité.');
+    expect(bouton(page, 'nouveau')).not.toBeNull();
+    expect(TestBed.inject(BrouillonSouscription).lire('CLIENTE1', 'AV')).toBeUndefined();
+  });
+
+  it('versement rouvert, abandon, nouveau contrat : l’ancien montant ne revient jamais', async () => {
+    const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ produit: 'AV', souscriptionId: 7, commenceeLe: '2026-12-20T09:00:00Z', contrats: [AV1] }), 'AV');
+    for (const test of ['reprendre', 'modifier', 'abandonner', 'oui-abandonner']) {
+      bouton(page, test).click();
+      await rafraichir();
+    }
+    http.expectOne(`${base}/abandon`).flush(etat({ produit: 'AV', documentsLus: false, contrats: [AV1] }));
+    await rafraichir();
+    bouton(page, 'nouveau').click();
+    await rafraichir();
+    expect(TestBed.inject(BrouillonSouscription).lire('CLIENTE1', 'AV')?.montant ?? '').toBe('');
+  });
+
+  it('sans contrat : reprise directe, lien d’abandon en bas de page ; refus du serveur affiché, puis abandon accepté', async () => {
+    const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ souscriptionId: 9, contrats: [] }));
+    expect(page.querySelector('[data-test="signature"]')).not.toBeNull();
+    // Versement rouvert : la saisie ne doit pas revenir après l'abandon.
+    bouton(page, 'modifier').click();
+    await rafraichir();
+    bouton(page, 'abandonner').click();
+    await rafraichir();
+    const refus = 'Vous ne pouvez pas abandonner cette souscription : une vérification est en cours ou n\'a pas abouti.';
+    bouton(page, 'oui-abandonner').click();
+    http.expectOne(`${base}/abandon`).flush({ message: refus }, { status: 409, statusText: 'Conflict' });
+    await rafraichir();
+    expect(page.querySelector('[role="alert"]')?.textContent).toBe(refus);
+    bouton(page, 'oui-abandonner').click();
+    http.expectOne(`${base}/abandon`).flush(etat({ documentsLus: false, contrats: [] }));
+    await rafraichir();
+    expect(page.querySelector('[role="status"]')?.textContent).toContain('Rien n’a été débité');
+    expect(page.querySelector('[data-test="versement"]')).toBeNull();
+    expect(TestBed.inject(BrouillonSouscription).lire('CLIENTE1', 'PER')).toBeUndefined();
+  });
+
+  it('contrôle de conformité en attente ou refusé : pas de lien d’abandon', async () => {
+    const { page } = await ouvrirPage(enSignature({ souscriptionId: 9, statutControle: 'REFUSE', messageControle: 'Refus', contrats: [] }));
+    expect(page.querySelector('[data-test="abandonner"]')).toBeNull();
+    expect(bouton(page, 'nouvelle-demande')).not.toBeNull();
+  });
+
+  it('confirmation : numéro et montant du nouveau contrat, documents en lecture seule', async () => {
+    const { http, page, rafraichir, base } = await ouvrirPage(enSignature({ souscriptionId: 9, codeEnvoyeLe: '2026-12-23T10:00:00+01:00', contrats: [] }));
+    saisir(page.querySelector<HTMLInputElement>('[data-test="formulaire-code"] input')!, '123456');
+    await rafraichir();
+    page.querySelector<HTMLFormElement>('[data-test="formulaire-code"]')!.dispatchEvent(new Event('submit'));
+    http.expectOne(`${base}/signature`).flush(etat({ etape: 'SIGNEE', numeroContrat: 'PER-2', montant: 500, souscriptionId: 9, contrats: [ligne('PER', 'PER-1'), ligne('PER', 'PER-2')] }));
+    await rafraichir();
+    const signee = page.querySelector<HTMLElement>('[data-test="signee"]')!;
+    expect(texte(signee)).toContain('Contrat n° PER-2');
+    expect(texte(signee)).toContain('500,00 €');
+    expect(texte(signee)).not.toContain('PER-1');
+    expect(signee.querySelector('a[href="/decouvrir?produit=PER&lecture=1"]')).not.toBeNull();
+    expect(page.querySelector('[data-test="abandonner"]')).toBeNull();
   });
 });

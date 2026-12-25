@@ -37,12 +37,14 @@ class SouscriptionControllerTest {
 		when(service.etat("j", Produit.AV)).thenReturn(etat);
 		when(service.choisirVersement("j", Produit.PER, demande)).thenReturn(etat);
 		when(controlee.envoyerCode("j", Produit.AV)).thenReturn(etat);
-		when(service.signer("j", Produit.PER, "123456", new VersionsVues("PER-V", "G"))).thenReturn(etat);
+		when(service.signer("j", Produit.PER, 7L, "123456", new VersionsVues("PER-V", "G"))).thenReturn(etat);
 
 		assertThat(routes.etat("j", "av")).isSameAs(etat);
 		assertThat(routes.versement("j", "per", demande)).isSameAs(etat);
 		assertThat(routes.code("j", "av")).isSameAs(etat);
-		assertThat(routes.signature("j", "per", new DemandeSignature("123456", "PER-V", "G"))).isSameAs(etat);
+		assertThat(routes.signature("j", "per", new DemandeSignature(7L, "123456", "PER-V", "G"))).isSameAs(etat);
+		when(service.abandonner("j", Produit.AV, 7L)).thenReturn(etat);
+		assertThat(routes.abandon("j", "av", new SouscriptionController.DemandeAbandon(7L))).isSameAs(etat);
 	}
 
 	@Test
@@ -52,9 +54,11 @@ class SouscriptionControllerTest {
 		routes.gestion("j", "av", null);
 		verify(controlee).choisirGestion("j", Produit.AV, new DemandeGestion(null, null, null));
 		routes.signature("j", "per", null);
+		routes.abandon("j", "per", null);
+		verify(service).abandonner("j", Produit.PER, null);
 
 		verify(service).choisirVersement("j", Produit.AV, new DemandeVersement(null, null, null, null, null));
-		verify(service).signer("j", Produit.PER, null, new VersionsVues(null, null));
+		verify(service).signer("j", Produit.PER, null, null, new VersionsVues(null, null));
 		try {
 			routes.etat("j", "livret");
 		} catch (DemandeRefusee refus) {

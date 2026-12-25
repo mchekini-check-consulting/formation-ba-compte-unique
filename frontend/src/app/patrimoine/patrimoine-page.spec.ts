@@ -15,13 +15,14 @@ const produit = (p: Partial<ProduitPatrimoine> & Pick<ProduitPatrimoine, 'type' 
   finRetractation: null,
   mensualite: null,
   prochaineEcheance: null,
+  ouvertLe: null,
   ...p,
 });
 
 const COMPTE = produit({ type: 'COMPTE_COURANT', id: '42', reference: 'FR76 •••• 0105', montant: 1240.5 });
 const LIVRET = produit({ type: 'LIVRET_A', id: 'LA-0001', montant: 4000 });
 const PER = produit({ type: 'PER', id: 'PER-0001', montant: 2000, dateValeur: '2026-12-16', enCoursInvestissement: 100 });
-const AV = produit({ type: 'AV', id: 'AV-0001', montant: 1500, dateValeur: '2026-12-15' });
+const AV = produit({ type: 'AV', id: 'AV-0001', montant: 1500, dateValeur: '2026-12-15', ouvertLe: '2026-12-03' });
 
 function vue(rubriques: Partial<Record<Rubrique['categorie'], ProduitPatrimoine[] | 'indisponible'>>, totaux: VuePatrimoine['totaux'], repartition: VuePatrimoine['repartition'] = []): VuePatrimoine {
   return {
@@ -53,6 +54,11 @@ describe('Mon patrimoine (CU-356, CU-358, CU-359, CU-364)', () => {
 
   afterEach(() => http.verify());
 
+  it('CU-706 : date d’ouverture sous le numéro du contrat, jamais pour un compte', () => {
+    const page = ouvrir(COMPLETE);
+    expect([...page.querySelectorAll('.ref')].map((r) => r.textContent)).toEqual(['FR76 •••• 0105', 'LA-0001', 'PER-0001', 'AV-0001, ouverte le 03/12/2026']);
+  });
+
   function ouvrir(reponse: VuePatrimoine | { status: number }): HTMLElement {
     const fixture = TestBed.createComponent(PatrimoinePage);
     fixture.detectChanges();
@@ -81,7 +87,7 @@ describe('Mon patrimoine (CU-356, CU-358, CU-359, CU-364)', () => {
     );
     expect(placements).toEqual([
       ['Plan d’épargne retraite (PER)', 'PER-0001', '2 000,00 €', 'valeur au 16/12'],
-      ['Assurance vie', 'AV-0001', '1 500,00 €', 'valeur au 15/12'],
+      ['Assurance vie', 'AV-0001, ouverte le 03/12/2026', '1 500,00 €', 'valeur au 15/12'],
     ]);
   });
 

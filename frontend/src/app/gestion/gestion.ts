@@ -19,6 +19,16 @@ export interface LigneContrat {
   profil: ProfilGestion;
 }
 
+/** CU-706 : « Assurance vie n° AV-1234ABCD, ouverte le 03/12/2026 ». */
+export function nomContrat(c: Pick<LigneContrat, 'produit' | 'numeroContrat' | 'ouvertLe'>): string {
+  return `${c.produit === 'PER' ? 'PER' : 'Assurance vie'} n° ${c.numeroContrat}, ${ouvertLe(c.produit, c.ouvertLe)}`;
+}
+
+export function ouvertLe(produit: Produit, iso: string): string {
+  const jour = new Date(iso).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' });
+  return `${produit === 'PER' ? 'ouvert' : 'ouverte'} le ${jour}`;
+}
+
 export interface LigneAllocation {
   codeIsin: string;
   nom: string;
@@ -53,6 +63,7 @@ export interface Reequilibrage {
 
 export interface ContratGestion {
   numeroContrat: string;
+  ouvertLe: string;
   mode: ModeGestion;
   profil: ProfilGestion;
   changeLe: string;
@@ -82,7 +93,12 @@ export class GestionService {
   private readonly url = `${apiBase('backend')}/gestion`;
 
   // withCredentials : le cookie de session part vers le gateway (autre adresse que l'écran, CU-417).
-  etat(produit: Produit): Observable<EtatGestion> {
+  /** CU-706 : gestion de ce contrat ; 404 pour un contrat inconnu ou d'une autre cliente. */
+  etat(contrat: string): Observable<EtatGestion> {
+    return this.http.get<EtatGestion>(this.url, { params: { contrat }, withCredentials: true });
+  }
+
+  sansContrat(produit: Produit): Observable<EtatGestion> {
     return this.http.get<EtatGestion>(this.url, { params: { produit }, withCredentials: true });
   }
 
@@ -91,7 +107,7 @@ export class GestionService {
     return this.http.get<LigneContrat[]>(`${this.url}/contrats`, { withCredentials: true });
   }
 
-  choisir(produit: Produit, mode: ModeGestion, profil: ProfilGestion | null): Observable<EtatGestion> {
-    return this.http.post<EtatGestion>(`${this.url}/choix`, { produit, mode, profil }, { withCredentials: true });
+  choisir(numeroContrat: string, mode: ModeGestion, profil: ProfilGestion | null): Observable<EtatGestion> {
+    return this.http.post<EtatGestion>(`${this.url}/choix`, { numeroContrat, mode, profil }, { withCredentials: true });
   }
 }

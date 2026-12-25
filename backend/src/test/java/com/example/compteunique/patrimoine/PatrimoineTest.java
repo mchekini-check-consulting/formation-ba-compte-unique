@@ -81,9 +81,9 @@ class PatrimoineTest {
 		when(comptes.mesComptes(JETON)).thenReturn(List.of(compte(124_050)));
 		when(livret.lire(JETON)).thenReturn(Optional.of(livretA(400_000)));
 		when(suivi.valorisations(JETON)).thenReturn(List.of(
-				new Valorisation("PER-0001", CatalogueService.Produit.PER, new BigDecimal("2000.00"),
+				new Valorisation("PER-0001", CatalogueService.Produit.PER, HIER, new BigDecimal("2000.00"),
 						LocalDate.of(2026, 12, 16)),
-				new Valorisation("AV-0001", CatalogueService.Produit.AV, new BigDecimal("1500.00"),
+				new Valorisation("AV-0001", CatalogueService.Produit.AV, HIER, new BigDecimal("1500.00"),
 						LocalDate.of(2026, 12, 15))));
 		when(ordres.versementsEnCours(any())).thenReturn(List.of());
 		when(credits.credits(CLIENTE)).thenReturn(List.of());
@@ -227,6 +227,24 @@ class PatrimoineTest {
 			pannes.choisir(CLIENTE, source, false);
 		}
 		assertThat(patrimoine.lire(JETON).totaux()).isNotNull();
+	}
+
+	@Test
+	@DisplayName("CU-706 : deux assurances vie : une ligne par contrat, avec sa date d'ouverture ; le total compte les deux")
+	void deuxAssurancesVie() {
+		OffsetDateTime ouverture = OffsetDateTime.parse("2026-12-03T00:30:00+01:00");
+		when(suivi.valorisations(JETON)).thenReturn(List.of(
+				new Valorisation("AV-0001", CatalogueService.Produit.AV, ouverture, new BigDecimal("1500.00"), AUJOURDHUI),
+				new Valorisation("AV-0002", CatalogueService.Produit.AV, ouverture.plusDays(1), new BigDecimal("700.00"),
+						AUJOURDHUI)));
+
+		Vue vue = patrimoine.lire(JETON);
+
+		assertThat(rubrique(vue, Categorie.PLACEMENTS).produits()).extracting(Produit::reference, Produit::ouvertLe)
+				.containsExactly(org.assertj.core.groups.Tuple.tuple("AV-0001", LocalDate.of(2026, 12, 3)),
+						org.assertj.core.groups.Tuple.tuple("AV-0002", LocalDate.of(2026, 12, 4)));
+		// Compte 1 240,50 + Livret A 4 000 + 1 500 + 700.
+		assertThat(vue.totaux().avoirs()).isEqualByComparingTo("7440.50");
 	}
 
 	@Test

@@ -29,7 +29,7 @@ class BanqueClienteTest {
 
 	private static Produit produit(TypeProduit type, String id, String montant, String mensualite) {
 		return new Produit(type, id, "réf " + id, new BigDecimal(montant), null, null, null, null,
-				mensualite == null ? null : new BigDecimal(mensualite), null);
+				mensualite == null ? null : new BigDecimal(mensualite), null, null);
 	}
 
 	@Test

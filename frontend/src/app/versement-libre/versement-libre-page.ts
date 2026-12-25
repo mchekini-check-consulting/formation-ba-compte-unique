@@ -2,7 +2,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
-import { GestionService, LIBELLE_MODE, LigneContrat, Produit } from '../gestion/gestion';
+import { GestionService, LIBELLE_MODE, LigneContrat, Produit, ouvertLe } from '../gestion/gestion';
 import { EstimationFiscaleBloc } from '../fiscalite/estimation-fiscale';
 import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { SignatureSms } from '../signature/signature-sms';
@@ -49,7 +49,7 @@ const NOMS: Record<Produit, string> = { PER: 'PER', AV: 'Assurance vie' };
               @if (contrats().length) {
                 <ul class="contrats">
                   @for (c of contrats(); track c.numeroContrat) {
-                    <li><a class="btn o" routerLink="/versement-libre" [queryParams]="{ contrat: c.numeroContrat }">{{ nom(c.produit) }} · {{ c.numeroContrat }}</a></li>
+                    <li><a class="btn o" routerLink="/versement-libre" [queryParams]="{ contrat: c.numeroContrat }">{{ nom(c.produit) }} · {{ c.numeroContrat }}, {{ ouvertLe(c.produit, c.ouvertLe) }}</a></li>
                   }
                 </ul>
               } @else {
@@ -169,6 +169,7 @@ const NOMS: Record<Produit, string> = { PER: 'PER', AV: 'Assurance vie' };
   `,
 })
 export class VersementLibrePage {
+  protected readonly ouvertLe = ouvertLe;
   private readonly service = inject(VersementLibreService);
   private readonly gestion = inject(GestionService);
   private readonly catalogue = inject(SupportsService);

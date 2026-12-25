@@ -90,7 +90,7 @@ describe('Espace', () => {
     const ligne = [...synthese.querySelectorAll('[data-test="contrats"] tbody td')].map((td) => td.textContent?.trim());
     expect(ligne.slice(0, 6)).toEqual(['Assurance vie', 'AV-1A2B3C4D', '27/11/2026', 'Ouvert', 'Pilotée · profil Équilibré', '3\u00A0252,00\u00A0€ au 02/12/2026']);
     const actions = synthese.querySelector('.actions-contrat')!;
-    expect(actions.querySelector('a[href="/gestion?produit=AV"]')?.textContent).toBe('Mon mode de gestion');
+    expect(actions.querySelector('a[href="/gestion?produit=AV&contrat=AV-1A2B3C4D"]')?.textContent).toBe('Mon mode de gestion');
     expect(actions.querySelector('a[href="/supports?produit=AV"]')?.textContent).toBe('Supports disponibles');
     for (const cle of ['versement-libre', 'operations-contrat', 'suivi-contrat', 'arbitrage', 'rachat', 'beneficiaires-deces']) {
       expect(actions.querySelector(`[data-fonctionnalite="${cle}"]`)?.getAttribute('data-etat'), cle).toBe('bientot');

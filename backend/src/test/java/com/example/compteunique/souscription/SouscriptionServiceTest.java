@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -56,6 +57,7 @@ import com.example.compteunique.fiscalite.Fiscalite;
 import com.example.compteunique.fonctionnalites.Fonctionnalites;
 import com.example.compteunique.gestion.ModeDeGestion;
 import com.example.compteunique.gestion.ModeDeGestion.ChoixRefuse;
+import com.example.compteunique.gestion.ModeDeGestion.LigneContrat;
 import com.example.compteunique.gestion.ModeDeGestion.LigneVersementLibre;
 import com.example.compteunique.gestion.ModeGestion;
 import com.example.compteunique.gestion.ProfilGestion;
@@ -138,7 +140,6 @@ class SouscriptionServiceTest {
 		when(dossier.getDateNaissance()).thenReturn(LocalDate.of(1980, 11, 28));
 		when(dossiers.findById(3L)).thenReturn(Optional.of(dossier));
 		when(dateMetier.maintenant()).thenAnswer(appel -> maintenant.get());
-		when(gestion.numeroContrat(any(), any())).thenReturn(Optional.empty());
 		when(gestion.profilParDefaut("EQUILIBRE")).thenReturn(ProfilGestion.EQUILIBRE);
 		when(codes.envoyer(eq(compte), any())).thenAnswer(appel -> CodesSms.hacher(BON_CODE));
 		when(gestion.repartirAvantContrat(any(), any(), any(), any(), any())).thenAnswer(appel -> List.of(
@@ -154,10 +155,14 @@ class SouscriptionServiceTest {
 			}
 			return s;
 		});
-		when(souscriptions.findByCustomerIdAndProduit(eq(CLIENTE), any()))
-				.thenAnswer(appel -> souscription(appel.getArgument(1)));
-		when(souscriptions.findWithLockByCustomerIdAndProduit(eq(CLIENTE), any()))
-				.thenAnswer(appel -> souscription(appel.getArgument(1)));
+		when(souscriptions.findByCustomerIdAndProduitAndStatut(eq(CLIENTE), any(), any()))
+				.thenAnswer(appel -> souscription(appel.getArgument(1), appel.getArgument(2)));
+		when(souscriptions.findWithLockByCustomerIdAndProduitAndStatut(eq(CLIENTE), any(), any()))
+				.thenAnswer(appel -> souscription(appel.getArgument(1), appel.getArgument(2)));
+		when(souscriptions.findFirstByCustomerIdAndProduitOrderByIdDesc(eq(CLIENTE), any()))
+				.thenAnswer(appel -> derniere(appel.getArgument(1)));
+		when(souscriptions.findWithLockById(any())).thenAnswer(
+				appel -> base.stream().filter(s -> s.getId().equals(appel.getArgument(0))).findFirst());
 		when(clauses.save(any())).thenAnswer(appel -> {
 			baseClauses.add(appel.getArgument(0));
 			return appel.getArgument(0);
@@ -173,7 +178,15 @@ class SouscriptionServiceTest {
 	}
 
 	private Optional<Souscription> souscription(Produit produit) {
-		return base.stream().filter(s -> s.getProduit() == produit).findFirst();
+		return derniere(produit);
+	}
+
+	private Optional<Souscription> souscription(Produit produit, String statut) {
+		return base.stream().filter(s -> s.getProduit() == produit && s.getStatut().equals(statut)).findFirst();
+	}
+
+	private Optional<Souscription> derniere(Produit produit) {
+		return base.stream().filter(s -> s.getProduit() == produit).reduce((a, b) -> b);
 	}
 
 	private void profilValide(boolean valide) {
@@ -212,8 +225,9 @@ class SouscriptionServiceTest {
 
 	/** Signe en renvoyant la version de la gestion affichée au récapitulatif, comme l'écran. */
 	private Etat signer(Produit produit, String code, String conditions) {
-		GestionAvantSignature.Vue vue = service.etat(JETON, produit).gestion();
-		return service.signer(JETON, produit, code, new VersionsVues(conditions, vue == null ? null : vue.version()));
+		Etat etat = service.etat(JETON, produit);
+		GestionAvantSignature.Vue vue = etat.gestion();
+		return service.signer(JETON, produit, etat.souscriptionId(), code, new VersionsVues(conditions, vue == null ? null : vue.version()));
 	}
 
 	private static DemandeRefusee refus(Runnable action) {
@@ -277,8 +291,6 @@ class SouscriptionServiceTest {
 		assertThat(enBase.getCompartiment()).isEqualTo((short) 1);
 		assertThat(enBase.getAgeTitulaire()).isNull();
 		assertThat(enBase.getOrigineFonds()).isEqualTo("REVENUS");
-		assertThat(refus(() -> verser(PER, versement("500", "REVENUS", null))).getMessage())
-				.isEqualTo("Vous avez déjà un PER.");
 	}
 
 	@Test
@@ -608,17 +620,177 @@ class SouscriptionServiceTest {
 	}
 
 	@Test
-	@DisplayName("Cliente qui a déjà un contrat (contrat de test) : état « signé » avec son numéro, souscription refusée")
+	@DisplayName("CU-705 : cliente qui a déjà un contrat : jamais « signée » ; son contrat est listé, une nouvelle "
+			+ "souscription est acceptée")
 	void dejaUnContrat() {
-		when(gestion.numeroContrat(CLIENTE, AV)).thenReturn(Optional.of("AV-TEST-1"));
+		contratExistant(AV, "AV-TEST-1");
 
 		Etat etat = service.etat(JETON, AV);
 
-		assertThat(etat.etape()).isEqualTo(Etape.SIGNEE);
-		assertThat(etat.numeroContrat()).isEqualTo("AV-TEST-1");
-		assertThat(refus(() -> verser(AV, versement("500", "REVENUS", null))).getMessage())
-				.isEqualTo("Vous avez déjà une assurance vie.");
-		verify(codes, never()).envoyer(any(), any());
+		assertThat(etat.etape()).isEqualTo(Etape.VERSEMENT);
+		assertThat(etat.numeroContrat()).isNull();
+		assertThat(etat.montant()).isNull();
+		assertThat(etat.contrats()).extracting(LigneContrat::numeroContrat).containsExactly("AV-TEST-1");
+		assertThat(service.etat(JETON, PER).contrats()).isEmpty();
+		assertThat(verser(AV, versement("500", "REVENUS", null)).etape()).isEqualTo(Etape.SIGNATURE);
+	}
+
+	private void contratExistant(Produit produit, String numero) {
+		when(gestion.contratsDe(CLIENTE)).thenReturn(List.of(new LigneContrat(produit, numero, DEBUT.toOffsetDateTime(),
+				ModeGestion.PILOTEE, ProfilGestion.EQUILIBRE)));
+	}
+
+	@Test
+	@DisplayName("CU-705 : deux PER et deux assurances vie : numéros différents, la première souscription est inchangée, "
+			+ "la confirmation porte le numéro et le montant du nouveau contrat")
+	void deuxiemeContrat() {
+		for (Produit produit : List.of(PER, AV)) {
+			Etat premier = souscrire(produit, versement("300", "REVENUS", null));
+			// Rechargement après la signature : aucune confirmation, aucun ancien montant.
+			assertThat(service.etat(JETON, produit)).satisfies(e -> {
+				assertThat(e.etape()).isEqualTo(Etape.VERSEMENT);
+				assertThat(e.montant()).isNull();
+			});
+			Etat second = souscrire(produit, versement("500", "REVENUS", null));
+
+			assertThat(second.etape()).isEqualTo(Etape.SIGNEE);
+			assertThat(second.numeroContrat()).isNotEqualTo(premier.numeroContrat());
+			assertThat(second.montant()).isEqualByComparingTo("500");
+			assertThat(base).filteredOn(s -> premier.numeroContrat().equals(s.getNumeroContrat())).singleElement()
+					.satisfies(s -> assertThat(s.getMontant()).isEqualByComparingTo("300"));
+			DocumentsProduits.Produit lus = DocumentsProduits.Produit.valueOf(produit.name());
+			verify(documents).rattacher(CLIENTE, lus, second.souscriptionId());
+			verify(documents).servir(CLIENTE, lus, second.souscriptionId());
+			// Contrôle de conformité propre à chaque souscription.
+			verify(conformite).utiliser(premier.souscriptionId());
+			verify(conformite).utiliser(second.souscriptionId());
+		}
+	}
+
+	@Test
+	@DisplayName("CU-705 : signature envoyée deux fois : même confirmation, un seul contrat et un seul débit")
+	void signatureEnvoyeeDeuxFois() {
+		Etat signee = souscrire(AV, versement("500", "REVENUS", null));
+
+		Etat encore = service.signer(JETON, AV, signee.souscriptionId(), BON_CODE, new VersionsVues(VERSION, null));
+
+		assertThat(encore.etape()).isEqualTo(Etape.SIGNEE);
+		assertThat(encore.numeroContrat()).isEqualTo(signee.numeroContrat());
+		verify(compte, times(1)).debiter(anyLong(), any());
+	}
+
+	@Test
+	@DisplayName("CU-705 : souscription d'une autre cliente : ni signature ni abandon, même refus qu'une inconnue")
+	void souscriptionDUneAutreCliente() {
+		Souscription autre = new Souscription(UUID.randomUUID(), AV, DEBUT.toOffsetDateTime());
+		autre.versement(CINQ_CENTS, "REVENUS", null);
+		souscriptions.saveAndFlush(autre);
+
+		for (Long id : new Long[] { autre.getId(), 99L, null }) {
+			assertThat(refus(() -> service.abandonner(JETON, AV, id)).getMessage())
+					.isEqualTo(SouscriptionService.VERSEMENT_REQUIS);
+			assertThat(refus(() -> service.signer(JETON, AV, id, BON_CODE, new VersionsVues(VERSION, null))).getMessage())
+					.isEqualTo(SouscriptionService.VERSEMENT_REQUIS);
+		}
+		assertThat(autre.getStatut()).isEqualTo(Souscription.EN_COURS);
+	}
+
+	@Test
+	@DisplayName("CU-705 : abandon : rien n'est débité, bénéficiaires et précision effacés, le reste gardé ; plus de signature")
+	void abandon() {
+		Long id = verser(AV, versement("500", "AUTRE", "Vente d'un tableau", beneficiaire("Martin", "100")))
+				.souscriptionId();
+		service.envoyerCode(JETON, AV);
+
+		Etat apres = service.abandonner(JETON, AV, id);
+
+		assertThat(apres.etape()).isEqualTo(Etape.VERSEMENT);
+		assertThat(apres.souscriptionId()).isNull();
+		Souscription abandonnee = base.getFirst();
+		assertThat(abandonnee.getStatut()).isEqualTo(Souscription.ABANDONNEE);
+		assertThat(abandonnee.getAbandonneeLe()).isEqualTo(DEBUT.toOffsetDateTime());
+		assertThat(abandonnee.getMontant()).isEqualByComparingTo("500");
+		assertThat(abandonnee.getOrigineFonds()).isEqualTo("AUTRE");
+		assertThat(abandonnee.getOriginePrecision()).isNull();
+		assertThat(abandonnee.getCodeHache()).isNull();
+		assertThat(baseClauses).isEmpty();
+		verify(documents).servir(CLIENTE, DocumentsProduits.Produit.AV, id);
+		assertThat(refus(() -> service.signer(JETON, AV, id, BON_CODE, new VersionsVues(VERSION, null))).getMessage())
+				.isEqualTo("Cette souscription a été abandonnée. Aucun contrat n'est créé et rien n'est débité.");
+		// Deuxième envoi de l'abandon : sans effet.
+		service.abandonner(JETON, AV, id);
+		verify(clauses, times(2)).supprimer(id); // une saisie, un abandon
+		verify(compte, never()).debiter(anyLong(), any());
+	}
+
+	@Test
+	@DisplayName("CU-705 : abandon après 3 codes faux : la nouvelle souscription reste bloquée jusqu'à la même heure")
+	void abandonPendantLeBlocage() {
+		Long id = verser(PER, versement("500", "REVENUS", null)).souscriptionId();
+		service.envoyerCode(JETON, PER);
+		for (int essai = 0; essai < 3; essai++) {
+			refus(() -> signer(PER, MAUVAIS_CODE, VERSION));
+		}
+		OffsetDateTime fin = base.getFirst().getBloqueeJusquAu();
+		avancer(10);
+		service.abandonner(JETON, PER, id);
+
+		assertThat(verser(PER, versement("300", "REVENUS", null)).bloqueeJusquAu()).isEqualTo(fin);
+		assertThat(refus(() -> service.verifierAvantCode(JETON, PER)).getStatut()).isEqualTo(HttpStatus.LOCKED);
+		avancer(21);
+		service.envoyerCode(JETON, PER);
+		assertThat(signer(PER, BON_CODE, VERSION).etape()).isEqualTo(Etape.SIGNEE);
+	}
+
+	@Test
+	@DisplayName("CU-705 : 2 codes faux, abandon, nouvelle souscription, 1 code faux : blocage de 30 minutes")
+	void codesFauxGardesApresAbandon() {
+		Long id = verser(AV, versement("500", "REVENUS", null)).souscriptionId();
+		service.envoyerCode(JETON, AV);
+		refus(() -> signer(AV, MAUVAIS_CODE, VERSION));
+		refus(() -> signer(AV, MAUVAIS_CODE, VERSION));
+		service.abandonner(JETON, AV, id);
+
+		verser(AV, versement("300", "REVENUS", null));
+		service.envoyerCode(JETON, AV);
+		assertThat(refus(() -> signer(AV, MAUVAIS_CODE, VERSION)).getStatut()).isEqualTo(HttpStatus.LOCKED);
+		assertThat(derniere(AV).orElseThrow().getBloqueeJusquAu()).isEqualTo(DEBUT.plusMinutes(30).toOffsetDateTime());
+	}
+
+	@Test
+	@DisplayName("CU-705 : abandon refusé pendant une attente, un blocage, sans réponse ou après un refus de conformité "
+			+ "(souscription ou supports)")
+	void abandonRefuseParLaConformite() {
+		Long id = verser(AV, versement("500", "REVENUS", null)).souscriptionId();
+		for (Controle.Statut statut : List.of(Controle.Statut.ATTENTE_RESPONSABLE, Controle.Statut.BLOQUE,
+				Controle.Statut.EN_ATTENTE, Controle.Statut.REFUSE)) {
+			Optional<Verdict> arret = Optional.of(new Verdict(statut, "arrêt"));
+			when(conformite.etatSouscription(id)).thenReturn(arret);
+			assertThat(refus(() -> service.abandonner(JETON, AV, id)).getMessage()).isEqualTo("Vous ne pouvez pas "
+					+ "abandonner cette souscription : une vérification est en cours ou n'a pas abouti.");
+			when(conformite.etatSouscription(id)).thenReturn(Optional.empty());
+			when(conformite.etatProposition(CLIENTE, AV, null)).thenReturn(arret);
+			assertThat(refus(() -> service.abandonner(JETON, AV, id)).getMessage())
+					.isEqualTo(SouscriptionService.ABANDON_IMPOSSIBLE);
+			when(conformite.etatProposition(CLIENTE, AV, null)).thenReturn(Optional.empty());
+		}
+		assertThat(base.getFirst().getStatut()).isEqualTo(Souscription.EN_COURS);
+		// Contrat déjà signé : pas d'abandon.
+		service.envoyerCode(JETON, AV);
+		signer(AV, BON_CODE, VERSION);
+		assertThat(refus(() -> service.abandonner(JETON, AV, id)).getMessage()).isEqualTo(SouscriptionService.DEJA_SIGNEE);
+	}
+
+	@Test
+	@DisplayName("CU-705 : accord sur les supports : celui du produit pour le premier contrat, propre à la souscription ensuite")
+	void porteeDesSupports() {
+		assertThat(service.porteeDesSupports(JETON, AV)).isNull();
+		Long id = verser(AV, versement("500", "REVENUS", null)).souscriptionId();
+		assertThat(service.verifierAvantGestion(JETON, AV).porteeDesSupports()).isNull();
+
+		contratExistant(AV, "AV-1");
+		assertThat(service.porteeDesSupports(JETON, AV)).isEqualTo(id);
+		assertThat(service.verifierAvantGestion(JETON, AV).porteeDesSupports()).isEqualTo(id);
 	}
 
 	@Test
@@ -836,7 +1008,7 @@ class SouscriptionServiceTest {
 		service.envoyerCode(JETON, AV);
 		support.set("QZ0000000215");
 
-		assertThat(refus(() -> service.signer(JETON, AV, BON_CODE, new VersionsVues(VERSION, vue))).getMessage())
+		assertThat(refus(() -> service.signer(JETON, AV, 1L, BON_CODE, new VersionsVues(VERSION, vue))).getMessage())
 				.isEqualTo(SouscriptionService.GESTION_CHANGEE);
 
 		assertThat(refus(() -> signer(AV, BON_CODE, VERSION)).getMessage()).isEqualTo(SouscriptionService.CODE_REQUIS);

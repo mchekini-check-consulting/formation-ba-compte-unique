@@ -65,7 +65,7 @@ class ClientesDeTestIT {
 		assertThat(profils.profilValide(compte.getCustomerId())).get()
 				.satisfies(p -> assertThat(p.getProfilInvestisseur()).isEqualTo(profil));
 		for (Produit produit : Produit.values()) {
-			assertThat(gestion.numeroContrat(compte.getCustomerId(), produit)).isEmpty();
+			assertThat(gestion.contratsDe(compte.getCustomerId())).noneMatch(c -> c.produit() == produit);
 		}
 		assertThat(base.queryForList("select objet || coalesce(avant, '') || apres from recette.modification"
 				+ " where page = '/test/clientes'", String.class)).isNotEmpty().allSatisfy(l -> assertThat(l)

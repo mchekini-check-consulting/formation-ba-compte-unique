@@ -76,14 +76,18 @@ class GestionControllersTest {
 	void routesDeLaCliente() {
 		when(service.etat("jeton", Produit.AV)).thenReturn(ETAT);
 		when(service.creerContratDeTest("jeton", Produit.AV)).thenReturn(ETAT);
-		when(service.choisir("jeton", Produit.AV, ModeGestion.LIBRE, null)).thenReturn(ETAT);
+		when(service.choisir("jeton", "AV-1", ModeGestion.LIBRE, null)).thenReturn(ETAT);
 		assertThat(routes.etat("jeton", Produit.AV)).isEqualTo(ETAT);
+		when(service.etat("jeton", "AV-1")).thenReturn(ETAT);
+		assertThat(routes.contrat("jeton", "AV-1")).isEqualTo(ETAT);
 		assertThat(routes.creerContrat("jeton", new DemandeContrat(Produit.AV)).getStatusCode())
 				.isEqualTo(HttpStatus.CREATED);
-		assertThat(routes.choisir("jeton", new Choix(Produit.AV, ModeGestion.LIBRE, null)).getBody()).isEqualTo(ETAT);
+		assertThat(routes.choisir("jeton", new Choix("AV-1", ModeGestion.LIBRE, null)).getBody()).isEqualTo(ETAT);
 
 		assertThat(routes.creerContrat("jeton", null).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-		assertThat(routes.choisir("jeton", new Choix(Produit.AV, null, null)).getStatusCode())
+		assertThat(routes.choisir("jeton", new Choix("AV-1", null, null)).getStatusCode())
+				.isEqualTo(HttpStatus.BAD_REQUEST);
+		assertThat(routes.choisir("jeton", new Choix(null, ModeGestion.LIBRE, null)).getStatusCode())
 				.isEqualTo(HttpStatus.BAD_REQUEST);
 		assertThat(routes.choisir("jeton", null).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 	}
@@ -186,8 +190,8 @@ class GestionControllersTest {
 		com.example.compteunique.compte.Compte compte = mock(com.example.compteunique.compte.Compte.class);
 		when(compte.getCustomerId()).thenReturn(cliente);
 		when(comptes.compteParIdentifiant("29559120")).thenReturn(compte);
-		ModeDeGestion.ContratVue vue = new ModeDeGestion.ContratVue("AV-TEST-1", ModeGestion.PILOTEE, ProfilGestion.EQUILIBRE,
-				LE, BigDecimal.ZERO, BigDecimal.ZERO, null, List.of(), null, List.of(), List.of());
+		ModeDeGestion.ContratVue vue = new ModeDeGestion.ContratVue("AV-TEST-1", LE, ModeGestion.PILOTEE,
+				ProfilGestion.EQUILIBRE, LE, BigDecimal.ZERO, BigDecimal.ZERO, null, List.of(), null, List.of(), List.of());
 		when(service.creerContratDeTest(cliente, Produit.AV))
 				.thenReturn(new Etat(Produit.AV, "EQUILIBRE", true, null, vue));
 		assertThat(routesTest.creerContrat(new GestionTestController.DemandeContrat("29559120", Produit.AV)).numeroContrat())

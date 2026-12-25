@@ -316,7 +316,7 @@ describe('VersementLibrePage', () => {
     ]);
     await rafraichir();
     const liens = [...page.querySelectorAll('[data-test="choix-contrat"] a')];
-    expect(liens.map((a) => a.textContent?.trim())).toEqual(['PER · PER-1E093D88', 'Assurance vie · AV-1A2B3C4D']);
+    expect(liens.map((a) => a.textContent?.trim())).toEqual(['PER · PER-1E093D88, ouvert le 27/11/2026', 'Assurance vie · AV-1A2B3C4D, ouverte le 27/11/2026']);
     expect(liens[1].getAttribute('href')).toBe('/versement-libre?contrat=AV-1A2B3C4D');
     TestBed.resetTestingModule();
 
