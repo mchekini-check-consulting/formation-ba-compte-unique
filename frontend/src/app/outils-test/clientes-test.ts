@@ -25,7 +25,7 @@ import { ClienteDeTest, PROFILS_TEST, ProfilTest, RecetteService, STYLE_TEST, en
           <a routerLink="/connexion">Se connecter</a>
         </p>
       }
-      <form class="ligne" data-test="creer" (submit)="creer($event, profil.value, secret, confirmation)">
+      <form class="ligne" data-test="creer" (submit)="creer($event, profil.value, secret, confirmation, naissance.value)">
         <label>Profil investisseur
           <select #profil data-test="profil">
             @for (p of codes; track p) {
@@ -35,9 +35,10 @@ import { ClienteDeTest, PROFILS_TEST, ProfilTest, RecetteService, STYLE_TEST, en
         </label>
         <label>Mot de passe <input #secret type="password" data-test="secret" autocomplete="new-password" /></label>
         <label>Confirmation <input #confirmation type="password" data-test="confirmation" autocomplete="new-password" /></label>
+        <label>Date de naissance (facultative) <input #naissance type="date" data-test="naissance" /></label>
         <button type="submit" [disabled]="envoi()">Créer la cliente</button>
       </form>
-      <p class="aide">12 caractères au moins, avec majuscule, minuscule, chiffre et caractère spécial.</p>
+      <p class="aide">12 caractères au moins, avec majuscule, minuscule, chiffre et caractère spécial. Sans date de naissance, elle est tirée au hasard.</p>
     </main>
   `,
   styles: STYLE_TEST,
@@ -51,12 +52,12 @@ export class ClientesTest {
   protected readonly erreur = signal('');
   protected readonly cliente = signal<ClienteDeTest | null>(null);
 
-  protected creer(event: Event, profil: string, secret: HTMLInputElement, confirmation: HTMLInputElement): void {
+  protected creer(event: Event, profil: string, secret: HTMLInputElement, confirmation: HTMLInputElement, naissance: string): void {
     event.preventDefault();
     this.erreur.set('');
     this.cliente.set(null);
     this.envoi.set(true);
-    this.service.creerCliente(profil as ProfilTest, secret.value, confirmation.value).subscribe({
+    this.service.creerCliente(profil as ProfilTest, secret.value, confirmation.value, naissance).subscribe({
       next: (c) => {
         this.envoi.set(false);
         secret.value = '';

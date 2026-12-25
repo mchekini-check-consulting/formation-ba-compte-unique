@@ -67,7 +67,9 @@ export const PAGES_DE_TEST: { parcours: string; note?: string; pages: PageDeTest
     pages: [
       { lien: '/test/scenarios', ancre: 'antivirus-documents', libelle: 'Résultat du prochain contrôle antivirus d’une cliente' },
       { lien: '/test/documents-pret-immobilier', libelle: 'Documents d’une cliente : accepter ou faire remplacer' },
-      { lien: '/test/emails', libelle: 'E-mails envoyés : document à remplacer' },
+      { lien: '/test/scenarios', ancre: 'assureur-simule', libelle: 'Prochaine réponse de l’assureur à une cliente' },
+      { lien: '/test/assurances-pret-immobilier', libelle: 'Assurances d’une cliente : répondre à une demande, étudier un contrat' },
+      { lien: '/test/emails', libelle: 'E-mails envoyés : document à remplacer, réponse disponible' },
     ],
   },
   {

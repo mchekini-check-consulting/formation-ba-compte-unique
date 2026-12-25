@@ -5,7 +5,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
@@ -35,7 +34,7 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -45,8 +44,6 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.connexion.SessionSansMotDePasse;
-import com.example.compteunique.credit.Assureur.Decision;
-import com.example.compteunique.credit.Assureur.Reponse;
 import com.example.compteunique.datemetier.DateMetier;
 import com.jayway.jsonpath.JsonPath;
 
@@ -91,7 +88,7 @@ class AssuranceEmprunteurIT {
 	@Autowired
 	private JdbcTemplate sql;
 
-	@MockitoBean
+	@MockitoSpyBean
 	private Assureur assureur;
 
 	private Cookie cliente;
@@ -114,6 +111,8 @@ class AssuranceEmprunteurIT {
 		sql.update("delete from credit.situation_declaree");
 		sql.update("delete from credit.acces_document");
 		sql.update("delete from message_test");
+		sql.update("delete from recette.scenario_assureur");
+		sql.update("delete from recette.modification");
 		dateMetier.changer(JOUR.atTime(10, 0), "Test CU-606");
 		cliente = SessionSansMotDePasse.ouvrir(application, CLIENTE);
 	}
@@ -250,7 +249,7 @@ class AssuranceEmprunteurIT {
 	@Test
 	@DisplayName("Trois clics en même temps : une seule demande part chez l'assureur ; réponse en base sans donnée de santé")
 	void doubleClic(CapturedOutput journaux) throws Exception {
-		when(assureur.demander(any(), anyLong())).thenReturn(new Reponse(Decision.AVEC_CONDITIONS, new BigDecimal("0.45")));
+		ok(put("/test/assureur"), "{\"identifiant\": \"" + CLIENTE + "\", \"reponse\": \"AVEC_CONDITIONS\", \"nouveauTarif\": 0.45}");
 		int id = planValide(73_779);
 		String corps = "{" + version(id) + "}";
 		Callable<Integer> clic = () -> envoyer(post(url(id) + "/assurance/banque"), corps).statut();
@@ -268,6 +267,72 @@ class AssuranceEmprunteurIT {
 		assertThat(nombre("assurance_emprunteur")).isEqualTo(1);
 		assertThat(sql.queryForObject("select tarif_pct from credit.assurance_emprunteur", BigDecimal.class)).isEqualByComparingTo("0.45");
 		assertThat(Journaux.sansHeure(journaux)).doesNotContain("AVEC_CONDITIONS", "0.45", "1990-01-01");
+	}
+
+	private Retour assureur(String corps) throws Exception {
+		return envoyer(put("/test/assureur"), "{\"identifiant\": \"" + CLIENTE + "\", " + corps + "}");
+	}
+
+	private Retour decider(int numero, String action, String corps) throws Exception {
+		return envoyer(post("/test/assurances-immobilier/" + numero + "/" + action), "{\"identifiant\": \"" + CLIENTE + "\", " + corps + "}");
+	}
+
+	private String etat(Retour r) {
+		return r.lire("$.assurance.enCours.etat");
+	}
+
+	@Test
+	@DisplayName("CU-619 : refus choisi puis accord par défaut ; sans questionnaire, la réponse choisie reste disponible ; indisponible : rien n'est perdu")
+	void reponseChoisie() throws Exception {
+		assertThat(assureur("\"reponse\": \"AVEC_CONDITIONS\"").statut()).isEqualTo(400);
+		ok(assureur("\"reponse\": \"REFUSEE\""));
+		int petit = planValide(73_780);
+		assertThat(etat(ok(banque(petit, false)))).isEqualTo("ACCEPTEE");
+		assertThat(ok(get("/test/assureur").param("identifiant", CLIENTE), "").<String>lire("$.reponse")).isEqualTo("REFUSEE");
+		ok(appeler(delete(url(petit))));
+
+		int id = planValide(73_779);
+		assertThat(etat(ok(banque(id, false)))).isEqualTo("REFUSEE");
+		assertThat(etat(ok(banque(id, false)))).isEqualTo("ACCEPTEE");
+		ok(assureur("\"reponse\": \"INDISPONIBLE\""));
+		// Une assurance acceptée est remplacée par la nouvelle demande ; elle garde son numéro après la panne.
+		Retour r = ok(banque(id, false));
+		assertThat(etat(r)).isEqualTo("A_ENVOYER");
+		int numero = r.lire("$.assurance.enCours.numero");
+		r = ok(banque(id, false));
+		assertThat(etat(r)).isEqualTo("ACCEPTEE");
+		assertThat(r.<Integer>lire("$.assurance.enCours.numero")).isEqualTo(numero);
+		assertThat(sql.queryForList("select objet || ' : ' || apres from recette.modification where objet like '%simulée%' order by id", String.class))
+				.hasSize(4).first().asString().contains("dossier " + id, "REFUSEE");
+	}
+
+	@Test
+	@DisplayName("CU-619 : en attente puis acceptée, contrat refusé puis accepté ; e-mails sans détail, journal « simulé » sans nom ni naissance, logs muets")
+	void reponsesApresCoup(CapturedOutput journaux) throws Exception {
+		int id = planValide(73_779);
+		ok(assureur("\"reponse\": \"EN_ATTENTE\""));
+		int numero = ok(banque(id, false)).lire("$.assurance.enCours.numero");
+		assertThat(ok(get("/test/assurances-immobilier").param("identifiant", CLIENTE), "").<String>lire("$[0].etat")).isEqualTo("EN_ATTENTE");
+		assertThat(decider(numero, "reponse", "\"reponse\": \"EN_ATTENTE\"").statut()).isEqualTo(400);
+		assertThat(decider(numero, "contrat", "\"accepte\": true").statut()).isEqualTo(409);
+		assertThat(ok(decider(numero, "reponse", "\"reponse\": \"ACCEPTEE\"")).<List<Object>>lire("$")).isEmpty();
+		assertThat(decider(numero, "reponse", "\"reponse\": \"REFUSEE\"").statut()).isEqualTo(409);
+		assertThat(etat(ok(get(url(id) + "/assurance"), ""))).isEqualTo("ACCEPTEE");
+
+		int contrat = contrat(id).lire("$.assurance.enCours.numero");
+		assertThat(decider(contrat, "contrat", "\"accepte\": false, \"texte\": \"Absente\"").<String>lire("$.message"))
+				.isEqualTo("Choisissez au moins une garantie manquante, parmi celles demandées.");
+		assertThat(decider(contrat, "contrat", "\"accepte\": false, \"garanties\": [\"INVALIDITE\"]").<String>lire("$.message"))
+				.startsWith("Écrivez la raison");
+		ok(decider(contrat, "contrat", "\"accepte\": false, \"garanties\": [\"INVALIDITE\"], \"texte\": \"Garantie absente\""));
+		Retour r = ok(get(url(id) + "/assurance"), "");
+		assertThat(r.<List<String>>lire("$.assurance.enCours.garantiesManquantes[*].code")).containsExactly("INVALIDITE");
+		assertThat(r.<String>lire("$.assurance.enCours.texteRefus")).isEqualTo("Garantie absente");
+		String journal = ok(get("/test/journal"), "").corps();
+		assertThat(journal).contains("simulée", "dossier " + id, "REFUSEE (INVALIDITE)")
+				.doesNotContain("Garantie absente", "Assur Test", "1990", CLIENTE);
+		assertThat(ok(get("/test/emails"), "").corps()).contains("Une réponse est disponible").doesNotContain("REFUSEE", "Garantie absente");
+		assertThat(Journaux.sansHeure(journaux)).doesNotContain("REFUSEE", "INVALIDITE", "Garantie absente", "1990-01-01", CLIENTE);
 	}
 
 	@Test

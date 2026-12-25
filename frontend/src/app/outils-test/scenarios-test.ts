@@ -9,6 +9,7 @@ import { CAS_BANQUE_DE_FRANCE } from '../credit/simulateur-credit';
 import { SCENARIOS_PIECE_LIVRET_A, SCENARIOS_SELFIE_LIVRET_A } from '../livret-a/etape-piece-livret-a';
 import { CODES_DE_TEST } from '../ouverture/etape-signature';
 import { AntivirusDocuments } from './antivirus-documents';
+import { AssureurSimule } from './assureur-simule';
 import { ControlePpe } from './controle-ppe';
 import { PannePatrimoine } from './panne-patrimoine';
 import { PanneVersement } from './panne-versement';
@@ -55,7 +56,7 @@ export const GROUPES: { parcours: string; ancre: string; groupes: Groupe[] }[] =
 // s'appliquent au prochain envoi de l'étape concernée. Sans choix : le cas nominal (premier de chaque liste).
 @Component({
   selector: 'app-scenarios-test',
-  imports: [RouterLink, ScenarioSocieteDeGestion, AntivirusDocuments, ControlePpe, PanneVersement, PannePatrimoine],
+  imports: [RouterLink, ScenarioSocieteDeGestion, AntivirusDocuments, AssureurSimule, ControlePpe, PanneVersement, PannePatrimoine],
   template: `
     <main class="scenarios-test">
       <a routerLink="/test">← Outils de recette</a>
@@ -103,6 +104,8 @@ export const GROUPES: { parcours: string; ancre: string; groupes: Groupe[] }[] =
       <app-panne-patrimoine />
       <h2 id="antivirus-documents">Antivirus des documents du prêt immobilier (CU-619)</h2>
       <app-antivirus-documents />
+      <h2 id="assureur-simule">Assureur du prêt immobilier (CU-619)</h2>
+      <app-assureur-simule />
     </main>
   `,
   styles: `
