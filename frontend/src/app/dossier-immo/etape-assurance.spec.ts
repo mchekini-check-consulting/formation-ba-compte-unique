@@ -212,6 +212,8 @@ describe('Mon assurance', () => {
   it.each<[string, ChoixAssurance, string, string]>([
     ['en étude', CONTRAT, '10 jours ouvrés', 'Corrigez les coûts et renvoyez votre contrat'],
     ['en attente', { ...CHOIX, etat: 'EN_ATTENTE', sansQuestionnaire: false, plan: null }, 'Vous recevrez un e-mail', 'Choisissez de nouveau l’assurance de la banque'],
+    ['avec conditions', { ...CHOIX, etat: 'AVEC_CONDITIONS', sansQuestionnaire: false, plan: null }, 'Vous pouvez l’accepter en confirmant', 'Choisissez de nouveau l’assurance de la banque'],
+    ['à envoyer', { ...CHOIX, etat: 'A_ENVOYER', sansQuestionnaire: false, plan: null }, 'envoyez de nouveau votre demande', 'Choisissez de nouveau l’assurance de la banque'],
   ])('recette, point 3 : choix %s devenu « à revoir » : la raison et l’action, sans promesse de réponse', async (_, choix, promesse, action) => {
     const valable = await ouvrir({ ...ASSURANCE, enCours: choix });
     expect(valable.texte('en-cours')).toContain(promesse);

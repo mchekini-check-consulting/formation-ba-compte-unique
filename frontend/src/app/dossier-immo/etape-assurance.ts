@@ -46,10 +46,10 @@ const ETATS: Record<EtatAssurance, string> = {
           <h3 id="titre-en-cours" tabindex="-1" data-test="titre-en-cours">Mon choix en cours : {{ nom(c) }}</h3>
           <p data-test="etat-assurance"><strong>{{ etats[c.etat] }}{{ c.sansQuestionnaire ? ', sans question de santé' : '' }}</strong></p>
           @if (c.aRevoir.length) { <ng-container *ngTemplateOutlet="revoir; context: { $implicit: c }" /> }
-          @switch (c.etat) {
+          @switch (c.aRevoir.length ? '' : c.etat) {
             @case ('A_ENVOYER') { <p class="info">L’assureur est indisponible pour le moment. Vos réponses sont gardées : envoyez de nouveau votre demande un peu plus tard.</p> }
-            @case ('EN_ATTENTE') { @if (!c.aRevoir.length) { <p class="info">L’assureur peut vous poser directement des questions de santé. La banque ne reçoit pas vos réponses. Vous recevrez un e-mail quand sa décision sera disponible ici.</p> } }
-            @case ('EN_ETUDE') { @if (!c.aRevoir.length) { <p class="info">La banque compare les garanties de votre contrat à celles qu’elle demande. Elle répond sous 10 jours ouvrés. En attendant, votre plan ne change pas.</p> } }
+            @case ('EN_ATTENTE') { <p class="info">L’assureur peut vous poser directement des questions de santé. La banque ne reçoit pas vos réponses. Vous recevrez un e-mail quand sa décision sera disponible ici.</p> }
+            @case ('EN_ETUDE') { <p class="info">La banque compare les garanties de votre contrat à celles qu’elle demande. Elle répond sous 10 jours ouvrés. En attendant, votre plan ne change pas.</p> }
             @case ('AVEC_CONDITIONS') { <p class="info" data-test="nouveau-prix">L’assureur propose un nouveau prix : <strong>{{ euros(c.cout.mensuel) }} par mois</strong>@if (v.banque) { au lieu de {{ euros(v.banque.mensuel) }}}. Vous pouvez l’accepter en confirmant, ou choisir un autre assureur.</p> }
             @case ('REFUSEE') {
               @if (c.type === 'AUTRE') {
