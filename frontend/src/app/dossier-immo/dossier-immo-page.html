@@ -46,6 +46,9 @@
 
       @if (d.compteRequis || etape() === 'RECAPITULATIF') {
         <ng-container *ngTemplateOutlet="recapitulatif" />
+      } @else if (etape() === 'DOCUMENTS') {
+        <app-etape-documents #ouverte [dossierId]="d.id" (depose)="actualiser(d.id)" (lue)="documents.set($event)" />
+        <div class="actions"><button type="button" class="btn o" data-test="precedent" (click)="avantDeQuitter(aller.bind(this, 'RECAPITULATIF'))">Étape précédente</button></div>
       } @else {
         @switch (etape()) {
           @case ('PROJET') {
@@ -107,9 +110,10 @@
           <div class="confirmation">
             @if (d.confirmeLe) {
               <p class="info" tabindex="-1" data-test="confirme">Vous avez confirmé que ces informations sont exactes le {{ jour(d.confirmeLe) }}.</p>
-              <p class="atout" data-test="enregistre">Votre dossier est enregistré. La suite sera bientôt disponible.</p>
+              <p class="atout" data-test="enregistre">Votre dossier est enregistré. {{ documents()?.complet ? 'Tous vos documents sont reçus.' : 'Il vous reste à déposer vos documents.' }}</p>
+              <button type="button" class="btn p" data-test="vers-documents" (click)="aller('DOCUMENTS')">{{ documents()?.complet ? 'Voir mes documents' : 'Déposer mes documents' }}</button>
             } @else {
-              @if (d.confirmationARefaire) { <p class="alerte" role="status" data-test="a-refaire">Votre projet ou votre situation a changé : votre confirmation est à refaire.</p> }
+              @if (d.confirmationARefaire) { <p class="alerte" role="status" data-test="a-refaire">Votre projet ou votre situation a changé : votre confirmation est à refaire. Vos documents déjà déposés sont gardés.</p> }
               @if (d.aCompleter.length) {
                 <p class="alerte" role="status" data-test="a-completer">À compléter ou à vérifier avant de confirmer : {{ nomsACompleter(d) }}.</p>
               } @else if (situation()) {
@@ -124,6 +128,12 @@
         }
       </ng-template>
     </section>
+    @if (d.compteRequis && documentsOuverts(d)) {
+      <section class="carte" data-test="documents-lecture">
+        <h2>Mes documents</h2>
+        <app-etape-documents [dossierId]="d.id" (lue)="documents.set($event)" />
+      </section>
+    }
 
     <section class="carte pied" aria-labelledby="titre-suivi">
       <h2 id="titre-suivi">Mon dossier</h2>
@@ -136,7 +146,7 @@
       @if (suppression()) {
         <div class="alerte" role="alertdialog" aria-labelledby="titre-suppression" aria-describedby="texte-suppression" data-test="confirmer-suppression" (keydown.escape)="annulerSuppression()">
           <p><strong id="titre-suppression">Supprimer ce dossier ?</strong></p>
-          <p id="texte-suppression">Vos réponses sur ce projet seront effacées. Vous ne pourrez pas les retrouver.@if (d.messageSuppression) { {{ d.messageSuppression }}}</p>
+          <p id="texte-suppression">{{ avecDocuments(d) ? 'Vos réponses sur ce projet et vos documents déposés seront effacés.' : 'Vos réponses sur ce projet seront effacées.' }} Vous ne pourrez pas les retrouver.@if (d.messageSuppression) { {{ d.messageSuppression }}}</p>
           <div class="actions">
             <button type="button" class="btn o" data-test="garder" (click)="annulerSuppression()">Garder mon dossier</button>
             <button type="button" class="btn p" data-test="supprimer-oui" [disabled]="envoi()" (click)="supprimer(d.id)">Oui, supprimer</button>
@@ -194,10 +204,10 @@
     <!-- Même fenêtre que la sortie du parcours d'ouverture de compte (landing.html). -->
     <div class="fond-dialogue">
       <div class="dialogue-sortie" role="alertdialog" aria-modal="true" aria-labelledby="titre-sortie" data-test="confirmer-sortie" (keydown.tab)="autreBouton($event)" (keydown.shift.tab)="autreBouton($event)">
-        <p id="titre-sortie">Vos dernières réponses ne sont pas enregistrées. Voulez-vous quitter cette étape ?</p>
+        <p id="titre-sortie">{{ envoiFichier() ? 'Votre fichier est en cours d’envoi. Si vous quittez, il ne sera peut-être pas enregistré.' : 'Vos dernières réponses ne sont pas enregistrées. Voulez-vous quitter cette étape ?' }}</p>
         <div class="actions">
           <button type="button" class="btn o" data-test="rester" (click)="repondreSortie(false)">Rester</button>
-          <button type="button" class="btn p" data-test="quitter" (click)="repondreSortie(true)">Quitter sans enregistrer</button>
+          <button type="button" class="btn p" data-test="quitter" (click)="repondreSortie(true)">{{ envoiFichier() ? 'Quitter' : 'Quitter sans enregistrer' }}</button>
         </div>
       </div>
     </div>

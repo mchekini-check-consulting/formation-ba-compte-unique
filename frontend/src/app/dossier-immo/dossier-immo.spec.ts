@@ -16,6 +16,11 @@ describe('DossierImmoService', () => {
     ['situation', 'GET', `${URL}/7/situation`, (s) => s.situation(7)],
     ['declarer', 'PUT', `${URL}/7/situation/revenus`, (s) => s.declarer(7, 'revenus', {})],
     ['confirmer', 'POST', `${URL}/7/confirmation`, (s) => s.confirmer(7, 1, 1, true)],
+    ['documents', 'GET', `${URL}/7/documents`, (s) => s.documents(7)],
+    ['deposer', 'POST', `${URL}/7/documents`, (s) => s.deposer(7, 'IMPOTS-0', new File(['x'], 'a.pdf'))],
+    ['declarerAutresBanques', 'PUT', `${URL}/7/documents/autres-banques`, (s) => s.declarerAutresBanques(7, true)],
+    ['telechargerFichier', 'GET', `${URL}/7/documents/fichiers/3`, (s) => s.telechargerFichier(7, 3)],
+    ['supprimerFichier', 'DELETE', `${URL}/7/documents/fichiers/3`, (s) => s.supprimerFichier(7, 3)],
     ['supprimer', 'DELETE', `${URL}/7`, (s) => s.supprimer(7)],
   ];
 

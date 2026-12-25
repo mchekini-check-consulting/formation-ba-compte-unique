@@ -55,7 +55,7 @@ class SituationsDeclareesTest {
 	private static final LocalDate JOUR = LocalDate.of(2026, 12, 24);
 	private static final BigDecimal MENSUALITE = d("1240.99");
 	private static final Banque VIDE = new Banque(List.of(), List.of(), Set.of());
-	private static final Salaire SALAIRE = new Salaire(d("4500"), Contrat.CDI, LocalDate.of(2019, 9, 2));
+	private static final Salaire SALAIRE = new Salaire(null, d("4500"), Contrat.CDI, LocalDate.of(2019, 9, 2));
 
 	private final SituationDeclareeRepository depot = mock(SituationDeclareeRepository.class);
 	private final CreditDeclareRepository credits = mock(CreditDeclareRepository.class);
@@ -81,6 +81,7 @@ class SituationsDeclareesTest {
 		when(depot.findById(CLIENTE)).thenReturn(Optional.of(situation));
 		when(depot.verrouiller(CLIENTE)).thenReturn(Optional.of(situation));
 		when(baremes.trouver(any(), any())).thenReturn(Optional.of(Map.of(TypeBareme.LOYERS_RECUS_COMPTES, d("70"))));
+		when(depot.nouveauNumeroSalaire()).thenReturn(1L, 2L, 3L, 4L);
 		when(credits.findByCustomerIdOrderById(CLIENTE)).thenAnswer(a -> List.copyOf(creditsEnBase));
 		when(credits.save(any())).thenAnswer(a -> ajouter(creditsEnBase, a.getArgument(0)));
 		when(epargnes.findByCustomerIdOrderById(CLIENTE)).thenAnswer(a -> List.copyOf(epargnesEnBase));
@@ -122,6 +123,33 @@ class SituationsDeclareesTest {
 
 	private void epargne(DossierImmobilier d, List<SaisieEpargne> saisies, List<CompteUtilise> comptes, Banque banque) {
 		situations.declarerEpargne(d, new SaisieEpargnes(1L, situation.getVersion(), saisies, comptes, 2, 1), banque);
+	}
+
+	private void salaires(Salaire... saisis) {
+		situations.declarerRevenus(principale,
+				new SaisieRevenus(1L, situation.getVersion(), List.of(saisis), null, null, null, null));
+	}
+
+	private List<Long> numeros() {
+		return situation.getSalaires().stream().map(Salaire::numero).toList();
+	}
+
+	@Test
+	@DisplayName("CU-604 : chaque salaire garde son numéro, même modifié, déplacé ou renvoyé sans numéro ; jamais réutilisé")
+	void numerosDesSalaires() {
+		Salaire autre = new Salaire(null, d("900"), Contrat.CDD, LocalDate.of(2025, 1, 6));
+		salaires(SALAIRE, autre);
+		assertThat(numeros()).containsExactly(1L, 2L);
+		long version = situation.getVersion();
+		salaires(SALAIRE, autre);
+		assertThat(numeros()).containsExactly(1L, 2L);
+		assertThat(situation.getVersion()).as("rien n'a changé : la confirmation reste valable").isEqualTo(version);
+
+		salaires(new Salaire(2L, d("950"), Contrat.CDI, LocalDate.of(2025, 1, 6)));
+		assertThat(numeros()).containsExactly(2L);
+		salaires(new Salaire(2L, d("950"), Contrat.CDI, LocalDate.of(2025, 1, 6)), SALAIRE,
+				new Salaire(2L, d("950"), Contrat.CDI, LocalDate.of(2025, 1, 6)));
+		assertThat(numeros()).doesNotHaveDuplicates().startsWith(2L, 3L);
 	}
 
 	private VueSituation vue(DossierImmobilier d) {
@@ -187,9 +215,9 @@ class SituationsDeclareesTest {
 				Map.of(2025, d("30000"), 2024, d("36000"), 2023, d("42000")), null, null));
 		assertThat(vue(principale).calcul().primes()).isEqualByComparingTo("200");
 		assertThat(vue(principale).calcul().independant()).isEqualByComparingTo("3000");
-		Salaire faux = new Salaire(d("0"), null, JOUR.plusDays(1));
+		Salaire faux = new Salaire(null, d("0"), null, JOUR.plusDays(1));
 		assertThat(champs(() -> situations.declarerRevenus(principale, new SaisieRevenus(1L, 1L,
-				List.of(faux, new Salaire(null, Contrat.CDD, null)), Map.of(2026, d("1"), 2025, d("1.234")), Map.of(2022, d("5")), d("-1"), null))))
+				List.of(faux, new Salaire(null, null, Contrat.CDD, null)), Map.of(2026, d("1"), 2025, d("1.234")), Map.of(2022, d("5")), d("-1"), null))))
 				.containsOnlyKeys("salaires-0-montant", "salaires-0-contrat", "salaires-0-debut", "salaires-1-montant",
 						"salaires-1-debut", "primes-2026", "primes-2025", "independant-2022", "pensionsRecues");
 		assertThat(champs(() -> situations.declarerRevenus(principale,

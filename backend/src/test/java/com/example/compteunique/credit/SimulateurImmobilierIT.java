@@ -131,7 +131,7 @@ class SimulateurImmobilierIT {
 		mvc.perform(nonPropose(VISITEUSE, "10.5.8.9")).andExpect(status().isUnprocessableContent());
 
 		assertThat(nombre("credit.simulation_immobiliere")).isZero();
-		assertThat(journaux.getAll()).doesNotContain("187654", "12345.68", "4567.89", "801.23", "1240.99", "37654");
+		assertThat(Journaux.sansHeure(journaux)).doesNotContain("187654", "12345.68", "4567.89", "801.23", "1240.99", "37654");
 		for (int i = 0; i < 18; i++) {
 			mvc.perform(simuler(VISITEUSE, "10.5.8.1")).andExpect(status().isOk());
 		}
@@ -173,7 +173,7 @@ class SimulateurImmobilierIT {
 		assertThat(sql.queryForObject("select count(*) from credit.situation_financiere where revenus_nets = 4500 and "
 				+ "loyer_ou_credit_immobilier = 800 and credits_en_cours = 200", Integer.class)).isEqualTo(1);
 		assertThat(nombre("credit.situation_financiere")).isEqualTo(1);
-		assertThat(journaux.getAll()).doesNotContain("187654", "12345.68", "4567.89", "801.23", "1240.99", "37654");
+		assertThat(Journaux.sansHeure(journaux)).doesNotContain("187654", "12345.68", "4567.89", "801.23", "1240.99", "37654");
 	}
 
 	@Test
@@ -268,7 +268,7 @@ class SimulateurImmobilierIT {
 
 		assertThat(sql.queryForList("select message from alertes.journal where origine = 'Barèmes de crédit'", String.class))
 				.containsExactly("Frais de notaire non estimés, taux du département 05 absent ou périmé (fin le 31/12/2026)");
-		assertThat(journaux.getAll()).doesNotContain("250000", "187654");
+		assertThat(Journaux.sansHeure(journaux)).doesNotContain("250000", "187654");
 	}
 
 	@Test
@@ -279,7 +279,7 @@ class SimulateurImmobilierIT {
 		}
 		mvc.perform(estimer("33", null, null, "10.5.8.6")).andExpect(status().isTooManyRequests());
 		mvc.perform(simuler(VISITEUSE, "10.5.8.6")).andExpect(status().isTooManyRequests());
-		assertThat(journaux.getAll()).doesNotContain("250000", "20119.95", "15796");
+		assertThat(Journaux.sansHeure(journaux)).doesNotContain("250000", "20119.95", "15796");
 	}
 
 	@Test

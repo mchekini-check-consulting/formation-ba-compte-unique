@@ -29,7 +29,7 @@ const SITUATION: Situation = {
 const FAITE = { le: '2026-12-24T10:00:00+01:00', aVerifier: false };
 const DECLAREE: Situation = {
   ...SITUATION, version: 3,
-  revenus: { ...SITUATION.revenus, declaration: FAITE, salaires: [{ montant: 4500, contrat: 'CDI', debut: '2019-09-02' }], primes: { 2025: 3000 }, loyersRecus: 600 },
+  revenus: { ...SITUATION.revenus, declaration: FAITE, salaires: [{ numero: 12, montant: 4500, contrat: 'CDI', debut: '2019-09-02' }], primes: { 2025: 3000 }, loyersRecus: 600 },
   charges: {
     declaration: FAITE, aucunCredit: false, loyerActuel: 900, loyerCompte: false, pensionVersee: 300,
     credits: [
@@ -308,7 +308,7 @@ describe('Mon dossier de prêt immobilier', () => {
     await saisir('loyersRecus', '600');
     const corps = await envoyer('situation/revenus', { dossier: { ...COMPLET, version: 5, etape: 'CHARGES', aCompleter: ['CHARGES', 'EPARGNE'] }, situation: DECLAREE });
     expect(corps).toEqual({
-      version: 4, versionSituation: 0, salaires: [{ montant: 4500, contrat: 'CDI', debut: '2019-09-02' }], primes: { 2025: 3000, 2024: null },
+      version: 4, versionSituation: 0, salaires: [{ numero: null, montant: 4500, contrat: 'CDI', debut: '2019-09-02' }], primes: { 2025: 3000, 2024: null },
       independant: { 2025: null, 2024: null, 2023: 42000 }, pensionsRecues: null, loyersRecus: 600,
     });
     expect(texte('titre-etape')).toBe('Mes crédits et mon logement');
@@ -408,8 +408,98 @@ describe('Mon dossier de prêt immobilier', () => {
     el('exact')!.dispatchEvent(new Event('change'));
     expect(await confirmer({ dossier: { ...COMPLET, confirmeLe: '2026-12-24T11:00:00+01:00' }, situation: DECLAREE })).toMatchObject({ exact: true });
     expect(texte('confirme')).toContain('24 décembre 2026');
-    expect(texte('enregistre')).toBe('Votre dossier est enregistré. La suite sera bientôt disponible.');
+    expect(texte('enregistre')).toBe('Votre dossier est enregistré. Il vous reste à déposer vos documents.');
     expect(texte('statut')).toContain('En préparation');
+  });
+
+  it('CU-604 : dossier confirmé, il s’ouvre sur les documents ; un dépôt met à jour la date d’effacement ; à refaire ou clôturé, ils restent accessibles', async () => {
+    const documents = { recus: 0, obligatoires: 1, complet: false, messageDepot: null, environnementTest: false, aucunCompteAilleurs: false, choixComptesPossible: true, documents: [{ cle: 'IMPOTS-0', titre: 'Avis d’imposition', aFournir: '', utilite: '', etat: 'A_DEPOSER', raison: null, le: null, depot: true, suppression: false, fichiers: [] }] };
+    const confirme = { ...COMPLET, confirmeLe: '2026-12-24T11:00:00+01:00' };
+    const { page, http, el, texte, clic, situer, rafraichir } = await ouvrir({}, confirme);
+    expect(texte('etape')).toBe('Étape 8 sur 8 : Mes documents');
+    http.expectNone(`${URL}/7/situation`);
+    http.expectOne(`${URL}/7/documents`).flush(documents);
+    await rafraichir();
+    page.querySelector('.depot')!.dispatchEvent(Object.assign(new Event('drop'), { dataTransfer: { files: [new File(['x'], 'a.pdf')] } }));
+    await rafraichir();
+    await clic('precedent');
+    expect(texte('confirmer-sortie')).toBe('Votre fichier est en cours d’envoi. Si vous quittez, il ne sera peut-être pas enregistré.ResterQuitter');
+    await clic('rester');
+    await clic('precedent');
+    http.expectOne({ method: 'POST', url: `${URL}/7/documents` }).flush({ ...documents, recus: 1 });
+    http.expectOne(`${URL}/7`).flush({ ...confirme, effaceLe: '2027-07-13' });
+    await rafraichir();
+    expect(texte('effacement')).toContain('13 juillet 2027');
+    // Envoi terminé pendant la question : elle se ferme, la cliente reste, le focus revient au document.
+    expect(el('confirmer-sortie')).toBeNull();
+    expect(document.activeElement?.id).toBe('fichier-IMPOTS-0');
+    expect(texte('etape')).toContain('Mes documents');
+    await clic('precedent');
+    await situer(DECLAREE);
+    await clic('vers-documents');
+    expect(document.activeElement).toBe(el('titre-etape'));
+
+    TestBed.resetTestingModule();
+    document.body.replaceChildren();
+    const aRefaire = await ouvrir({}, { ...COMPLET, confirmationARefaire: true });
+    expect(aRefaire.texte('a-refaire')).toContain('Vos documents déjà déposés sont gardés.');
+    expect(aRefaire.el('aller-DOCUMENTS')).not.toBeNull();
+    TestBed.resetTestingModule();
+    const jamais = await ouvrir({}, COMPLET);
+    expect(jamais.el('aller-DOCUMENTS')).toBeNull();
+    TestBed.resetTestingModule();
+    const cloture = await ouvrir({}, { ...confirme, compteRequis: 'Compte clôturé.' });
+    cloture.http.expectOne(`${URL}/7/documents`).flush(documents);
+    expect(cloture.el('documents-lecture')).not.toBeNull();
+  });
+
+  it('CU-604, recette : récapitulatif et suppression selon les documents reçus ; quitter pendant un envoi l’abandonne', async () => {
+    const fichier = { id: 3, nom: 'a.pdf', format: 'PDF', taille: 9, deposeLe: '2026-12-24T11:00:00+01:00' };
+    const documents = (complet: boolean, fichiers: object[]) => ({ recus: 0, obligatoires: 1, complet, messageDepot: null, environnementTest: false, aucunCompteAilleurs: false, choixComptesPossible: true, documents: [{ cle: 'IMPOTS-0', titre: 'Avis d’imposition', aFournir: '', utilite: null, etat: fichiers.length ? 'RECU' : 'A_DEPOSER', raison: null, le: null, depot: true, suppression: false, fichiers }] });
+    const { page, http, el, texte, clic, situer, rafraichir } = await ouvrir({}, { ...COMPLET, confirmeLe: '2026-12-24T11:00:00+01:00' });
+    const repondre = async (corps: object) => {
+      http.expectOne({ method: 'GET', url: `${URL}/7/documents` }).flush(corps);
+      await rafraichir();
+    };
+    const SANS = 'Vos réponses sur ce projet seront effacées. Vous ne pourrez pas les retrouver.';
+    const AVEC = 'Vos réponses sur ce projet et vos documents déposés seront effacés. Vous ne pourrez pas les retrouver.';
+    await repondre(documents(false, []));
+    await clic('supprimer');
+    expect(texte('confirmer-suppression')).toContain(SANS);
+    await clic('garder');
+
+    page.querySelector('.depot')!.dispatchEvent(Object.assign(new Event('drop'), { dataTransfer: { files: [new File(['x'], 'a.pdf')] } }));
+    await rafraichir();
+    const envoi = http.expectOne({ method: 'POST', url: `${URL}/7/documents` });
+    await clic('precedent');
+    await clic('quitter');
+    expect(envoi.cancelled).toBe(true);
+    expect(texte('etape')).toContain('Récapitulatif');
+    await situer(DECLAREE);
+    // Relue : le fichier a pu être enregistré juste avant l'abandon.
+    await repondre(documents(false, [fichier]));
+    expect(texte('enregistre')).toBe('Votre dossier est enregistré. Il vous reste à déposer vos documents.');
+    expect(texte('vers-documents')).toBe('Déposer mes documents');
+    await clic('supprimer');
+    expect(texte('confirmer-suppression')).toContain(AVEC);
+    await clic('garder');
+
+    await clic('vers-documents');
+    await repondre(documents(true, [fichier]));
+    await clic('precedent');
+    expect(texte('enregistre')).toBe('Votre dossier est enregistré. Tous vos documents sont reçus.');
+    expect(texte('vers-documents')).toBe('Voir mes documents');
+    // Liste illisible : par prudence, la question cite les documents.
+    await clic('mes-dossiers');
+    http.expectOne(URL).flush({ ...ACCUEIL, dossiers: [resume(COMPLET)] });
+    await rafraichir();
+    await clic('reprendre');
+    http.expectOne(`${URL}/7`).flush({ ...COMPLET, confirmationARefaire: true });
+    await rafraichir();
+    http.match({ method: 'GET', url: `${URL}/7/documents` }).filter((r) => !r.cancelled).forEach((r) => r.flush(null, { status: 500, statusText: 'Panne' }));
+    await clic('supprimer');
+    expect(texte('confirmer-suppression')).toContain(AVEC);
+    expect(el('message')).toBeNull();
   });
 
   it('taux « À calculer » avec sa raison ; situation illisible : message et nouvel essai ; suppression du dernier dossier', async () => {

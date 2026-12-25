@@ -301,10 +301,12 @@ public class DossiersImmobiliers {
 	@LogMetier(message = "dossier de prêt immobilier supprimé", messageEchec = "suppression du dossier refusée")
 	public void supprimer(String jetonSession, long id) {
 		UUID cliente = compte(jetonSession).getCustomerId();
-		dossiers.delete(dossiers.verrouiller(id, cliente).orElseThrow(DossiersImmobiliers::introuvable));
+		DossierImmobilier dossier = dossiers.verrouiller(id, cliente).orElseThrow(DossiersImmobiliers::introuvable);
+		dossiers.tracerSuppression(id, maintenant());
+		dossiers.delete(dossier);
 	}
 
-	private Compte compte(String jetonSession) {
+	Compte compte(String jetonSession) {
 		if (!Boolean.TRUE.equals(fonctionnalites.etats().get(INTERRUPTEUR))) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, INDISPONIBLE);
 		}

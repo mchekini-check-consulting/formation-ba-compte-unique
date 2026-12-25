@@ -197,7 +197,7 @@ class SituationDeclareeIT {
 				.isEqualByComparingTo("34.31");
 		assertThat(charges(id, AUTO.formatted(credit, true), "").nombre("$.situation.calcul.tauxEffortPct"))
 				.isEqualByComparingTo("27.58");
-		assertThat(journaux.getAll()).doesNotContain("Secrète", "5317", "4500", "1240.99", "27.58", "2028-06-30");
+		assertThat(Journaux.sansHeure(journaux)).doesNotContain("Secrète", "5317", "4500", "1240.99", "27.58", "2028-06-30");
 	}
 
 	@Test

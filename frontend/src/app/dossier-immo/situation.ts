@@ -76,7 +76,8 @@ export interface Situation {
   annee: number;
   revenus: {
     declaration: Declaration;
-    salaires: { montant: number; contrat: Contrat; debut: string }[];
+    /** numero : attribué par le serveur, à renvoyer ; il relie un salaire à ses bulletins (CU-604). */
+    salaires: { numero: number; montant: number; contrat: Contrat; debut: string }[];
     primes: Record<string, number>;
     independant: Record<string, number>;
     pensionsRecues: number | null;

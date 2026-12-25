@@ -8,6 +8,7 @@ import { SCENARIOS_SELFIE } from '../identification/etape-selfie';
 import { CAS_BANQUE_DE_FRANCE } from '../credit/simulateur-credit';
 import { SCENARIOS_PIECE_LIVRET_A, SCENARIOS_SELFIE_LIVRET_A } from '../livret-a/etape-piece-livret-a';
 import { CODES_DE_TEST } from '../ouverture/etape-signature';
+import { AntivirusDocuments } from './antivirus-documents';
 import { ControlePpe } from './controle-ppe';
 import { PannePatrimoine } from './panne-patrimoine';
 import { PanneVersement } from './panne-versement';
@@ -54,7 +55,7 @@ export const GROUPES: { parcours: string; ancre: string; groupes: Groupe[] }[] =
 // s'appliquent au prochain envoi de l'étape concernée. Sans choix : le cas nominal (premier de chaque liste).
 @Component({
   selector: 'app-scenarios-test',
-  imports: [RouterLink, ScenarioSocieteDeGestion, ControlePpe, PanneVersement, PannePatrimoine],
+  imports: [RouterLink, ScenarioSocieteDeGestion, AntivirusDocuments, ControlePpe, PanneVersement, PannePatrimoine],
   template: `
     <main class="scenarios-test">
       <a routerLink="/test">← Outils de recette</a>
@@ -100,6 +101,8 @@ export const GROUPES: { parcours: string; ancre: string; groupes: Groupe[] }[] =
       <app-panne-versement />
       <h2 id="panne-patrimoine">Source indisponible dans Mon patrimoine (CU-354)</h2>
       <app-panne-patrimoine />
+      <h2 id="antivirus-documents">Antivirus des documents du prêt immobilier (CU-619)</h2>
+      <app-antivirus-documents />
     </main>
   `,
   styles: `

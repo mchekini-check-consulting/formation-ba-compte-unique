@@ -7,6 +7,8 @@ import { texteMontant } from './dossier-immo';
 import { CONTRATS, Situation } from './situation';
 
 interface LigneSalaire {
+  /** Vide pour un salaire ajouté : le serveur lui en donne un. */
+  numero: number | null;
   montant: string;
   contrat: string;
   debut: string;
@@ -87,7 +89,7 @@ export class EtapeRevenus {
   protected readonly contrats = CONTRATS;
   protected readonly avec = avec;
   protected readonly euros = eurosAuCentime;
-  protected readonly salaires = linkedSignal<LigneSalaire[]>(() => this.revenus().salaires.map((s) => ({ montant: texteMontant(s.montant), contrat: s.contrat, debut: texteDate(s.debut) })));
+  protected readonly salaires = linkedSignal<LigneSalaire[]>(() => this.revenus().salaires.map((s) => ({ numero: s.numero, montant: texteMontant(s.montant), contrat: s.contrat, debut: texteDate(s.debut) })));
   protected readonly primes = linkedSignal(() => this.textes(this.revenus().primes));
   protected readonly independant = linkedSignal(() => this.textes(this.revenus().independant));
   protected readonly pensions = linkedSignal(() => texteMontant(this.revenus().pensionsRecues));
@@ -99,12 +101,12 @@ export class EtapeRevenus {
     this.anneesPrimes().map((a) => this.primes()[a] ?? ''), this.anneesIndependant().map((a) => this.independant()[a] ?? ''),
   ]);
 
-  protected changer(i: number, champ: keyof LigneSalaire, valeur: string): void {
+  protected changer(i: number, champ: Exclude<keyof LigneSalaire, 'numero'>, valeur: string): void {
     this.salaires.update((l) => l.map((s, n) => (n === i ? { ...s, [champ]: valeur } : s)));
   }
 
   protected ajouter(): void {
-    this.salaires.update((l) => [...l, { montant: '', contrat: '', debut: '' }]);
+    this.salaires.update((l) => [...l, { numero: null, montant: '', contrat: '', debut: '' }]);
     this.viser(`salaires-${this.salaires().length - 1}-montant`);
   }
 
@@ -115,7 +117,7 @@ export class EtapeRevenus {
 
   protected valider(event: Event): void {
     event.preventDefault();
-    const salaires = this.salaires().map((s) => ({ montant: montantSaisi(s.montant), contrat: s.contrat || null, debut: dateSaisie(s.debut) }));
+    const salaires = this.salaires().map((s) => ({ numero: s.numero, montant: montantSaisi(s.montant), contrat: s.contrat || null, debut: dateSaisie(s.debut) }));
     const primes = this.montants(this.primes(), this.anneesPrimes());
     const independant = this.montants(this.independant(), this.anneesIndependant());
     const [pensionsRecues, loyersRecus] = [montantSaisi(this.pensions()), montantSaisi(this.loyers())];

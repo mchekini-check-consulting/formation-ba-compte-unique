@@ -7,12 +7,13 @@ spring:
     url: jdbc:postgresql://localhost:5432/compte_unique
     username: app
     password: app
-  # CU-296 : certificat de clôture du Livret A, 2 Mo maximum (contrôlé par le service avec un message clair) ;
-  # marge ici pour que la cliente reçoive ce message plutôt qu'une erreur technique.
+  # CU-604 : justificatifs du prêt immobilier, 10 Mo maximum. CU-296 : certificat de clôture du Livret A, 2 Mo maximum.
+  # Chaque limite est contrôlée par son service avec un message clair ; marge ici pour que la cliente reçoive ce message
+  # plutôt qu'une erreur technique.
   servlet:
     multipart:
-      max-file-size: 3MB
-      max-request-size: 3MB
+      max-file-size: 11MB
+      max-request-size: 11MB
   jpa:
     open-in-view: false
     hibernate:
@@ -38,6 +39,9 @@ spring:
       ack-mode: record
 
 server:
+  # CU-604 : un envoi refusé avant la fin (session fermée) est lu jusqu'au bout, sinon le navigateur ne reçoit pas la réponse.
+  tomcat:
+    max-swallow-size: 12MB
   # CU-48 : derrière le gateway, l'adresse IP de la cliente est lue dans X-Forwarded-For
   # (seuls les relais du réseau interne sont crus).
   forward-headers-strategy: native
@@ -243,9 +247,21 @@ app:
     # CU-367 : service de la Banque de France (incidents de paiement), appelé par le serveur à la décision
     # (bouchons-identite en local, dev et qualif). Vide ou sans réponse : décision reportée, la demande reste « Demandée ».
     banque-de-france-url: ${BANQUE_DE_FRANCE_URL:http://localhost:8081}
+  # CU-604 : justificatifs du prêt immobilier. Tout est vide par défaut : une clé, un antivirus et une limite sont
+  # nécessaires pour déposer. Valeurs du poste dans pom.xml, valeurs des environnements dans helm.yaml.
+  documents:
+    # Vraies clés de chiffrement, « 1:clé,2:clé » (32 octets en base64), données par la plateforme : jamais dans le dépôt.
+    cles: ${DOCUMENTS_CLES:}
+    # Clé de test, publique : documents fictifs seulement. Ignorée quand les outils de test sont désactivés.
+    cle-test: ${DOCUMENTS_CLE_TEST:}
+    antivirus-simule: ${ANTIVIRUS_SIMULE:false}
+    # Place maximum de tous les documents en base, en Mo.
+    limite-totale-mo: ${DOCUMENTS_LIMITE_TOTALE_MO:}
 
 logging:
   level:
+    # CU-604 : PDFBox écrirait des morceaux du document contrôlé dans ses messages.
+    org.apache.pdfbox: "off"
     root: ${LOG_LEVEL:INFO}
     # TECH-18 (PO 16/12/2026) : seule exception à LOG_LEVEL, la ligne « catalogue chargé » du batch catalogue reste
     # au niveau info partout, production comprise (une ligne par jour, sans donnée personnelle) : la règle Grafana de 3 h

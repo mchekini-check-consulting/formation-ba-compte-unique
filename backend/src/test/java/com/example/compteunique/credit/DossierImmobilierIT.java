@@ -130,7 +130,7 @@ class DossierImmobilierIT {
 		mvc.perform(corps(put(DOSSIERS + "/" + id + "/financement"), FINANCEMENT.formatted(4).replace("20}", "30}")).cookie(cliente))
 				.andExpect(status().isBadRequest()).andExpect(jsonPath("$.champs.dureeAns", containsString("25 ans")));
 
-		assertThat(journaux.getAll()).doesNotContain("Secrète", "250000", "20120", "70120", "71.53", "200000");
+		assertThat(Journaux.sansHeure(journaux)).doesNotContain("Secrète", "250000", "20120", "70120", "71.53", "200000");
 	}
 
 	@Test
