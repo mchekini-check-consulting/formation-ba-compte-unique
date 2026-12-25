@@ -3,7 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { LIBELLE_MODE, PROFILS } from '../gestion/gestion';
+import { LIBELLE_MODE, PROFILS, ouvertLe } from '../gestion/gestion';
 import { Mention } from '../pedagogie/mention';
 import { TauxFondsEuros } from '../supports/taux-fonds-euros';
 import { DetailContrat, LIBELLES_FRAIS, LigneSupport, SuiviService, gainSigne, jourMois, montant, pourcentageSigne, sens } from './suivi';
@@ -33,7 +33,7 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
         @case ('affiche') {
           @let d = detail()!;
           <h1>{{ d.produit === 'PER' ? 'Mon PER' : 'Mon assurance vie' }} <span class="numero">{{ d.numeroContrat }}</span></h1>
-          <p class="lead">Gestion {{ gestion(d) }}</p>
+          <p class="lead">Gestion {{ gestion(d) }} · <span data-test="ouverture">{{ ouvertLe(d.produit, d.ouvertLe) }}</span></p>
           @if (d.produit === 'PER') {
             <!-- PER-08 (CU-315, décision A) : accès à « Ma situation fiscale » depuis le PER. -->
             <p data-test="lien-situation-fiscale">
@@ -247,6 +247,7 @@ type Etat = 'chargement' | 'affiche' | 'refuse' | 'indisponible';
   `,
 })
 export class SuiviPage {
+  protected readonly ouvertLe = ouvertLe;
   private readonly suivi = inject(SuiviService);
   protected readonly etat = signal<Etat>('chargement');
   protected readonly detail = signal<DetailContrat | null>(null);

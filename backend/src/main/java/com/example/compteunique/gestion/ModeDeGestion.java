@@ -28,6 +28,7 @@ import com.example.compteunique.catalogue.SupportsEligibles;
 import com.example.compteunique.catalogue.SupportsEligibles.SupportEligible;
 import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.datemetier.DateMetier;
+import com.example.compteunique.decouverte.DocumentsProduits;
 import com.example.compteunique.gestion.Allocation.AllocationImpossible;
 import com.example.compteunique.gestion.Allocation.Ligne;
 import com.example.compteunique.gestion.Allocation.Montant;
@@ -90,13 +91,14 @@ public class ModeDeGestion {
 	}
 
 	/** Le contrat, son mode de gestion, son encours et l'allocation cible de la gestion pilotée au profil en vigueur. */
-	public record ContratVue(String numeroContrat, ModeGestion mode, ProfilGestion profil, OffsetDateTime changeLe,
+	public record ContratVue(String numeroContrat, OffsetDateTime ouvertLe, ModeGestion mode, ProfilGestion profil,
+			OffsetDateTime changeLe,
 			BigDecimal encours, BigDecimal encoursNonCote, Contraintes contraintes, List<Ligne> allocation,
 			String allocationIndisponible,
 			List<ChangementVue> historique, List<ReequilibrageVue> reequilibrages) {
 	}
 
-	/** Ce que la page « Choisir mon mode de gestion » affiche. Contrat vide tant qu'il n'est pas créé. */
+	/** Ce que la page « Choisir mon mode de gestion » affiche. Contrat vide sans numéro demandé. */
 	public record Etat(Produit produit, String profilInvestisseur, boolean contratsDeTest, Mandat mandat,
 			ContratVue contrat) {
 	}
@@ -122,6 +124,7 @@ public class ModeDeGestion {
 	private final Adequation adequation;
 	private final ParametresTarifaires tarifs;
 	private final TauxDuContrat tauxContrats;
+	private final DocumentsProduits documents;
 	private final boolean contratsDeTest;
 
 	@Autowired
@@ -131,7 +134,7 @@ public class ModeDeGestion {
 			ContratGestionRepository contrats, ChangementGestionRepository changements,
 			ParametreMandatRepository mandats, GrilleHorizonPerRepository grille, QuotaNonCoteAvRepository quotas,
 			ReequilibrageRepository reequilibrages, SignalementNonCoteRepository signalements, Adequation adequation,
-			ParametresTarifaires tarifs, TauxDuContrat tauxContrats,
+			ParametresTarifaires tarifs, TauxDuContrat tauxContrats, DocumentsProduits documents,
 			@Value("${app.test.ordres-simules:false}") boolean contratsDeTest) {
 		this.comptes = comptes;
 		this.profils = profils;
@@ -150,6 +153,7 @@ public class ModeDeGestion {
 		this.adequation = adequation;
 		this.tarifs = tarifs;
 		this.tauxContrats = tauxContrats;
+		this.documents = documents;
 		this.contratsDeTest = contratsDeTest;
 	}
 
@@ -169,7 +173,7 @@ public class ModeDeGestion {
 	/** AV-11 (CU-340) : mêmes lignes pour une cliente désignée par son identifiant (paiement de nuit, sans session). */
 	@Transactional(readOnly = true)
 	public List<LigneContrat> contratsDe(UUID customerId) {
-		return contrats.findByCustomerIdOrderByProduit(customerId).stream()
+		return contrats.findByCustomerIdOrderByProduitAscIdAsc(customerId).stream()
 				.map(c -> new LigneContrat(c.getProduit(), c.getNumeroContrat(), c.getCreeLe(), c.getMode(),
 						c.getProfil()))
 				.toList();
@@ -183,27 +187,37 @@ public class ModeDeGestion {
 		return ProfilGestion.parDefaut(profilInvestisseur);
 	}
 
-	/** CU-312 : numéro du contrat de la cliente pour ce produit, vide sans contrat. */
-	@Transactional(readOnly = true)
-	public Optional<String> numeroContrat(UUID customerId, Produit produit) {
-		return contrats.findByCustomerIdAndProduit(customerId, produit).map(ContratGestion::getNumeroContrat);
-	}
-
 	/** CU-377 : produit d'un contrat (fonds en euros du PER ou de l'assurance vie), vide pour un contrat inconnu. */
 	@Transactional(readOnly = true)
 	public Optional<Produit> produit(String numeroContrat) {
 		return contrats.findByNumeroContrat(numeroContrat).map(ContratGestion::getProduit);
 	}
 
+	/** Page d'une cliente sans contrat de ce produit : aucun contrat n'est choisi à sa place (CU-706). */
 	@Transactional
 	public Etat etat(String jetonSession, Produit produit) {
+		return etat(customerId(jetonSession), produit, Optional.empty());
+	}
+
+	/** CU-706 : gestion de ce contrat ; {@link ContratIntrouvable} s'il est inconnu ou à une autre cliente. */
+	@Transactional
+	public Etat etat(String jetonSession, String numeroContrat) {
 		UUID cliente = customerId(jetonSession);
-		return etat(cliente, produit, contrats.findByCustomerIdAndProduit(cliente, produit));
+		ContratGestion contrat = deLaCliente(contrats.findByNumeroContrat(numero(numeroContrat)), cliente);
+		return etat(cliente, contrat.getProduit(), Optional.of(contrat));
+	}
+
+	private static ContratGestion deLaCliente(Optional<ContratGestion> contrat, UUID cliente) {
+		return contrat.filter(c -> c.getCustomerId().equals(cliente)).orElseThrow(ContratIntrouvable::new);
+	}
+
+	private static String numero(String numeroContrat) {
+		return numeroContrat == null ? "" : numeroContrat.strip();
 	}
 
 	/**
 	 * Dev et qualif seulement : crée le contrat de test de la cliente pour ce produit (en attendant PER-04 et AV-01),
-	 * avec un profil validé, comme une souscription. Un contrat déjà créé est renvoyé tel quel.
+	 * avec un profil validé, comme une souscription. Chaque appel crée un contrat de plus (CU-706).
 	 */
 	@Transactional
 	public Etat creerContratDeTest(String jetonSession, Produit produit) {
@@ -217,14 +231,11 @@ public class ModeDeGestion {
 			throw new ContratsDeTestIndisponibles();
 		}
 		ProfilKyc profil = profils.profilValide(cliente).orElseThrow(ProfilRequis::new);
-		Optional<ContratGestion> existant = contrats.findByCustomerIdAndProduit(cliente, produit);
-		if (existant.isEmpty()) {
-			String numero = produit.name() + "-TEST-"
-					+ UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
-			initialiser(numero, cliente, produit, profil.getReponses().anneeDepartRetraite(),
-					profil.getProfilInvestisseur());
-		}
-		return etat(cliente, produit, contrats.findByCustomerIdAndProduit(cliente, produit));
+		String numero = produit.name() + "-TEST-"
+				+ UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
+		documents.servirSansSouscription(cliente, DocumentsProduits.Produit.valueOf(produit.name()));
+		return etat(cliente, produit, Optional.of(initialiser(numero, cliente, produit,
+				profil.getReponses().anneeDepartRetraite(), profil.getProfilInvestisseur())));
 	}
 
 	/**
@@ -267,10 +278,10 @@ public class ModeDeGestion {
 	 */
 	@Transactional
 	@LogMetier(message = "mode de gestion changé", messageEchec = "changement de mode de gestion refusé")
-	public Etat choisir(String jetonSession, Produit produit, ModeGestion mode, ProfilGestion profilDemande) {
+	public Etat choisir(String jetonSession, String numeroContrat, ModeGestion mode, ProfilGestion profilDemande) {
 		UUID cliente = customerId(jetonSession);
-		ContratGestion contrat = contrats.findWithLockByCustomerIdAndProduit(cliente, produit)
-				.orElseThrow(ContratIntrouvable::new);
+		ContratGestion contrat = deLaCliente(contrats.findWithLockByNumeroContrat(numero(numeroContrat)), cliente);
+		Produit produit = contrat.getProduit();
 		Activite.cliente(cliente);
 		Activite.contrat(contrat.getNumeroContrat());
 		Activite.produit(produit);
@@ -323,9 +334,9 @@ public class ModeDeGestion {
 
 	/** Gestion pilotée : un versement réparti selon l'allocation, un ordre de versement par support (doublon ignoré). */
 	@Transactional
-	public Versement verser(String jetonSession, Produit produit, UUID id, BigDecimal montant) {
-		return verser(contrats.findByCustomerIdAndProduit(customerId(jetonSession), produit)
-				.orElseThrow(ContratIntrouvable::new), id, montant);
+	public Versement verser(String jetonSession, String numeroContrat, UUID id, BigDecimal montant) {
+		return verser(deLaCliente(contrats.findByNumeroContrat(numero(numeroContrat)), customerId(jetonSession)), id,
+				montant);
 	}
 
 	/**
@@ -699,7 +710,8 @@ public class ModeDeGestion {
 			indisponible = e.getMessage();
 		}
 		String numero = contrat.getNumeroContrat();
-		return new ContratVue(numero, contrat.getMode(), contrat.getProfil(), paris(contrat.getChangeLe()),
+		return new ContratVue(numero, paris(contrat.getCreeLe()), contrat.getMode(), contrat.getProfil(),
+				paris(contrat.getChangeLe()),
 				encours(numero), encoursNonCote(contrat), contraintes, lignes, indisponible,
 				changements.findByNumeroContratOrderByIdDesc(numero).stream()
 						.map(c -> new ChangementVue(c.getMode(), c.getProfil(), c.getHorizonAnnees(), c.getFrais(),
@@ -744,13 +756,13 @@ public class ModeDeGestion {
 		return new DecimalFormat("#,##0.00", symboles).format(montant);
 	}
 
-	/** Aucun contrat pour ce produit (404). */
+	/** Contrat inconnu ou d'une autre cliente : même réponse dans les deux cas (404). */
 	public static class ContratIntrouvable extends RuntimeException {
 
 		private static final long serialVersionUID = 1L;
 
 		public ContratIntrouvable() {
-			super("Aucun contrat pour ce produit.");
+			super("Ce contrat n'est pas accessible.");
 		}
 
 	}

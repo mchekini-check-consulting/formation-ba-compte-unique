@@ -132,7 +132,8 @@ public class Patrimoine {
 			BigDecimal enCours = Arrondi.euros(ordres.versementsEnCours(v.numeroContrat()).stream()
 					.map(OrdresService.VersementEnCours::montant).reduce(BigDecimal.ZERO, BigDecimal::add));
 			return new Produit(TypeProduit.valueOf(v.produit().name()), v.numeroContrat(), v.numeroContrat(),
-					v.total(), v.dateValorisation(), enCours.signum() == 0 ? null : enCours, null, null, null, null);
+					v.total(), v.dateValorisation(), enCours.signum() == 0 ? null : enCours, null, null, null, null,
+					v.ouvertLe().toLocalDate());
 		}).toList();
 	}
 
@@ -149,7 +150,7 @@ public class Patrimoine {
 				: null;
 		return new Produit(TypeProduit.CREDIT, c.reference(), c.reference(),
 				verses ? c.capitalRestantDu() : c.montantEmprunte(), null, null, c.statut().name(), fin, c.mensualite(),
-				c.prochaineEcheance());
+				c.prochaineEcheance(), null);
 	}
 
 }

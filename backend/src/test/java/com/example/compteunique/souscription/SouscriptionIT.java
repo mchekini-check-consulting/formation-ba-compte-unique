@@ -143,7 +143,7 @@ class SouscriptionIT {
 	}
 
 	private Etat signer(Produit produit, Etat affiche) {
-		return service.signer(JETON, produit, "123456",
+		return service.signer(JETON, produit, affiche.souscriptionId(), "123456",
 				new VersionsVues(affiche.versionConditions(), affiche.gestion().version()));
 	}
 
@@ -170,7 +170,6 @@ class SouscriptionIT {
 		when(kyc.getReponses()).thenReturn(reponses);
 		when(kyc.getProfilInvestisseur()).thenReturn("EQUILIBRE");
 		when(profils.profilValide(cliente)).thenReturn(Optional.of(kyc));
-		when(gestion.numeroContrat(any(), any())).thenReturn(Optional.empty());
 		when(documents.peutContinuer(eq(cliente), any())).thenReturn(true);
 		when(codes.envoyer(eq(compte), any())).thenAnswer(appel -> CodesSms.hacher("123456"));
 
@@ -178,7 +177,7 @@ class SouscriptionIT {
 		assertThat(service.choisirVersement(JETON, Produit.PER,
 				new DemandeVersement(new BigDecimal("500"), "REVENUS", null, TypeClause.STANDARD, null)).etape())
 				.isEqualTo(Etape.SIGNATURE);
-		assertThat(souscriptions.findByCustomerIdAndProduit(cliente, Produit.PER)).get()
+		assertThat(souscriptions.findFirstByCustomerIdAndProduitOrderByIdDesc(cliente, Produit.PER)).get()
 				.satisfies(s -> assertThat(s.getCompartiment()).isEqualTo((short) 1));
 
 		service.choisirVersement(JETON, Produit.AV, new DemandeVersement(new BigDecimal("1000"), "EPARGNE", null, null,
@@ -192,7 +191,7 @@ class SouscriptionIT {
 		assertThat(logs.getAll()).contains(signe.numeroContrat()).doesNotContainIgnoringCase("Martin")
 				.doesNotContain("Hugo", "2010-05-01", "2012-03-09");
 		assertThat(signe.beneficiaires()).extracting(Beneficiaire::prenom).containsExactly("Léa", "Hugo");
-		assertThat(souscriptions.findByCustomerIdAndProduit(cliente, Produit.AV)).get().satisfies(s -> {
+		assertThat(souscriptions.findFirstByCustomerIdAndProduitOrderByIdDesc(cliente, Produit.AV)).get().satisfies(s -> {
 			assertThat(s.getCompartiment()).isNull();
 			assertThat(s.getAgeTitulaire()).isNotNull().isPositive();
 			assertThat(s.getNumeroContrat()).startsWith("AV-");
@@ -213,7 +212,7 @@ class SouscriptionIT {
 		try {
 			assertThatThrownBy(() -> signer(Produit.PER, affiche))
 					.hasMessage("Les frais de votre contrat ont été mis à jour. Vérifiez-les avant de signer.");
-			assertThat(souscriptions.findByCustomerIdAndProduit(cliente, Produit.PER)).get()
+			assertThat(souscriptions.findFirstByCustomerIdAndProduitOrderByIdDesc(cliente, Produit.PER)).get()
 					.satisfies(s -> assertThat(s.getNumeroContrat()).isNull());
 
 			Etat nouvelAffichage = service.etat(JETON, Produit.PER);
@@ -223,7 +222,7 @@ class SouscriptionIT {
 			});
 			assertThat(signer(Produit.PER, nouvelAffichage).etape())
 					.isEqualTo(Etape.SIGNEE);
-			String per = souscriptions.findByCustomerIdAndProduit(cliente, Produit.PER).orElseThrow().getNumeroContrat();
+			String per = souscriptions.findFirstByCustomerIdAndProduitOrderByIdDesc(cliente, Produit.PER).orElseThrow().getNumeroContrat();
 			clausesReprises(cliente, per, signe.numeroContrat());
 			assertThat(taux.taux(per, TypeFrais.UNITES_DE_COMPTE)).hasValueSatisfying(
 					t -> assertThat(t).isEqualByComparingTo("0.55"));

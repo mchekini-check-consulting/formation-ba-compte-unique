@@ -22,7 +22,8 @@ class MotifsSouscriptionTest {
 		assertThat(motif(SouscriptionService.CODE_INCORRECT)).isEqualTo("CODE_SMS_FAUX");
 		assertThat(motif(SouscriptionService.CODE_EXPIRE)).isEqualTo("CODE_EXPIRE");
 		assertThat(motif(SouscriptionService.MESSAGE_MINIMUM.get(Produit.PER))).isEqualTo("MONTANT_SOUS_MINIMUM");
-		assertThat(motif(SouscriptionService.DEJA_SOUSCRIT.get(Produit.AV))).isEqualTo("DEJA_SOUSCRIT");
+		assertThat(motif(SouscriptionService.ABANDONNEE)).isEqualTo("SOUSCRIPTION_ABANDONNEE");
+		assertThat(motif(SouscriptionService.ABANDON_IMPOSSIBLE)).isEqualTo("CONTROLE_NON_ABOUTI");
 		assertThat(motif(SouscriptionService.PROFIL_REQUIS)).isEqualTo("PROFIL_NON_VALIDE");
 		assertThat(motif(SouscriptionService.SOLDE_INSUFFISANT)).isEqualTo("SOLDE_INSUFFISANT");
 		assertThat(motif(String.format(SouscriptionService.BLOQUEE, "12 h 30"))).isEqualTo("SIGNATURE_BLOQUEE");

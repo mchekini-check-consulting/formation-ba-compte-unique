@@ -274,7 +274,7 @@ describe('ArbitragePage', () => {
     const { page } = await ouvrir(preparation({ mode: 'PILOTEE', ouvert: false, departs: [], arrivees: [] }));
     expect(element(page, 'etape-saisie')).toBeNull();
     expect(texte(page, 'gestion-non-libre')).toContain('Votre contrat est en gestion pilotée');
-    expect((element(page, 'lien-gestion') as HTMLAnchorElement).getAttribute('href')).toBe('/gestion?produit=AV');
+    expect((element(page, 'lien-gestion') as HTMLAnchorElement).getAttribute('href')).toBe('/gestion?produit=AV&contrat=AV-1A2B3C4D');
   });
 
   it('PER : même parcours, délai « sous 3 à 6 jours ouvrés » au récapitulatif', async () => {

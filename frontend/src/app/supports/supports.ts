@@ -126,10 +126,11 @@ export class SupportsService {
     .get<ParametresPublics>(`${apiBase('backend')}/catalogue/parametres-publics`)
     .pipe(shareReplay({ bufferSize: 1, refCount: false }));
 
-  lister(produit: Produit): Observable<SupportsDisponibles> {
+  /** souscription : liste du tunnel, avec le contrôle de conformité de la souscription en cours (CU-705). */
+  lister(produit: Produit, souscription = false): Observable<SupportsDisponibles> {
     // CU-417 : withCredentials pour envoyer le cookie de session au gateway (autre adresse que l'écran) ; sans lui,
     // le backend répond 401 et l'application renvoie vers la connexion, puis vers l'espace.
-    return this.http.get<SupportsDisponibles>(this.url, { params: { produit }, withCredentials: true });
+    return this.http.get<SupportsDisponibles>(this.url, { params: souscription ? { produit, souscription } : { produit }, withCredentials: true });
   }
 
   /** Lot 6 : courbe de la valeur liquidative d'un support, de la plus ancienne à la plus récente. */

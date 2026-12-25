@@ -162,9 +162,8 @@ class TauxDuContratIT {
 				.andExpect(jsonPath("$.fraisUcPct.AV").value(0.70)).andExpect(jsonPath("$.fraisUcPct.PER").value(0.50))
 				.andExpect(jsonPath("$.fondsEurosPer.fraisGestionPct").value(0.65));
 		assertThat(supports.fraisContrat(Produit.AV)).isEqualByComparingTo("0.70");
-		when(profils.profilValide(any())).thenReturn(Optional.of(mock(ProfilKyc.class)));
-		assertThat(gestion.creerContratDeTest(cliente, Produit.AV).mandat().tauxToutComprisPct())
-				.isEqualByComparingTo("1.50");
+		assertThat(taux.taux("AV-IT000001", TypeFrais.MANDAT)).get()
+				.satisfies(t -> assertThat(t).isEqualByComparingTo("1.50"));
 
 		// Critère 4 : reprise aux taux de la date de création, rejouée deux fois ; ordres, mouvements, positions intacts.
 		long ordres = lignes("ordres.ordre");

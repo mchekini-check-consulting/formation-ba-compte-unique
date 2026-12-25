@@ -56,7 +56,8 @@ public class SouscriptionControlee {
 			Activite.cliente(enCours.cliente());
 			if (GestionAvantSignature.avecUnitesDeCompte(demande)) {
 				GestionAvantSignature.exigerSupportsAccordes(
-						Optional.of(conformite.controlerProposition(enCours.cliente(), produit)));
+						Optional.of(conformite.controlerProposition(enCours.cliente(), produit,
+								enCours.porteeDesSupports())));
 			}
 			return souscriptions.choisirGestion(jetonSession, produit, demande);
 		} catch (RuntimeException refus) {

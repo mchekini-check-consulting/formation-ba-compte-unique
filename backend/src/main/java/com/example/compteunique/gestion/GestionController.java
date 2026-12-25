@@ -29,12 +29,14 @@ import com.example.compteunique.gestion.ModeDeGestion.VersementImpossible;
 import com.example.compteunique.ordres.OrdresService;
 
 // CU-314 (PER-07) et CU-338 (AV-07) : choisir son mode de gestion (session obligatoire).
-// GET  /gestion?produit=PER|AV : {produit, profilInvestisseur, contratsDeTest, mandat: {tauxToutComprisPct,
-//                                montantMinimum}, contrat: null | {numeroContrat, mode, profil, changeLe, encours,
+// GET  /gestion?contrat=<numéro> : {produit, profilInvestisseur, contratsDeTest, mandat: {tauxToutComprisPct,
+//                                montantMinimum}, contrat: {numeroContrat, ouvertLe, mode, profil, changeLe, encours,
 //                                contraintes, allocation, allocationIndisponible, historique, reequilibrages}}
+// GET  /gestion?produit=PER|AV : même réponse, contrat toujours vide : le serveur n'en choisit jamais un (CU-706)
 // POST /gestion/contrats       : {produit} -> contrat de test créé en gestion pilotée équilibrée (dev et qualif ; 404
 //                                ailleurs ; 409 sans profil validé)
-// POST /gestion/choix          : {produit, mode, profil} -> nouvel état (gratuit) ; 422 refus avec message
+// POST /gestion/choix          : {numeroContrat, mode, profil} -> nouvel état (gratuit) ; 422 refus avec message ;
+//                                404 contrat inconnu ou d'une autre cliente, même réponse
 // Les versements libres (PER-05 CU-350, AV-03 CU-332) passent par /versements-libres (module Versement), qui débite le
 // compte courant à la signature : l'ancienne route POST /gestion/versements, sans débit, est retirée (PO, 02/12/2026).
 @RestController
@@ -52,13 +54,20 @@ public class GestionController {
 	public record DemandeContrat(Produit produit) {
 	}
 
-	public record Choix(Produit produit, ModeGestion mode, ProfilGestion profil) {
+	public record Choix(String numeroContrat, ModeGestion mode, ProfilGestion profil) {
 	}
 
 	public record Refus(String message) {
 	}
 
-	@GetMapping
+	/** CU-706 : gestion de ce contrat. Sans numéro, la route par produit ne renvoie jamais de contrat. */
+	@GetMapping(params = "contrat")
+	public Etat contrat(@CookieValue(name = COOKIE, required = false) String jetonSession,
+			@RequestParam("contrat") String numeroContrat) {
+		return service.etat(jetonSession, numeroContrat);
+	}
+
+	@GetMapping(params = "!contrat")
 	public Etat etat(@CookieValue(name = COOKIE, required = false) String jetonSession,
 			@RequestParam("produit") Produit produit) {
 		return service.etat(jetonSession, produit);
@@ -84,10 +93,10 @@ public class GestionController {
 	@PostMapping("/choix")
 	public ResponseEntity<Etat> choisir(@CookieValue(name = COOKIE, required = false) String jetonSession,
 			@RequestBody(required = false) Choix choix) {
-		if (choix == null || choix.produit() == null || choix.mode() == null) {
+		if (choix == null || choix.numeroContrat() == null || choix.mode() == null) {
 			return ResponseEntity.badRequest().build();
 		}
-		return ResponseEntity.ok(service.choisir(jetonSession, choix.produit(), choix.mode(), choix.profil()));
+		return ResponseEntity.ok(service.choisir(jetonSession, choix.numeroContrat(), choix.mode(), choix.profil()));
 	}
 
 	@ExceptionHandler({ ChoixRefuse.class, AllocationImpossible.class, SupportInadapte.class })

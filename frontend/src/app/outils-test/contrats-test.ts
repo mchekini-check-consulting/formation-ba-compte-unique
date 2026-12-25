@@ -15,7 +15,8 @@ import { AcceptationTest, ProduitTest, RecetteService, STYLE_TEST, TYPES_FRAIS, 
       <a routerLink="/test">← Outils de recette</a>
       <h1>Contrats de test</h1>
       <p class="aide">
-        Le contrat démarre en gestion pilotée, profil équilibré (prudent si le profil investisseur est prudent). Ses encours se
+        Chaque clic crée un contrat de plus, même si la cliente en a déjà un du même produit. Les documents déjà lus ne comptent
+        plus pour le contrat suivant. Le contrat démarre en gestion pilotée, profil équilibré (prudent si le profil investisseur est prudent). Ses encours se
         saisissent sur la <a routerLink="/test/ordres">page des ordres</a>.
       </p>
       @if (message()) {
@@ -159,6 +160,9 @@ export class ContratsTest {
   }
 
   protected creer(identifiant: string, produit: ProduitTest): void {
+    if (this.envoi()) {
+      return; // double clic avant que le bouton soit grisé
+    }
     this.message.set('');
     this.erreur.set('');
     if (!identifiant.trim()) {
@@ -169,7 +173,7 @@ export class ContratsTest {
     this.service.creerContrat(identifiant.trim(), produit).subscribe({
       next: (contrat) => {
         this.envoi.set(false);
-        this.message.set(`Contrat de test ${contrat.numeroContrat} en place pour cette cliente.`);
+        this.message.set(`Contrat de test ${contrat.numeroContrat} créé pour cette cliente.`);
       },
       error: (refus: HttpErrorResponse) => {
         this.envoi.set(false);

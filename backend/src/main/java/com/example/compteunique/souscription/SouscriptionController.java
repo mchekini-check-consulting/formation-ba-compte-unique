@@ -31,8 +31,9 @@ import com.example.compteunique.souscription.SouscriptionService.VersionsVues;
 
 // CU-312 (PER-04) et CU-330 (AV-01) : parcours de souscription de la cliente connectée (session obligatoire), produit
 // « per » ou « av ». GET /souscriptions/{produit} : état ; POST /versement {montant, origineFonds, originePrecision,
-// typeClause, beneficiaires} ; POST /gestion {mode, profil, repartition} : choix avant signature (CU-528) ; POST /code : envoi du code SMS ; POST /signature {code, versionConditions} : contrat créé et premier
+// typeClause, beneficiaires} ; POST /gestion {mode, profil, repartition} : choix avant signature (CU-528) ; POST /code : envoi du code SMS ; POST /signature {souscriptionId, code, versionConditions, versionGestion} : contrat créé et premier
 // versement placé, si les conditions (CU-539) et la répartition (CU-528) affichées sont toujours les mêmes.
+// POST /abandon {souscriptionId} (CU-705) : souscription non signée abandonnée, rien n'est débité.
 // Refus : {message, etape} ; etape : VERSEMENT, GESTION ou SUPPORTS, l'étape du tunnel à corriger, sinon vide.
 @RestController
 @RequestMapping("/souscriptions/{produit}")
@@ -50,7 +51,11 @@ public class SouscriptionController {
 	}
 
 	/** CU-539, CU-528 : versions des conditions et de la gestion affichées au récapitulatif. */
-	public record DemandeSignature(String code, String versionConditions, String versionGestion) {
+	public record DemandeSignature(Long souscriptionId, String code, String versionConditions, String versionGestion) {
+	}
+
+	/** CU-705 : souscription non signée à abandonner. */
+	public record DemandeAbandon(Long souscriptionId) {
 	}
 
 	public record Refus(String message, EtapeACorriger etape) {
@@ -85,9 +90,16 @@ public class SouscriptionController {
 	@PostMapping("/signature")
 	public Etat signature(@CookieValue(name = COOKIE, required = false) String jetonSession,
 			@PathVariable("produit") String produit, @RequestBody(required = false) DemandeSignature demande) {
-		return service.signer(jetonSession, produit(produit), demande == null ? null : demande.code(),
+		return service.signer(jetonSession, produit(produit), demande == null ? null : demande.souscriptionId(),
+				demande == null ? null : demande.code(),
 				demande == null ? new VersionsVues(null, null)
 						: new VersionsVues(demande.versionConditions(), demande.versionGestion()));
+	}
+
+	@PostMapping("/abandon")
+	public Etat abandon(@CookieValue(name = COOKIE, required = false) String jetonSession,
+			@PathVariable("produit") String produit, @RequestBody(required = false) DemandeAbandon demande) {
+		return service.abandonner(jetonSession, produit(produit), demande == null ? null : demande.souscriptionId());
 	}
 
 	private static Produit produit(String produit) {

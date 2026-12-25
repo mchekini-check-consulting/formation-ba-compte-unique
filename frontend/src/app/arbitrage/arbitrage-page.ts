@@ -48,7 +48,7 @@ const PROFIL_A_VALIDER = 'Votre profil doit être validé pour investir en unit�
           <section class="carte" data-test="gestion-non-libre">
             <h2>{{ nom(p.produit) }} · {{ p.numeroContrat }}</h2>
             <p class="info">L'arbitrage est réservé à la gestion libre. Votre contrat est en gestion {{ mode(p) }} : votre épargne est arbitrée pour vous. Pour arbitrer vous-même, changez de mode de gestion.</p>
-            <a class="btn p" data-test="lien-gestion" routerLink="/gestion" [queryParams]="{ produit: p.produit }">Mon mode de gestion</a>
+            <a class="btn p" data-test="lien-gestion" routerLink="/gestion" [queryParams]="{ produit: p.produit, contrat: p.numeroContrat }">Mon mode de gestion</a>
           </section>
         } @else {
           @switch (etape()) {

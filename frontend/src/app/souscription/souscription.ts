@@ -4,7 +4,7 @@ import { Observable } from 'rxjs';
 import { apiBase } from '../api';
 import type { Beneficiaire, ClauseStandard, TypeClause } from '../clause-deces/clause';
 import { EstimationFiscale } from '../fiscalite/fiscalite';
-import type { ModeGestion, ProfilGestion } from '../gestion/gestion';
+import type { LigneContrat, ModeGestion, ProfilGestion } from '../gestion/gestion';
 import { TypeFrais } from '../suivi/suivi';
 import type { DemandeRepartition } from '../versement-libre/versement-libre';
 
@@ -93,6 +93,11 @@ export interface EtatSouscription {
   texteClause?: string | null;
   /** CU-343 : clause standard proposée ; vide : les trois choix ne sont pas ouverts. */
   clauseStandard?: ClauseStandard | null;
+  /** CU-705 : souscription non signée en cours. */
+  souscriptionId?: number | null;
+  commenceeLe?: string | null;
+  /** CU-705 : contrats de ce produit déjà ouverts. */
+  contrats?: LigneContrat[];
 }
 
 export interface FraisContrat {
@@ -135,8 +140,14 @@ export class SouscriptionService {
     return this.http.post<EtatSouscription>(`${this.adresse(produit)}/code`, {}, { withCredentials: true });
   }
 
-  signer(produit: Produit, code: string, versionConditions: string | undefined, versionGestion: string | null | undefined): Observable<EtatSouscription> {
-    return this.http.post<EtatSouscription>(`${this.adresse(produit)}/signature`, { code, versionConditions, versionGestion }, { withCredentials: true });
+  /** souscriptionId : un second envoi de la même signature reçoit la même confirmation (CU-705). */
+  signer(produit: Produit, souscriptionId: number | null | undefined, code: string, versionConditions: string | undefined, versionGestion: string | null | undefined): Observable<EtatSouscription> {
+    return this.http.post<EtatSouscription>(`${this.adresse(produit)}/signature`, { souscriptionId, code, versionConditions, versionGestion }, { withCredentials: true });
+  }
+
+  /** CU-705 : souscription non signée abandonnée, rien n'est débité. */
+  abandonner(produit: Produit, souscriptionId: number): Observable<EtatSouscription> {
+    return this.http.post<EtatSouscription>(`${this.adresse(produit)}/abandon`, { souscriptionId }, { withCredentials: true });
   }
 
   private adresse(produit: Produit): string {

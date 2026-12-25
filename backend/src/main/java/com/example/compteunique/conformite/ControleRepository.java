@@ -16,10 +16,12 @@ import com.example.compteunique.conformite.Controle.Statut;
 
 interface ControleRepository extends JpaRepository<Controle, Long> {
 
-	Optional<Controle> findFirstBySouscriptionIdOrderByIdDesc(Long souscriptionId);
+	/** CU-705 : une souscription peut avoir un contrôle de souscription et un contrôle de supports. */
+	Optional<Controle> findFirstBySouscriptionIdAndOperationOrderByIdDesc(Long souscriptionId, Operation operation);
 
-	Optional<Controle> findFirstByCustomerIdAndOperationAndProduitOrderByIdDesc(UUID customerId, Operation operation,
-			Produit produit);
+	/** Sans souscription : page des supports, arbitrage, rachat. */
+	Optional<Controle> findFirstByCustomerIdAndOperationAndProduitAndSouscriptionIdIsNullOrderByIdDesc(UUID customerId,
+			Operation operation, Produit produit);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	Optional<Controle> findWithLockById(Long id);

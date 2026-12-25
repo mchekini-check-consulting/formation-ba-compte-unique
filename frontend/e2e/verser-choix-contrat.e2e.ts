@@ -9,7 +9,7 @@ test('« Verser » : choix de l’assurance vie, retour, puis PER avec un formul
   }
   await page.route('**/api/backend/fonctionnalites', (route) => route.fulfill({ status: 200, json: { 'versement-libre': true } }));
   await page.route('**/api/backend/gestion/contrats', (route) =>
-    route.fulfill({ status: 200, json: [{ numeroContrat: 'AV-1', produit: 'AV' }, { numeroContrat: 'PER-1', produit: 'PER' }] }));
+    route.fulfill({ status: 200, json: [{ numeroContrat: 'AV-1', produit: 'AV', ouvertLe: '2026-12-03T10:00:00Z' }, { numeroContrat: 'PER-1', produit: 'PER', ouvertLe: '2026-12-04T10:00:00Z' }] }));
   await page.route('**/api/backend/versements-libres?contrat=*', (route) => {
     const numeroContrat = new URL(route.request().url()).searchParams.get('contrat')!;
     return route.fulfill({ status: 200, json: { numeroContrat, produit: numeroContrat.split('-')[0], mode: 'PILOTEE', profil: 'EQUILIBRE',

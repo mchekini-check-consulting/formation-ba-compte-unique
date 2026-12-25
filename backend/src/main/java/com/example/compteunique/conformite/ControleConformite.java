@@ -74,17 +74,25 @@ public class ControleConformite {
 	 * sinon le contrôle est refait pour cette proposition.
 	 */
 	public Verdict controlerProposition(UUID cliente, Produit produit) {
-		return registre.derniereProposition(cliente, produit)
+		return controlerProposition(cliente, produit, null);
+	}
+
+	/**
+	 * CU-705 : même contrôle, propre à une souscription : l'accord d'un ancien contrat ou d'un arbitrage ne sert pas, et
+	 * celui-ci ne sert qu'à elle. souscriptionId vide : contrôle du produit, sans souscription.
+	 */
+	public Verdict controlerProposition(UUID cliente, Produit produit, Long souscriptionId) {
+		return registre.derniereProposition(cliente, produit, souscriptionId)
 				.filter(s -> s == Statut.ATTENTE_RESPONSABLE || s == Statut.BLOQUE || s == Statut.ACCORDE)
-				.map(Verdict::de).orElseGet(() -> controler(cliente, Operation.PROPOSITION, produit, null));
+				.map(Verdict::de).orElseGet(() -> controler(cliente, Operation.PROPOSITION, produit, souscriptionId));
 	}
 
 	/**
 	 * CU-528 : résultat du dernier contrôle des supports, sans interroger le service (relu à l'envoi du code et à la
 	 * signature d'une souscription avec des unités de compte) ; vide sans contrôle.
 	 */
-	public Optional<Verdict> etatProposition(UUID cliente, Produit produit) {
-		return registre.derniereProposition(cliente, produit).map(Verdict::de);
+	public Optional<Verdict> etatProposition(UUID cliente, Produit produit, Long souscriptionId) {
+		return registre.derniereProposition(cliente, produit, souscriptionId).map(Verdict::de);
 	}
 
 	/**

@@ -20,6 +20,8 @@ import { effacerSimulation, lireSimulation } from '../simulateur-av/simulateur-a
 import { effacerSimulationPer, lireSimulationPer } from '../simulateur-per/simulateur-per';
 import { SaisieEnCours, enPart } from '../clause-deces/clause';
 import { SaisieClause } from '../clause-deces/saisie-clause';
+import { AbandonSouscription, MessageAbandon } from './abandon-souscription';
+import { ChoixContrat, ChoixSouscription } from './choix-contrat';
 import { DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EtapeACorriger, EtatSouscription, FRAIS_MIS_A_JOUR, GESTION_CHANGEE, ORIGINES, OrigineFonds, Produit, SouscriptionService, lireMontant } from './souscription';
 
 type ZoneErreur = 'page' | 'versement' | 'gestion' | 'code';
@@ -50,12 +52,23 @@ export { lireMontant };
 // CU-312 (PER-04) et CU-330 (AV-01) : souscrire son PER ou son assurance vie (?produit=PER|AV) après « Continuer » sur
 // la page Découvrir. Profil non validé : renvoi vers le questionnaire. Premier versement (100 € au moins, depuis le
 // compte courant) et origine des fonds, clause bénéficiaire facultative (quotes-parts à 100 %),
-// puis signature par code SMS (valable 5 minutes ; 3 codes erronés : 30 minutes de blocage). Refus : message du backend.
+// CU-705 : cliente qui a déjà un contrat du produit : elle choisit d'abord entre verser dessus et en ouvrir un nouveau.
+// Puis signature par code SMS (valable 5 minutes ; 3 codes erronés : 30 minutes de blocage). Refus : message du backend.
 @Component({
   selector: 'app-souscription-page',
-  imports: [BoutonFonctionnalite, RouterLink, Tunnel, ErreurChamp, SignatureSms, EstimationFiscaleBloc, CartesGestion, SaisieRepartition, ListeSupports, SaisieClause],
+  imports: [BoutonFonctionnalite, RouterLink, Tunnel, ErreurChamp, SignatureSms, EstimationFiscaleBloc, CartesGestion, SaisieRepartition, ListeSupports, SaisieClause, ChoixContrat, AbandonSouscription, MessageAbandon],
   template: `
     <div class="page souscription">
+      @if (choix()) {
+        @if (abandonnee()) {
+          <app-message-abandon />
+        }
+        <app-choix-contrat [etat]="donnees()!" (continuer)="suivre()" (abandonnee)="abandon($event)" />
+      } @else if (abandonnee()) {
+        <h1>{{ textes.titre }}</h1>
+        <app-message-abandon />
+        <p><a class="btn o" routerLink="/espace">Retour à mon espace</a></p>
+      } @else {
       <app-tunnel [produit]="produit" [etape]="etapeTunnel()" [etat]="donnees()" [autonome]="false">
       <h1>{{ textes.titre }}</h1>
 
@@ -84,7 +97,7 @@ export { lireMontant };
                 <p data-test="investi">Votre versement de {{ eurosAuCentime(donnees()!.montant!) }} sera investi à la prochaine valeur liquidative.</p>
               }
               <app-estimation-fiscale [estimation]="donnees()!.estimationFiscale" />
-              <p>Vos documents : <a routerLink="/decouvrir" [queryParams]="{ produit }">document d’informations clés et fiche produit</a>.</p>
+              <p>Vos documents : <a routerLink="/decouvrir" [queryParams]="{ produit, lecture: 1 }">document d’informations clés et fiche produit</a>.</p>
               <p class="boutons">
                 <!-- CU-540 : ouvre le suivi du contrat souscrit. -->
                 <a class="btn p" data-test="voir-contrat" routerLink="/suivi" [queryParams]="{ contrat: donnees()!.numeroContrat }">Voir mon contrat</a>
@@ -104,7 +117,7 @@ export { lireMontant };
               }
             </section>
           } @else if (etapeTunnel() === 'versement') {
-            @if (simulation; as s) {
+            @if (reprise() ? null : simulation; as s) {
               <!-- CU-548 scénario 6 : simulation gardée dans ce navigateur, versement initial pré-rempli. -->
               <section class="info" data-test="votre-simulation">
                 <h2>Votre simulation</h2>
@@ -115,7 +128,7 @@ export { lireMontant };
                 }
               </section>
             }
-            @if (simulationPer; as s) {
+            @if (reprise() ? null : simulationPer; as s) {
               <!-- CU-555 : simulation PER gardée dans ce navigateur, versement initial pré-rempli (comme l'assurance vie). -->
               <section class="info" data-test="votre-simulation">
                 <h2>Votre simulation</h2>
@@ -259,7 +272,13 @@ export { lireMontant };
           }
         }
       }
+      @if (donnees(); as d) {
+        @if (d.souscriptionId && d.etape !== 'SIGNEE' && !d.messageControle) {
+          <app-abandon-souscription [produit]="produit" [souscriptionId]="d.souscriptionId" (abandonnee)="abandon($event)" />
+        }
+      }
       </app-tunnel>
+      }
     </div>
   `,
   styles: `
@@ -301,6 +320,13 @@ export class SouscriptionPage {
   protected readonly simulation = this.produit === 'AV' ? lireSimulation() : null;
   /** CU-555 : simulation PER gardée dans ce navigateur (24 h) ; absente ou expirée : rien d'affiché. */
   protected readonly simulationPer = this.produit === 'PER' ? lireSimulationPer() : null;
+
+  private readonly choixFait = inject(ChoixSouscription);
+  /** CU-705 : la cliente a déjà un contrat de ce produit et n'a pas encore choisi. */
+  protected readonly choix = signal(false);
+  protected readonly abandonnee = signal(false);
+  /** Souscription commencée avant cette visite : la simulation gardée ne la concerne pas. */
+  protected readonly reprise = signal(false);
 
   /** « 0,70 % ». */
   protected taux(valeur: number): string {
@@ -396,26 +422,56 @@ export class SouscriptionPage {
 
   constructor() {
     effect(() => {
-      if (this.donnees()?.etape === 'VERSEMENT' || this.ouverte() === 'versement') {
+      if (!this.abandonnee() && (this.donnees()?.etape === 'VERSEMENT' || this.ouverte() === 'versement')) {
         this.brouillons.garder(this.cliente, this.produit, { montant: this.montant(), origineFonds: this.origineFonds(), precision: this.precision(), typeClause: this.clause.type(), lignes: this.clause.lignes() });
       }
     });
     effect(() => {
       if (this.aEtapeSupports()) {
         this.supports.set(undefined);
-        this.catalogue.lister(this.produit).subscribe({ next: (s) => this.supports.set(s), error: () => this.supports.set(null) });
+        this.catalogue.lister(this.produit, true).subscribe({ next: (s) => this.supports.set(s), error: () => this.supports.set(null) });
       }
     });
     this.service.etat(this.produit).subscribe({
       next: (donnees) => {
-        if (this.etapeSautee(donnees)) {
+        this.reprise.set(donnees.montant !== null);
+        if (this.choixFait.aFaire(donnees)) {
+          this.donnees.set(donnees);
+          this.choix.set(true);
           return;
         }
-        this.afficher(donnees);
-        this.etat.set('affiche');
+        this.entrer(donnees);
       },
       error: () => this.etat.set('indisponible'),
     });
+  }
+
+  private entrer(donnees: EtatSouscription): void {
+    if (!this.etapeSautee(donnees)) {
+      this.afficher(donnees);
+      this.etat.set('affiche');
+    }
+  }
+
+  /** CU-705 : nouveau contrat (documents à relire) ou souscription non signée reprise. */
+  protected suivre(): void {
+    this.choixFait.retenir(this.produit);
+    this.choix.set(false);
+    this.abandonnee.set(false);
+    this.entrer(this.donnees()!);
+  }
+
+  protected abandon(donnees: EtatSouscription): void {
+    this.abandonnee.set(true);
+    // Champs vidés aussi : sinon ils redeviendraient le brouillon du contrat suivant.
+    this.montant.set('');
+    this.origineFonds.set(null);
+    this.precision.set('');
+    this.clause.reprendre('AUCUN', []);
+    this.brouillons.oublier(this.produit);
+    this.choixFait.oublier();
+    this.donnees.set(donnees);
+    this.choix.set(this.choixFait.aFaire(donnees));
   }
 
   /**
@@ -506,7 +562,7 @@ export class SouscriptionPage {
 
   protected signer(code: string): void {
     this.fraisMisAJour.set('');
-    this.appeler(this.service.signer(this.produit, code, this.donnees()?.versionConditions, this.donnees()?.gestion?.version),
+    this.appeler(this.service.signer(this.produit, this.donnees()?.souscriptionId, code, this.donnees()?.versionConditions, this.donnees()?.gestion?.version),
       'Votre contrat est souscrit et votre premier versement est enregistré.', 'code');
   }
 
@@ -594,6 +650,7 @@ export class SouscriptionPage {
     }
     if (donnees.etape === 'SIGNEE') {
       this.brouillons.oublier(this.produit);
+      this.choixFait.oublier();
       // CU-548 / CU-555 : contrat souscrit, la simulation du produit gardée dans le navigateur est effacée.
       if (this.produit === 'AV') {
         effacerSimulation();

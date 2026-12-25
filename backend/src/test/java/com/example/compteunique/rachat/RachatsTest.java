@@ -163,6 +163,24 @@ class RachatsTest {
 	}
 
 	@Test
+	@DisplayName("CU-705 : deux assurances vie : un seul abattement par an pour la cliente, tous contrats confondus")
+	void unSeulAbattementPourDeuxContrats() {
+		r.racheter(demande("20000", null, null)); // gains 4 000 €
+		String second = "AV-TEST-SECOND";
+		r.contrat(second, Produit.AV, ModeGestion.LIBRE, ANCIEN);
+		ordres.vl(UC, MARDI, "25.00");
+		ordres.positions.enregistrerPositionTest(second, FE, new BigDecimal("15000"), null);
+		ordres.positions.enregistrerPositionTest(second, UC, null, new BigDecimal("1000"));
+		ordres.vl(UC, MARDI, "35.00");
+
+		Vue vue = r.saisir(new Demande(UUID.randomUUID(), second, new BigDecimal("10000"), null, null));
+
+		assertThat(vue.gains()).isEqualByComparingTo("2000");
+		assertThat(vue.abattementUtilise()).isEqualByComparingTo("600");
+		assertThat(vue.abattementRestant()).isEqualByComparingTo("0");
+	}
+
+	@Test
 	@DisplayName("Critère 8 : 50 € refusés, minimum de 60 € affiché ; 60 € acceptés")
 	void critere8() {
 		refus(() -> estimer("50", null, null), HttpStatus.BAD_REQUEST, "Le montant minimum d'un rachat est de 60 €");

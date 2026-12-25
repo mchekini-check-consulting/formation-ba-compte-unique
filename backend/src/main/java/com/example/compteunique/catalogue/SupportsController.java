@@ -24,10 +24,12 @@ import com.example.compteunique.connexion.ConnexionController;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilClientService.Statut;
 import com.example.compteunique.profil.ProfilKyc;
+import com.example.compteunique.souscription.SouscriptionService;
 
 // CU-412 (CAT-01B) : supports disponibles pour la cliente connectée (session obligatoire).
 // GET /catalogue/supports?produit=PER|AV : {produit, profilValide, profilInvestisseur, fraisContratPct, supports,
-// message}. Profil non validé (à compléter, à revalider) : aucune unité de compte et le message du questionnaire.
+// message}. &souscription=true : liste du tunnel, avec le contrôle de la souscription en cours (CU-705). Profil non validé
+// (à compléter, à revalider) : aucune unité de compte et le message du questionnaire.
 // Le profil est lu par la fonction publique du module Client et profil (ADR-001, règle 1).
 @RestController
 public class SupportsController {
@@ -42,9 +44,12 @@ public class SupportsController {
 	private final Adequation adequation;
 	private final CatalogueService catalogue;
 	private final ControleConformite conformite;
+	private final SouscriptionService souscriptions;
 
 	public SupportsController(SupportsEligibles eligibles, ProfilClientService profils, SimulationSupports simulation,
-			Adequation adequation, CatalogueService catalogue, ControleConformite conformite) {
+			Adequation adequation, CatalogueService catalogue, ControleConformite conformite,
+			SouscriptionService souscriptions) {
+		this.souscriptions = souscriptions;
 		this.conformite = conformite;
 		this.catalogue = catalogue;
 		this.eligibles = eligibles;
@@ -63,7 +68,8 @@ public class SupportsController {
 	@GetMapping("/catalogue/supports")
 	public SupportsDisponibles supports(
 			@CookieValue(name = ConnexionController.COOKIE_SESSION, required = false) String jetonSession,
-			@RequestParam("produit") String produit) {
+			@RequestParam("produit") String produit,
+			@RequestParam(name = "souscription", defaultValue = "false") boolean souscription) {
 		if (simulation.estIndisponible()) {
 			throw new ListeIndisponible();
 		}
@@ -76,7 +82,8 @@ public class SupportsController {
 		}
 		// CU-348 : une cliente PPE ne reçoit aucune proposition en ligne ; sa demande attend un responsable (CU-10).
 		UUID cliente = etat.profil().orElseThrow().getCustomerId();
-		Verdict verdict = conformite.controlerProposition(cliente, choisi);
+		Verdict verdict = conformite.controlerProposition(cliente, choisi,
+				souscription ? souscriptions.porteeDesSupports(jetonSession, choisi) : null);
 		if (!verdict.poursuivre()) {
 			return new SupportsDisponibles(choisi, true, profil, frais, List.of(), verdict.message());
 		}

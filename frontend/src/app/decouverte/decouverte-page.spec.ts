@@ -16,7 +16,7 @@ function etat(dic: EtatDocument, fiche: EtatDocument, produit: 'PER' | 'AV' = 'P
   return { produit, documents: [dic, fiche], peutContinuer: dic.lu && fiche.lu };
 }
 
-async function ouvrirPage(reponse: EtatDecouverte, produit = 'PER') {
+async function ouvrirPage(reponse: EtatDecouverte, produit = 'PER', souscription: object | null = null) {
   TestBed.configureTestingModule({
     imports: [DecouvertePage],
     providers: [
@@ -28,6 +28,8 @@ async function ouvrirPage(reponse: EtatDecouverte, produit = 'PER') {
   });
   const fixture = TestBed.createComponent(DecouvertePage);
   const http = TestBed.inject(HttpTestingController);
+  // Sans réponse de la souscription, les documents restent affichés.
+  http.expectOne(`/api/backend/souscriptions/${produit.toLowerCase()}`).flush(souscription, souscription ? undefined : { status: 503, statusText: 'Indisponible' });
   const demande = http.expectOne((r) => r.url === URL);
   expect(demande.request.params.get('produit')).toBe(produit);
   expect(demande.request.withCredentials).toBe(true);
@@ -131,6 +133,7 @@ describe('DecouvertePage (CU-311, CU-331)', () => {
       ],
     });
     const fixture = TestBed.createComponent(DecouvertePage);
+    TestBed.inject(HttpTestingController).expectOne('/api/backend/souscriptions/av').flush({ etape: 'VERSEMENT', produit: 'AV', profil: 'VALIDE', beneficiaires: [], contrats: [] });
     TestBed.inject(HttpTestingController)
       .expectOne((r) => r.url === URL)
       .flush(null, { status: 503, statusText: 'Unavailable' });
@@ -165,5 +168,62 @@ describe('DecouvertePage : lien « Simuler » (CU-548)', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     expect(page.querySelector('[data-test="simuler"] [data-etat="bientot"]')).not.toBeNull();
+  });
+});
+
+// CU-705 : choix avant les documents quand la cliente a déjà un contrat ; documents d'un contrat signé en lecture seule.
+describe('DecouvertePage : cliente qui a déjà un contrat (CU-705)', () => {
+  const SOUSCRIPTION = { produit: 'AV', profil: 'VALIDE', etape: 'VERSEMENT', montant: null, beneficiaires: [], documentsLus: false, souscriptionId: null,
+    contrats: [{ produit: 'AV', numeroContrat: 'AV-1', ouvertLe: '2026-11-27T22:30:00Z', mode: 'PILOTEE', profil: 'EQUILIBRE' }] };
+  const EN_COURS = { ...SOUSCRIPTION, etape: 'SIGNATURE', montant: 500, documentsLus: true, souscriptionId: 7, commenceeLe: '2026-12-20T09:00:00Z' };
+
+  function creer(parametres: Record<string, string>) {
+    TestBed.configureTestingModule({
+      imports: [DecouvertePage],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+        { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(parametres) } } }],
+    });
+    const fixture = TestBed.createComponent(DecouvertePage);
+    const http = TestBed.inject(HttpTestingController);
+    return { fixture, http, page: fixture.nativeElement as HTMLElement };
+  }
+
+  it('le choix vient avant les documents ; « Ouvrir un nouveau contrat » les affiche, à relire', () => {
+    const { fixture, http, page } = creer({ produit: 'AV' });
+    http.expectOne('/api/backend/souscriptions/av').flush(SOUSCRIPTION);
+    fixture.detectChanges();
+    expect(page.querySelector('h1')?.textContent).toBe('Vous avez déjà une assurance vie');
+    http.expectNone((r) => r.url === URL);
+    page.querySelector<HTMLButtonElement>('[data-test="nouveau"]')!.click();
+    http.expectOne((r) => r.url === URL).flush(etat(doc('DIC'), doc('FICHE_PRODUIT'), 'AV'));
+    fixture.detectChanges();
+    expect(element<HTMLInputElement>(page, 'DIC', 'case')!.checked).toBe(false);
+  });
+
+  it('souscription non signée : reprise sans relire les documents ; abandonnée, message et choix', () => {
+    const { fixture, http, page } = creer({ produit: 'AV' });
+    http.expectOne('/api/backend/souscriptions/av').flush(EN_COURS);
+    fixture.detectChanges();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    page.querySelector<HTMLButtonElement>('[data-test="reprendre"]')!.click();
+    expect(navigate).toHaveBeenCalledWith(['/souscrire'], { queryParams: { produit: 'AV' } });
+
+    page.querySelector<HTMLButtonElement>('[data-test="abandonner"]')!.click();
+    fixture.detectChanges();
+    page.querySelector<HTMLButtonElement>('[data-test="oui-abandonner"]')!.click();
+    http.expectOne('/api/backend/souscriptions/av/abandon').flush(SOUSCRIPTION);
+    fixture.detectChanges();
+    expect(page.querySelector('[role="status"]')?.textContent).toContain('Votre souscription est abandonnée');
+    expect(document.activeElement).toBe(page.querySelector('[role="status"]'));
+    expect(page.querySelector('[data-test="nouveau"]')).not.toBeNull();
+  });
+
+  it('depuis la confirmation (lecture) : contenu affiché, ni ouverture ni case ni « Continuer », hors tunnel', () => {
+    const { fixture, http, page } = creer({ produit: 'AV', lecture: '1' });
+    http.expectNone('/api/backend/souscriptions/av');
+    http.expectOne((r) => r.url === URL).flush(etat(doc('DIC'), doc('FICHE_PRODUIT'), 'AV'));
+    fixture.detectChanges();
+    expect(element(page, 'DIC', 'contenu')?.textContent).toBe('Contenu DIC');
+    expect(page.querySelector('[data-test="case"], [data-test="ouvrir"], [data-test="continuer"], [data-test="etape"]')).toBeNull();
   });
 });

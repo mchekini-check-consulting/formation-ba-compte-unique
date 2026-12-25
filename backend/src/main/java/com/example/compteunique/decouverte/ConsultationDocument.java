@@ -38,6 +38,12 @@ public class ConsultationDocument {
 
 	private OffsetDateTime cocheLe;
 
+	/** CU-705 : souscription à laquelle cette lecture sert ; vide avant le premier versement. */
+	private Long souscriptionId;
+
+	/** CU-705 : contrat signé, souscription abandonnée ou contrat de test créé : ne compte plus pour le suivant. */
+	private OffsetDateTime servieLe;
+
 	protected ConsultationDocument() {
 	}
 
@@ -60,6 +66,14 @@ public class ConsultationDocument {
 
 	public OffsetDateTime getOuvertLe() {
 		return ouvertLe;
+	}
+
+	public Long getSouscriptionId() {
+		return souscriptionId;
+	}
+
+	public OffsetDateTime getServieLe() {
+		return servieLe;
 	}
 
 	public OffsetDateTime getCocheLe() {

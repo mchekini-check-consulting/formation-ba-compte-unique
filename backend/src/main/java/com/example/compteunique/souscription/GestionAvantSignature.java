@@ -178,6 +178,15 @@ public class GestionAvantSignature {
 		}
 	}
 
+	/**
+	 * CU-705 (PO, 25/12/2026) : premier contrat du produit : l'accord déjà obtenu pour ses supports vaut (vide) ; ensuite,
+	 * chaque souscription a le sien (son identifiant).
+	 */
+	public Long porteeDesSupports(Souscription s) {
+		return gestion.contratsDe(s.getCustomerId()).stream().anyMatch(c -> c.produit() == s.getProduit()) ? s.getId()
+				: null;
+	}
+
 	/** Vrai si la demande place une part du versement sur des unités de compte choisies par la cliente. */
 	static boolean avecUnitesDeCompte(DemandeGestion demande) {
 		return demande.mode() == ModeGestion.LIBRE && demande.repartition() != null
@@ -219,7 +228,7 @@ public class GestionAvantSignature {
 			}
 			Repartition r = libre.repartirAvantContrat(kyc, produit, s.getMontant(), choix.repartition(), tracer);
 			if (r.lignes().stream().anyMatch(l -> !FondsEuros.est(l.codeIsin()))) {
-				exigerSupportsAccordes(conformite.etatProposition(s.getCustomerId(), produit));
+				exigerSupportsAccordes(conformite.etatProposition(s.getCustomerId(), produit, porteeDesSupports(s)));
 			}
 			return proposition(ModeGestion.LIBRE, null, r.choix(), r.lignes());
 		} catch (ChoixRefuse | AllocationImpossible refus) {

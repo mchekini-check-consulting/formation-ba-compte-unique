@@ -54,7 +54,8 @@ class FondsEurosGestionTest {
 	private final ModeDeGestion service = new ModeDeGestion(comptes, profils, dateMetier, supports, catalogue, positions,
 			ordres, contrats, mock(ChangementGestionRepository.class), mandats, mock(GrilleHorizonPerRepository.class),
 			quotas, mock(ReequilibrageRepository.class), mock(SignalementNonCoteRepository.class), adequation,
-			mock(ParametresTarifaires.class), mock(TauxDuContrat.class), true);
+			mock(ParametresTarifaires.class), mock(TauxDuContrat.class),
+			mock(com.example.compteunique.decouverte.DocumentsProduits.class), true);
 
 	@Test
 	@DisplayName("Produit d'un contrat : PER ou assurance vie, vide pour un contrat inconnu")
@@ -119,7 +120,7 @@ class FondsEurosGestionTest {
 		ContratGestion contrat = new ContratGestion("AV-1", CLIENTE, Produit.AV, null, ProfilGestion.EQUILIBRE,
 				LE.toOffsetDateTime());
 		contrat.changer(ModeGestion.LIBRE, ProfilGestion.EQUILIBRE, null, LE.toOffsetDateTime());
-		when(contrats.findWithLockByCustomerIdAndProduit(any(), any())).thenReturn(Optional.of(contrat));
+		when(contrats.findWithLockByNumeroContrat("AV-1")).thenReturn(Optional.of(contrat));
 		QuotaNonCoteAv quota = new QuotaNonCoteAv(ProfilGestion.EQUILIBRE, BigDecimal.ZERO, LE.toOffsetDateTime());
 		quota.fondsEuros(partFondsEuros);
 		when(quotas.findById(any())).thenReturn(Optional.of(quota));
@@ -134,7 +135,7 @@ class FondsEurosGestionTest {
 			when(ordres.montantDisponible("AV-1", FondsEuros.CODE)).thenReturn(new BigDecimal("3000.00"));
 		}
 
-		service.choisir("jeton", Produit.AV, ModeGestion.PILOTEE, null);
+		service.choisir("jeton", "AV-1", ModeGestion.PILOTEE, null);
 	}
 
 }

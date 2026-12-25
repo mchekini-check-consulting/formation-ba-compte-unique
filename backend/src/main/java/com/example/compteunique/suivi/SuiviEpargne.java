@@ -96,7 +96,7 @@ public class SuiviEpargne {
 	public record Frais(TypeFrais type, BigDecimal tauxPct) {
 	}
 
-	public record Detail(String numeroContrat, Produit produit, ModeGestion mode, ProfilGestion profil,
+	public record Detail(String numeroContrat, OffsetDateTime ouvertLe, Produit produit, ModeGestion mode, ProfilGestion profil,
 			LocalDate dateValorisation, BigDecimal total, BigDecimal sommeInvestie, List<LigneSupport> supports,
 			List<Versement> versements, List<VersementEnCours> versementsEnCours, List<Frais> frais,
 			List<VersementRejete> versementsRejetes, OffsetDateTime reequilibrageDemandeLe,
@@ -104,7 +104,8 @@ public class SuiviEpargne {
 	}
 
 	/** Valeur d'un contrat, pour sa ligne dans l'espace. */
-	public record Valorisation(String numeroContrat, Produit produit, BigDecimal total, LocalDate dateValorisation) {
+	public record Valorisation(String numeroContrat, Produit produit, OffsetDateTime ouvertLe, BigDecimal total,
+			LocalDate dateValorisation) {
 	}
 
 	/** Contrat inconnu ou d'une autre cliente : même refus dans les deux cas. */
@@ -148,7 +149,8 @@ public class SuiviEpargne {
 		LocalDate jour = dateMetier.aujourdhui();
 		return gestion.contrats(jetonSession).stream().map(c -> {
 			List<LigneSupport> lignes = lignes(c.numeroContrat(), jour);
-			return new Valorisation(c.numeroContrat(), c.produit(), total(lignes), dateValorisation(lignes, jour));
+			return new Valorisation(c.numeroContrat(), c.produit(), DateMetier.heureDeParis(c.ouvertLe()), total(lignes),
+					dateValorisation(lignes, jour));
 		}).toList();
 	}
 
@@ -166,7 +168,8 @@ public class SuiviEpargne {
 				.map(v -> new VersementEnCours(v.id(), v.codeSupport(), nom(v.codeSupport()), Arrondi.euros(v.montant()),
 						v.demandeLe(), v.dateExecutionPrevue(), encaissements.de(v.id()).orElse(null)))
 				.toList();
-		return new Detail(contrat.numeroContrat(), contrat.produit(), contrat.mode(), contrat.profil(),
+		return new Detail(contrat.numeroContrat(), DateMetier.heureDeParis(contrat.ouvertLe()), contrat.produit(),
+				contrat.mode(), contrat.profil(),
 				dateValorisation(lignes, jour), total(lignes), Arrondi.euros(sommeInvestie), lignes, versements, enCours,
 				frais(contrat.numeroContrat(), contrat.mode()), rejetes(contrat.numeroContrat()),
 				// AV-08 / PER-12 : un arbitrage demandé par la cliente n'est pas un rééquilibrage.

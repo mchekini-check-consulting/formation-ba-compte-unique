@@ -58,9 +58,9 @@ class DocumentsProduitsTest {
 			base.add(c);
 			return c;
 		});
-		when(consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentOrderByIdDesc(any(), any(),
+		when(consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndServieLeIsNullOrderByIdDesc(any(), any(),
 				any(), any())).thenAnswer(appel -> lignes(appel.getArguments()).reduce((a, b) -> b));
-		when(consultations.existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNull(any(), any(),
+		when(consultations.existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNull(any(), any(),
 				any(), any())).thenAnswer(appel -> lignes(appel.getArguments()).anyMatch(c -> c.getCocheLe() != null));
 	}
 

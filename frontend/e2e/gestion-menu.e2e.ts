@@ -8,7 +8,7 @@ const etat = (produit: string) => {
   const changeLe = '2026-11-26T15:30:00+01:00';
   return {
     produit, profilInvestisseur: 'EQUILIBRE', contratsDeTest: false, mandat: { tauxToutComprisPct: 1.5, montantMinimum: 50_000 },
-    contrat: { numeroContrat: `${produit}-1`, mode, profil: 'EQUILIBRE', changeLe, encours: 1000, encoursNonCote: 0, contraintes: CONTRAINTES,
+    contrat: { numeroContrat: `${produit}-1`, ouvertLe: changeLe, mode, profil: 'EQUILIBRE', changeLe, encours: 1000, encoursNonCote: 0, contraintes: CONTRAINTES,
       allocation: [], allocationIndisponible: null, historique: [{ mode, profil: 'EQUILIBRE', horizonAnnees: null, frais: 0, changeLe }], reequilibrages: [] },
   };
 };
@@ -19,17 +19,18 @@ test('menu : le contrat affiché et modifié est celui du dernier clic, même si
     await page.route(adresse, (route) => route.fulfill({ status: 200, json: { identifiant: '12345678', expireDansSecondes: 600 } }));
   }
   let attente: Promise<void> | null = null;
-  await page.route('**/api/backend/gestion?produit=*', async (route) => {
-    const produit = new URL(route.request().url()).searchParams.get('produit')!;
+  await page.route('**/api/backend/gestion/contrats', (route) => route.fulfill({ status: 200, json: ['PER', 'AV'].map((produit) => ({ produit, numeroContrat: `${produit}-1`, ouvertLe: '2026-11-26T15:30:00+01:00' })) }));
+  await page.route('**/api/backend/gestion?contrat=*', async (route) => {
+    const produit = new URL(route.request().url()).searchParams.get('contrat')!.split('-')[0];
     if (produit === 'PER') {
       await attente;
     }
     await route.fulfill({ status: 200, json: etat(produit) });
   });
-  let choix: { produit: string } | null = null;
+  let choix: { numeroContrat: string } | null = null;
   await page.route('**/api/backend/gestion/choix', (route) => {
     choix = route.request().postDataJSON();
-    return route.fulfill({ status: 200, json: etat(choix!.produit) });
+    return route.fulfill({ status: 200, json: etat(choix!.numeroContrat.split('-')[0]) });
   });
   const per = page.getByRole('link', { name: 'Gestion de mon PER' });
   const assuranceVie = page.getByRole('link', { name: 'Gestion de mon assurance vie' });
@@ -49,7 +50,7 @@ test('menu : le contrat affiché et modifié est celui du dernier clic, même si
   // Deux clics rapides : la réponse du PER arrive après celle de l'assurance vie.
   let liberer!: () => void;
   attente = new Promise((r) => (liberer = r));
-  const reponsePer = page.waitForResponse('**/api/backend/gestion?produit=PER');
+  const reponsePer = page.waitForResponse('**/api/backend/gestion?contrat=PER-1');
   await per.click();
   await assuranceVie.click();
   await expect(actuelle).toContainText('AV-1');
@@ -59,6 +60,6 @@ test('menu : le contrat affiché et modifié est celui du dernier clic, même si
 
   await page.locator('input[name="mode"][value="LIBRE"]').check();
   await page.locator('[data-test="valider"]').click();
-  await expect.poll(() => choix?.produit).toBe('AV');
+  await expect.poll(() => choix?.numeroContrat).toBe('AV-1');
   await expect(page.locator('[data-garde="oui"]')).toHaveCount(2);
 });

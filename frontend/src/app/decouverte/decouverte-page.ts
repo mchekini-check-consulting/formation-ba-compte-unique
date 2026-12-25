@@ -1,9 +1,13 @@
 import { Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
+import { MessageAbandon } from '../souscription/abandon-souscription';
+import { ChoixContrat, ChoixSouscription } from '../souscription/choix-contrat';
+import { EtatSouscription, SouscriptionService } from '../souscription/souscription';
+import { BrouillonSouscription } from '../tunnel/brouillon';
 import { Tunnel, pageSuivante } from '../tunnel/tunnel';
 import { TauxFondsEuros } from '../supports/taux-fonds-euros';
-import { Observable } from 'rxjs';
+import { Observable, catchError, of } from 'rxjs';
 import { CodeDocument, DecouverteService, EtatDecouverte, Produit } from './decouverte';
 
 type Etat = 'chargement' | 'affiche' | 'indisponible';
@@ -51,12 +55,20 @@ export const PRESENTATIONS: Record<Produit, Presentation> = {
 // CU-311 (PER-02) et CU-331 (AV-02) : présentation du PER ou de l'assurance vie avant de s'engager (?produit=PER|AV).
 // Chaque document s'ouvre dans la page (ouverture enregistrée par le backend) ; sa case « J'ai pris connaissance »
 // reste désactivée tant qu'il n'est pas ouvert, et « Continuer » tant que les deux cases ne sont pas cochées.
+// CU-705 : cliente qui a déjà un contrat du produit : le choix d'abord. &lecture=1 (confirmation) : documents affichés
+// sans rien enregistrer.
 @Component({
   selector: 'app-decouverte-page',
-  imports: [Tunnel, TauxFondsEuros, BoutonFonctionnalite],
+  imports: [Tunnel, TauxFondsEuros, BoutonFonctionnalite, ChoixContrat, MessageAbandon],
   template: `
     <div class="page decouverte">
-      <app-tunnel [produit]="produit" etape="documents">
+      @if (choix()) {
+        @if (abandonnee()) {
+          <app-message-abandon />
+        }
+        <app-choix-contrat [etat]="souscription()!" (continuer)="suivre()" (abandonnee)="abandon($event)" />
+      } @else {
+      <app-tunnel [produit]="produit" etape="documents" [actif]="!lecture" [etat]="souscription()" [autonome]="false">
       <h1>Découvrir {{ presentation.nom }}</h1>
       <p class="lead">{{ presentation.accroche }}</p>
 
@@ -78,7 +90,7 @@ export const PRESENTATIONS: Record<Produit, Presentation> = {
         <p data-test="simuler"><app-bouton-fonctionnalite cle="simulateur-per" classe="lien">Simuler</app-bouton-fonctionnalite></p>
       }
 
-      <h2>Documents à lire avant de souscrire</h2>
+      <h2>{{ lecture ? 'Vos documents' : 'Documents à lire avant de souscrire' }}</h2>
       @switch (etat()) {
         @case ('chargement') {
           <p>Chargement…</p>
@@ -93,13 +105,14 @@ export const PRESENTATIONS: Record<Produit, Presentation> = {
                 <h3>{{ d.titre }}</h3>
                 <span class="version">Version {{ d.version }}</span>
               </div>
-              @if (ouverts().includes(d.code)) {
+              @if (lecture || ouverts().includes(d.code)) {
                 <p class="contenu" data-test="contenu">{{ d.contenu }}</p>
               } @else {
                 <button class="btn o" type="button" data-test="ouvrir" [disabled]="envoi()" (click)="ouvrir(d.code)">
                   Ouvrir le document
                 </button>
               }
+              @if (!lecture) {
               <label class="case" [class.inactive]="!d.ouvert">
                 <input
                   type="checkbox"
@@ -110,17 +123,21 @@ export const PRESENTATIONS: Record<Produit, Presentation> = {
                 />
                 J'ai pris connaissance {{ d.code === 'DIC' ? 'du document d’informations clés' : 'de la fiche produit' }}
               </label>
+              }
             </section>
           }
           @if (erreur()) {
             <p class="erreur" role="alert">{{ erreur() }}</p>
           }
+          @if (!lecture) {
           <button class="btn p" type="button" data-test="continuer" [disabled]="!donnees()!.peutContinuer" (click)="continuer()">
             Continuer
           </button>
+          }
         }
       }
       </app-tunnel>
+      }
     </div>
   `,
   styles: `
@@ -138,8 +155,16 @@ export const PRESENTATIONS: Record<Produit, Presentation> = {
 export class DecouvertePage {
   private readonly service = inject(DecouverteService);
   private readonly router = inject(Router);
-  protected readonly produit: Produit =
-    inject(ActivatedRoute).snapshot.queryParamMap.get('produit') === 'PER' ? 'PER' : 'AV';
+  private readonly souscriptions = inject(SouscriptionService);
+  private readonly brouillons = inject(BrouillonSouscription);
+  private readonly choixFait = inject(ChoixSouscription);
+  private readonly parametres = inject(ActivatedRoute).snapshot.queryParamMap;
+  protected readonly produit: Produit = this.parametres.get('produit') === 'PER' ? 'PER' : 'AV';
+  /** Documents d'un contrat déjà signé : lecture seule, hors tunnel. */
+  protected readonly lecture = this.parametres.get('lecture') !== null;
+  protected readonly souscription = signal<EtatSouscription | null>(null);
+  protected readonly choix = signal(false);
+  protected readonly abandonnee = signal(false);
   protected readonly presentation = PRESENTATIONS[this.produit];
   protected readonly etat = signal<Etat>('chargement');
   protected readonly donnees = signal<EtatDecouverte | null>(null);
@@ -150,6 +175,39 @@ export class DecouvertePage {
   protected readonly erreur = signal<string>((typeof history !== 'undefined' && history.state?.refus) || '');
 
   constructor() {
+    if (this.lecture) {
+      this.charger();
+      return;
+    }
+    // Souscription illisible : les documents restent accessibles, le choix sera demandé par la page Souscrire.
+    this.souscriptions.etat(this.produit).pipe(catchError(() => of(null))).subscribe((etat) => {
+      this.souscription.set(etat);
+      if (etat && this.choixFait.aFaire(etat)) {
+        this.choix.set(true);
+      } else {
+        this.charger();
+      }
+    });
+  }
+
+  /** CU-705 : nouveau contrat : les documents ; souscription non signée : elle garde ses lectures. */
+  protected suivre(): void {
+    this.choixFait.retenir(this.produit);
+    if (this.souscription()?.souscriptionId) {
+      this.continuer();
+      return;
+    }
+    this.choix.set(false);
+    this.charger();
+  }
+
+  protected abandon(etat: EtatSouscription): void {
+    this.brouillons.oublier(this.produit);
+    this.souscription.set(etat);
+    this.abandonnee.set(true);
+  }
+
+  private charger(): void {
     this.service.etat(this.produit).subscribe({
       next: (donnees) => {
         this.donnees.set(donnees);

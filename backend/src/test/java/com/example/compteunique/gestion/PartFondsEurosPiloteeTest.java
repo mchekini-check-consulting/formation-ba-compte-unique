@@ -75,7 +75,7 @@ class PartFondsEurosPiloteeTest {
 	private final ModeDeGestion service = new ModeDeGestion(comptes, profils, dateMetier, supports, catalogue, positions,
 			ordres, contrats, mock(ChangementGestionRepository.class), mandats, grille, quotas, reequilibrages,
 			mock(SignalementNonCoteRepository.class), mock(Adequation.class), mock(ParametresTarifaires.class),
-			mock(TauxDuContrat.class), true);
+			mock(TauxDuContrat.class), mock(com.example.compteunique.decouverte.DocumentsProduits.class), true);
 
 	private final List<GrilleHorizonPer> lignesGrille = new ArrayList<>();
 
@@ -120,7 +120,7 @@ class PartFondsEurosPiloteeTest {
 				LE.toOffsetDateTime());
 		contrat.changer(ModeGestion.PILOTEE, profil, anneeRetraite, LE.toOffsetDateTime());
 		when(contrats.findByNumeroContrat(numero)).thenReturn(Optional.of(contrat));
-		when(contrats.findWithLockByCustomerIdAndProduit(CLIENTE, produit)).thenReturn(Optional.of(contrat));
+		when(contrats.findWithLockByNumeroContrat(numero)).thenReturn(Optional.of(contrat));
 		return contrat;
 	}
 
@@ -218,7 +218,7 @@ class PartFondsEurosPiloteeTest {
 		when(catalogue.support("MONDE")).thenReturn(Optional.of(support("MONDE", true)));
 		when(catalogue.support("NONCOTE")).thenReturn(Optional.of(support("NONCOTE", false)));
 
-		service.choisir("jeton", Produit.AV, ModeGestion.PILOTEE, ProfilGestion.PRUDENT);
+		service.choisir("jeton", "AV-1", ModeGestion.PILOTEE, ProfilGestion.PRUDENT);
 
 		List<DemandeOrdre> demandes = demandes();
 		assertThat(demandes).allSatisfy(d -> assertThat(d.type()).isEqualTo(TypeOrdre.ARBITRAGE));
@@ -239,7 +239,7 @@ class PartFondsEurosPiloteeTest {
 				.thenReturn(new TreeMap<>(Map.of("MONDE", new BigDecimal("1000.00"))));
 		when(ordres.montantDisponible("PER-1", "MONDE")).thenReturn(new BigDecimal("1000.00"));
 
-		service.choisir("jeton", Produit.PER, ModeGestion.PILOTEE, ProfilGestion.EQUILIBRE);
+		service.choisir("jeton", "PER-1", ModeGestion.PILOTEE, ProfilGestion.EQUILIBRE);
 
 		assertThat(demandes().stream().filter(d -> FondsEuros.est(d.supportArrivee())).map(DemandeOrdre::montant)
 				.reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("500");
@@ -250,7 +250,7 @@ class PartFondsEurosPiloteeTest {
 	void sansChangementSansArbitrage() {
 		contrat("AV-1", Produit.AV, null, ProfilGestion.EQUILIBRE);
 
-		service.choisir("jeton", Produit.AV, ModeGestion.PILOTEE, ProfilGestion.EQUILIBRE);
+		service.choisir("jeton", "AV-1", ModeGestion.PILOTEE, ProfilGestion.EQUILIBRE);
 
 		verify(ordres, never()).passer(any());
 		verify(reequilibrages, never()).save(any());

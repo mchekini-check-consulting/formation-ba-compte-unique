@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 
 import org.junit.jupiter.api.DisplayName;
@@ -21,13 +22,15 @@ import com.example.compteunique.suivi.SuiviEpargne.Valorisation;
 class SuiviControllerTest {
 
 	private final SuiviEpargne suivi = mock(SuiviEpargne.class);
+	private static final OffsetDateTime OUVERTURE = OffsetDateTime.parse("2026-11-20T10:00:00+01:00");
+
 	private final SuiviController routes = new SuiviController(suivi);
 
 	@Test
 	@DisplayName("GET /suivi/contrats : valeur de chaque contrat de la cliente connectée")
 	void valorisations() {
 		List<Valorisation> valeurs = List.of(
-				new Valorisation("AV-1", Produit.AV, new BigDecimal("1100.00"), LocalDate.of(2026, 12, 2)));
+				new Valorisation("AV-1", Produit.AV, OUVERTURE, new BigDecimal("1100.00"), LocalDate.of(2026, 12, 2)));
 		when(suivi.valorisations("jeton")).thenReturn(valeurs);
 		assertThat(routes.contrats("jeton")).isEqualTo(valeurs);
 		SuiviEpargne.Detail detail = mock(SuiviEpargne.Detail.class);

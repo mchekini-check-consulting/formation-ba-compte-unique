@@ -84,11 +84,13 @@ class ControleConformiteTest {
 			base.add(appel.getArgument(0));
 			return appel.getArgument(0);
 		});
-		when(repository.findFirstBySouscriptionIdOrderByIdDesc(any())).thenAnswer(appel -> base.reversed().stream()
-				.filter(c -> appel.getArgument(0).equals(c.getSouscriptionId())).findFirst());
-		when(repository.findFirstByCustomerIdAndOperationAndProduitOrderByIdDesc(eq(CLIENTE), any(), any()))
+		when(repository.findFirstBySouscriptionIdAndOperationOrderByIdDesc(any(), any())).thenAnswer(appel -> base.reversed().stream()
+				.filter(c -> appel.getArgument(0).equals(c.getSouscriptionId())
+						&& c.getOperation() == appel.getArgument(1)).findFirst());
+		when(repository.findFirstByCustomerIdAndOperationAndProduitAndSouscriptionIdIsNullOrderByIdDesc(eq(CLIENTE), any(), any()))
 				.thenAnswer(appel -> base.reversed().stream()
-						.filter(c -> c.getOperation() == appel.getArgument(1) && c.getProduit() == appel.getArgument(2))
+						.filter(c -> c.getSouscriptionId() == null && c.getOperation() == appel.getArgument(1)
+								&& c.getProduit() == appel.getArgument(2))
 						.findFirst());
 		when(repository.findWithLockById(any())).thenAnswer(appel -> base.stream().findFirst());
 	}
@@ -309,6 +311,26 @@ class ControleConformiteTest {
 	}
 
 	@Test
+	@DisplayName("CU-705 : l'accord PPE du produit (ancien contrat, arbitrage) ne sert pas à une souscription, et l'accord "
+			+ "d'une souscription ne sert ni à la suivante ni à l'arbitrage")
+	void propositionParSouscription() {
+		when(sanctions.interroger(any())).thenReturn(Resultat.CORRESPONDANCE_PEP);
+		service.controlerProposition(CLIENTE, Produit.AV);
+		registre.decider(1L, true, "R", "M");
+
+		assertThat(service.controlerProposition(CLIENTE, Produit.AV, 8L).statut()).isEqualTo(Statut.ATTENTE_RESPONSABLE);
+		assertThat(service.etatProposition(CLIENTE, Produit.AV, 8L).orElseThrow().poursuivre()).isFalse();
+		assertThat(service.etatProposition(CLIENTE, Produit.AV, null).orElseThrow().poursuivre()).isTrue();
+		// Contrôle des supports et contrôle de la souscription ne se confondent pas.
+		assertThat(service.etatSouscription(8L)).isEmpty();
+		assertThat(service.utiliser(8L)).isFalse();
+
+		base.getLast().decider(true, "R", "M", LE.toOffsetDateTime());
+		assertThat(service.controlerProposition(CLIENTE, Produit.AV, 8L).poursuivre()).isTrue();
+		assertThat(service.controlerProposition(CLIENTE, Produit.AV, 9L).statut()).isEqualTo(Statut.ATTENTE_RESPONSABLE);
+	}
+
+	@Test
 	@DisplayName("Proposition sans réponse du service : rien n'est proposé, la demande suivante est contrôlée à nouveau")
 	void propositionSansReponse() {
 		when(sanctions.interroger(any())).thenThrow(new SansReponse(null));
@@ -347,7 +369,7 @@ class ControleConformiteTest {
 			assertThat(c.getOperation()).isEqualTo(Operation.RACHAT);
 			assertThat(c.getStatut()).isEqualTo(Statut.VALIDE);
 		});
-		assertThat(registre.derniereProposition(CLIENTE, Produit.AV)).isEmpty();
+		assertThat(registre.derniereProposition(CLIENTE, Produit.AV, null)).isEmpty();
 	}
 
 	@Test

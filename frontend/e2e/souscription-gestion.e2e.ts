@@ -20,7 +20,7 @@ test('320 px, au clavier : versement, gestion libre, supports 60/40, récapitula
   for (const adresse of ['**/api/backend/connexion/session', '**/api/backend/connexion/session/activite']) {
     await page.route(adresse, (route) => route.fulfill({ status: 200, json: { identifiant: '12345678', expireDansSecondes: 600 } }));
   }
-  await page.route('**/api/backend/catalogue/supports?produit=AV', (route) => route.fulfill({ status: 200, json: {
+  await page.route('**/api/backend/catalogue/supports?produit=AV*', (route) => route.fulfill({ status: 200, json: {
     produit: 'AV', profilValide: true, profilInvestisseur: 'EQUILIBRE', fraisContratPct: 0.65, message: null,
     supports: [{ codeIsin: UC, nom: 'Obligations Crédit Euro ISR Long Terme', categorie: 'Obligations', niveauRisque: 2, fraisSupportPct: 0.5, valeurLiquidative: 100,
       dateVl: '2026-12-03', nonCote: false, label: null, periodiciteVl: 'quotidienne' }],

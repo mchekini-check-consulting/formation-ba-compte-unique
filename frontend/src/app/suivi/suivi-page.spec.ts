@@ -40,7 +40,7 @@ const RETIRE: LigneSupport = {
 
 function detail(modif: Partial<DetailContrat> = {}): DetailContrat {
   return {
-    numeroContrat: 'AV-1A2B3C4D', produit: 'AV', mode: 'LIBRE', profil: 'EQUILIBRE', dateValorisation: '2026-12-02',
+    numeroContrat: 'AV-1A2B3C4D', ouvertLe: '2026-11-27T22:30:00Z', produit: 'AV', mode: 'LIBRE', profil: 'EQUILIBRE', dateValorisation: '2026-12-02',
     total: 6252, sommeInvestie: 6000, supports: [FONDS, UC],
     versements: [
       { date: '2026-11-27', verseLe: '2026-11-27', codeSupport: 'FONDS_EUROS', support: 'Fonds en euros', montant: 3000 },
@@ -222,7 +222,7 @@ describe('SuiviPage', () => {
     expect([...page.querySelectorAll('[data-test="frais"] li')].map((li) => li.textContent!.trim())).toEqual([
       'Frais de gestion sur les unités de compte : 0,65 % par an', 'Surcoût de la gestion pilotée : 0,20 % par an',
     ]);
-    expect(page.querySelector('.lead')?.textContent).toBe('Gestion pilotée · profil Équilibré');
+    expect(page.querySelector('.lead')?.textContent).toBe('Gestion pilotée · profil Équilibré · ouverte le 27/11/2026');
     TestBed.resetTestingModule();
     page = await ouvrir('AV-1A2B3C4D', detail({ frais: [] }));
     expect(page.querySelector('[data-test="frais"]')).toBeNull();

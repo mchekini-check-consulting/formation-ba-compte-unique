@@ -76,14 +76,18 @@ public class RegistreControles {
 	}
 
 	@Transactional(readOnly = true)
-	public Optional<Statut> derniereProposition(UUID cliente, Produit produit) {
-		return controles.findFirstByCustomerIdAndOperationAndProduitOrderByIdDesc(cliente, Operation.PROPOSITION, produit)
-				.filter(c -> !c.estClos()).map(Controle::getStatut);
+	public Optional<Statut> derniereProposition(UUID cliente, Produit produit, Long souscriptionId) {
+		Optional<Controle> dernier = souscriptionId != null
+				? controles.findFirstBySouscriptionIdAndOperationOrderByIdDesc(souscriptionId, Operation.PROPOSITION)
+				: controles.findFirstByCustomerIdAndOperationAndProduitAndSouscriptionIdIsNullOrderByIdDesc(cliente,
+						Operation.PROPOSITION, produit);
+		return dernier.filter(c -> !c.estClos()).map(Controle::getStatut);
 	}
 
 	/** Dernier contrôle de la souscription, s'il n'est pas clos : un contrôle plus ancien ne redevient jamais valable. */
 	private Optional<Controle> dernierOuvert(Long souscriptionId) {
-		return controles.findFirstBySouscriptionIdOrderByIdDesc(souscriptionId).filter(c -> !c.estClos());
+		return controles.findFirstBySouscriptionIdAndOperationOrderByIdDesc(souscriptionId, Operation.SOUSCRIPTION)
+				.filter(c -> !c.estClos());
 	}
 
 	/**
@@ -94,7 +98,8 @@ public class RegistreControles {
 	public Statut enregistrer(UUID cliente, Operation operation, Produit produit, Long souscriptionId, Statut statut,
 			int essais) {
 		Optional<Statut> dejaArrete = (operation == Operation.SOUSCRIPTION ? dernierDeSouscription(souscriptionId)
-				: derniereProposition(cliente, produit).filter(s -> s != Statut.EN_ATTENTE)).filter(ARRETS::contains);
+				: derniereProposition(cliente, produit, souscriptionId).filter(s -> s != Statut.EN_ATTENTE))
+				.filter(ARRETS::contains);
 		scenarios.consommer(cliente);
 		if (dejaArrete.isPresent()) {
 			return dejaArrete.get();
@@ -119,7 +124,9 @@ public class RegistreControles {
 	}
 
 	private Optional<Controle> dernierRachat(UUID cliente, Produit produit) {
-		return controles.findFirstByCustomerIdAndOperationAndProduitOrderByIdDesc(cliente, Operation.RACHAT, produit)
+		return controles
+				.findFirstByCustomerIdAndOperationAndProduitAndSouscriptionIdIsNullOrderByIdDesc(cliente, Operation.RACHAT,
+						produit)
 				.filter(c -> !c.estClos());
 	}
 

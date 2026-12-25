@@ -9,10 +9,12 @@ import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
 import { SupportsService } from '../supports/supports';
 
 const URL = '/api/backend/gestion';
+const NUMERO = 'AV-TEST-1A2B3C4D';
 
 function contrat(modif: Partial<ContratGestion> = {}): ContratGestion {
   return {
-    numeroContrat: 'AV-TEST-1A2B3C4D',
+    numeroContrat: NUMERO,
+    ouvertLe: '2026-11-26T23:30:00Z',
     mode: 'PILOTEE',
     profil: 'EQUILIBRE',
     changeLe: '2026-11-26T15:30:00+01:00',
@@ -41,7 +43,9 @@ function etat(modif: Partial<EtatGestion> = {}): EtatGestion {
   };
 }
 
-async function ouvrirPage(reponse: EtatGestion | null, produit = 'AV') {
+const ligne = (numeroContrat: string, produit = 'AV') => ({ produit, numeroContrat, ouvertLe: '2026-11-26T23:30:00Z', mode: 'PILOTEE', profil: 'EQUILIBRE' });
+
+function creerPage(adresse: Record<string, string>) {
   TestBed.configureTestingModule({
     imports: [GestionPage],
     providers: [
@@ -51,13 +55,20 @@ async function ouvrirPage(reponse: EtatGestion | null, produit = 'AV') {
       // Lot 7 : info-bulles des modes de gestion (paramètres publics) ; leurs textes sont testés à part.
       { provide: SupportsService, useValue: { parametresPublics: () => of({}) } },
       { provide: FonctionnalitesService, useValue: { etats: () => of({}) } },
-      { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap({ produit }) } } },
+      { provide: ActivatedRoute, useValue: { snapshot: { queryParamMap: convertToParamMap(adresse) } } },
     ],
   });
-  const fixture = TestBed.createComponent(GestionPage);
-  const http = TestBed.inject(HttpTestingController);
+  return { fixture: TestBed.createComponent(GestionPage), http: TestBed.inject(HttpTestingController) };
+}
+
+async function ouvrirPage(reponse: EtatGestion | null, produit = 'AV') {
+  const { fixture, http } = creerPage({ produit });
+  const sansContrat = !!reponse && !reponse.contrat;
+  // Un contrat de l'autre produit n'est jamais compté.
+  http.expectOne(`${URL}/contrats`).flush([ligne('X-1', produit === 'AV' ? 'PER' : 'AV'), ...(sansContrat ? [] : [ligne(NUMERO, produit)])]);
   const demande = http.expectOne((r) => r.url === URL);
-  expect(demande.request.params.get('produit')).toBe(produit);
+  expect(demande.request.params.get('contrat')).toBe(sansContrat ? null : NUMERO);
+  expect(demande.request.params.get('produit')).toBe(sansContrat ? produit : null);
   expect(demande.request.withCredentials).toBe(true);
   if (reponse) {
     demande.flush(reponse);
@@ -81,6 +92,40 @@ const choisirMode = (page: HTMLElement, mode: string) => {
 
 describe('GestionPage (CU-314, CU-338)', () => {
   afterEach(() => TestBed.inject(HttpTestingController).verify());
+
+  it('CU-706 : plusieurs contrats du produit : la cliente choisit d’abord, avec numéro et date d’ouverture', async () => {
+    const { fixture, http } = creerPage({ produit: 'AV' });
+    http.expectOne(`${URL}/contrats`).flush([ligne('AV-1'), ligne('AV-2'), ligne('PER-1', 'PER')]);
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    http.expectNone((r) => r.url === URL); // aucun contrat choisi à sa place
+    expect(page.querySelector('[data-test="choix-contrat"] h2')?.textContent).toBe('Quel contrat voulez-vous gérer ?');
+    const liens = [...page.querySelectorAll<HTMLAnchorElement>('.contrats a')];
+    expect(liens.map((l) => l.textContent)).toEqual(['Assurance vie n° AV-1, ouverte le 27/11/2026', 'Assurance vie n° AV-2, ouverte le 27/11/2026']);
+    expect(liens[1].getAttribute('href')).toBe('/gestion?produit=AV&contrat=AV-2');
+  });
+
+  it('CU-706 : contrat de l’adresse lu par son numéro ; inconnu ou d’une autre cliente : même refus, sans montant', async () => {
+    const { fixture, http } = creerPage({ produit: 'AV', contrat: 'AV-AUTRE' });
+    http.expectOne(`${URL}?contrat=AV-AUTRE`).flush({ message: 'x' }, { status: 404, statusText: 'Introuvable' });
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('[data-test="refus"]')?.textContent).toBe('Ce contrat n’est pas accessible.');
+    expect(page.textContent).not.toContain('€');
+    expect(page.querySelector('a[href="/espace#contrats"]')).not.toBeNull();
+  });
+
+  it('CU-706 : numéro et date du contrat affichés en haut de la page', async () => {
+    const { page } = await ouvrirPage(etat());
+    expect(page.querySelector('[data-test="contrat"]')?.textContent).toBe(`Assurance vie n° ${NUMERO}, ouverte le 27/11/2026`);
+  });
+
+  it('contrats illisibles : message compréhensible', () => {
+    const { fixture, http } = creerPage({ produit: 'AV' });
+    http.expectOne(`${URL}/contrats`).flush(null, { status: 503, statusText: 'Indisponible' });
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).querySelector('[role="alert"]')?.textContent).toContain('momentanément indisponible');
+  });
 
   it('backend indisponible : message compréhensible', async () => {
     const { page } = await ouvrirPage(null);
@@ -125,7 +170,7 @@ describe('GestionPage (CU-314, CU-338)', () => {
     await rafraichir();
     page.querySelector<HTMLButtonElement>('[data-test="valider"]')!.click();
     const choix = http.expectOne(`${URL}/choix`);
-    expect(choix.request.body).toEqual({ produit: 'AV', mode: 'MANDAT', profil: 'EQUILIBRE' });
+    expect(choix.request.body).toEqual({ numeroContrat: NUMERO, mode: 'MANDAT', profil: 'EQUILIBRE' });
     choix.flush({ message: 'La gestion sous mandat demande un encours d’au moins 50 000,00 €' }, { status: 422, statusText: 'Refus' });
     await rafraichir();
     expect(page.querySelector('[role="alert"]')?.textContent).toContain('au moins 50 000,00 €');
@@ -158,7 +203,7 @@ describe('GestionPage (CU-314, CU-338)', () => {
       }),
     );
     await rafraichir();
-    expect(page.querySelector('.succes')?.textContent?.trim()).toBe('Votre choix est enregistré, sans frais.');
+    expect(page.querySelector('.succes')?.textContent?.trim()).toBe(`Votre choix est enregistré, sans frais, sur le contrat n° ${NUMERO}.`);
     // CU-544 règle 6 : rééquilibrage annoncé sous le message, pas immédiat.
     expect(page.querySelector('[data-test="annonce-reequilibrage"]')?.textContent?.trim()).toBe(
       'Le rééquilibrage de votre contrat sera effectué sous quelques jours ouvrés, aux prochaines valeurs '
@@ -184,7 +229,7 @@ describe('GestionPage (CU-314, CU-338)', () => {
     );
     http.expectNone(`${URL}/choix`);
     page.querySelector<HTMLButtonElement>('[data-test="valider"]')!.click();
-    expect(http.expectOne(`${URL}/choix`).request.body).toEqual({ produit: 'AV', mode: 'PILOTEE', profil: 'PRUDENT' });
+    expect(http.expectOne(`${URL}/choix`).request.body).toEqual({ numeroContrat: NUMERO, mode: 'PILOTEE', profil: 'PRUDENT' });
   });
 
   it('AV-07 : sans non coté, ou déjà en pilotée, pas de message', async () => {
@@ -202,10 +247,10 @@ describe('GestionPage (CU-314, CU-338)', () => {
     await rafraichir();
     page.querySelector<HTMLButtonElement>('[data-test="valider"]')!.click();
     const choix = http.expectOne(`${URL}/choix`);
-    expect(choix.request.body).toEqual({ produit: 'AV', mode: 'PILOTEE', profil: 'PRUDENT' });
+    expect(choix.request.body).toEqual({ numeroContrat: NUMERO, mode: 'PILOTEE', profil: 'PRUDENT' });
     choix.flush(etat({ contrat: contrat({ profil: 'PRUDENT' }) }));
     await rafraichir();
-    expect(page.querySelector('.succes')?.textContent?.trim()).toBe('Votre choix est enregistré, sans frais.');
+    expect(page.querySelector('.succes')?.textContent?.trim()).toBe(`Votre choix est enregistré, sans frais, sur le contrat n° ${NUMERO}.`);
     expect(page.querySelector('[data-test="annonce-reequilibrage"]')?.textContent).toContain(
       'sous quelques jours ouvrés, aux prochaines valeurs liquidatives',
     );
@@ -284,10 +329,10 @@ describe('GestionPage (CU-314, CU-338)', () => {
     await rafraichir();
     page.querySelector('form')!.dispatchEvent(new Event('submit'));
     const choix = http.expectOne(`${URL}/choix`);
-    expect(choix.request.body).toEqual({ produit: 'AV', mode: 'LIBRE', profil: null });
+    expect(choix.request.body).toEqual({ numeroContrat: NUMERO, mode: 'LIBRE', profil: null });
     choix.flush(etat({ contrat: contrat({ mode: 'LIBRE' }) }));
     await rafraichir();
-    expect(page.textContent).toContain('Votre choix est enregistré, sans frais.');
+    expect(page.textContent).toContain(`Votre choix est enregistré, sans frais, sur le contrat n° ${NUMERO}.`);
     // Passage en gestion libre : aucun rééquilibrage, donc aucune annonce.
     expect(page.querySelector('[data-test="annonce-reequilibrage"]')).toBeNull();
   });

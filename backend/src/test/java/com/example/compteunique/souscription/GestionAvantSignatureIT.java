@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doCallRealMethod;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -30,6 +32,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -42,6 +45,7 @@ import com.example.compteunique.catalogue.FondsEuros;
 import com.example.compteunique.compte.CompteRepository;
 import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.conformite.ControleConformite;
+import com.example.compteunique.conformite.RegistreControles;
 import com.example.compteunique.conformite.ServiceSanctions;
 import com.example.compteunique.connexion.ConnexionController;
 import com.example.compteunique.connexion.IdentifiantConnexion;
@@ -118,8 +122,12 @@ class GestionAvantSignatureIT {
 	private CodesSms codes;
 	@MockitoBean
 	private ProfilClientService profils;
-	@MockitoBean
+	@MockitoSpyBean
 	private DocumentsProduits documents;
+	@Autowired
+	private RegistreControles registre;
+	@Autowired
+	private ControleConformite conformite;
 	@MockitoBean
 	private ServiceSanctions sanctions;
 
@@ -152,7 +160,7 @@ class GestionAvantSignatureIT {
 		when(comptes.compteDe(cliente)).thenAnswer(appel -> comptesEnBase.findById(compteId).orElseThrow());
 		when(comptes.identifiantMasque(cliente)).thenReturn("•••••001");
 		when(codes.envoyer(any(), any())).thenAnswer(appel -> CodesSms.hacher(CODE));
-		when(documents.peutContinuer(eq(cliente), any())).thenReturn(true);
+		doReturn(true).when(documents).peutContinuer(eq(cliente), any());
 		when(sanctions.interroger(any())).thenReturn(ServiceSanctions.Resultat.AUCUNE_CORRESPONDANCE);
 		profil("EQUILIBRE");
 	}
@@ -194,7 +202,7 @@ class GestionAvantSignatureIT {
 	}
 
 	private Etat signer(Produit produit, Etat vu) {
-		return service.signer(JETON, produit, CODE, new VersionsVues(vu.versionConditions(), vu.gestion().version()));
+		return service.signer(JETON, produit, vu.souscriptionId(), CODE, new VersionsVues(vu.versionConditions(), vu.gestion().version()));
 	}
 
 	private static void refuse(Callable<?> action, String message, EtapeACorriger etape) {
@@ -309,10 +317,11 @@ class GestionAvantSignatureIT {
 		rienDeCree();
 
 		verser(produit, "50000");
-		String contrat = signer(produit).numeroContrat();
+		Etat signee = signer(produit);
+		String contrat = signee.numeroContrat();
 		contratSansReequilibrage(contrat, ModeGestion.MANDAT);
 		assertThat(compter("select sum(montant) from ordres.ordre where numero_contrat = ?", contrat)).isEqualTo(50_000);
-		assertThat(service.etat(JETON, produit).gestion().mode()).isEqualTo(ModeGestion.MANDAT);
+		assertThat(signee.gestion().mode()).isEqualTo(ModeGestion.MANDAT);
 	}
 
 	/** Souscription commencée avant la livraison (aucun mode en base) : mêmes ordres que l'ancienne signature. */
@@ -330,7 +339,7 @@ class GestionAvantSignatureIT {
 		sql.update("update gestion.contrat_gestion set customer_id = ? where numero_contrat = ?", UUID.randomUUID(),
 				contrat);
 		gestion.initialiser(temoin, cliente, produit, 2050, "EQUILIBRE");
-		gestion.verser(JETON, produit, UUID.randomUUID(), new BigDecimal("1234.57"));
+		gestion.verser(JETON, temoin, UUID.randomUUID(), new BigDecimal("1234.57"));
 		assertThat(ordres(contrat)).isNotEmpty().isEqualTo(ordres(temoin));
 		contratSansReequilibrage(contrat, ModeGestion.PILOTEE);
 		assertThat(sql.queryForObject("select profil from gestion.contrat_gestion where numero_contrat = ?", String.class,
@@ -366,7 +375,7 @@ class GestionAvantSignatureIT {
 				.perform(post("/souscriptions/" + produit.name().toLowerCase() + "/signature")
 						.cookie(new jakarta.servlet.http.Cookie(ConnexionController.COOKIE_SESSION, JETON))
 						.contentType(MediaType.APPLICATION_JSON)
-						.content("{\"code\":\"" + CODE + "\",\"versionConditions\":\"" + vu.versionConditions()
+						.content("{\"souscriptionId\":" + vu.souscriptionId() + ",\"code\":\"" + CODE + "\",\"versionConditions\":\"" + vu.versionConditions()
 								+ "\",\"versionGestion\":\"" + vu.gestion().version() + "\"}"))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.message").value("Un support de votre répartition n'est plus disponible. Choisissez "
@@ -430,12 +439,147 @@ class GestionAvantSignatureIT {
 		try (ExecutorService clics = Executors.newFixedThreadPool(2)) {
 			List<Future<Etat>> signatures = clics
 					.invokeAll(List.of(() -> signer(Produit.AV, vu), () -> signer(Produit.AV, vu)));
-			assertThat(signatures).filteredOn(f -> f.state() == Future.State.SUCCESS).hasSize(1);
+			// CU-705 : le second envoi reçoit la même confirmation.
+			assertThat(signatures).allSatisfy(f -> assertThat(f.state()).isEqualTo(Future.State.SUCCESS));
+			assertThat(signatures.get(0).get().numeroContrat()).isNotNull()
+					.isEqualTo(signatures.get(1).get().numeroContrat());
 		}
 		assertThat(compter("select count(*) from gestion.contrat_gestion where customer_id = ?", cliente)).isEqualTo(1);
 		assertThat(compter("select count(*) from mouvement where compte_id = ?", compteId)).isEqualTo(1);
 		assertThat(compter("select count(*) from ordres.ordre o join gestion.contrat_gestion c on c.numero_contrat = "
 				+ "o.numero_contrat where c.customer_id = ?", cliente)).isEqualTo(2);
+	}
+
+	/** CU-705 : les deux documents ouverts et cochés, avec le vrai module Découverte. */
+	private void lireLesDocuments(Produit produit) {
+		for (DocumentsProduits.Document document : DocumentsProduits.Document.values()) {
+			documents.ouvrir(JETON, DocumentsProduits.Produit.valueOf(produit.name()), document);
+			documents.cocher(JETON, DocumentsProduits.Produit.valueOf(produit.name()), document);
+		}
+	}
+
+	private String gestionDe(String contrat) {
+		return sql.queryForObject("select mode || ' ' || profil || ' ' || change_le from gestion.contrat_gestion "
+				+ "where numero_contrat = ?", String.class, contrat);
+	}
+
+	/**
+	 * CU-705 et CU-706 : deuxième contrat du même produit : documents à relire, contrôle de conformité refait, numéro
+	 * différent, premier contrat inchangé, y compris quand la gestion du second change.
+	 */
+	@ParameterizedTest
+	@EnumSource(Produit.class)
+	void deuxiemeContrat(Produit produit) {
+		doCallRealMethod().when(documents).peutContinuer(eq(cliente), any());
+		assertThatThrownBy(() -> verser(produit, "500")).hasMessage(SouscriptionService.DOCUMENTS_REQUIS);
+		lireLesDocuments(produit);
+		verser(produit, "500");
+		assertThat(service.etat(JETON, produit).documentsLus()).isTrue();
+		Etat premier = signer(produit);
+		assertThat(premier.etape()).isEqualTo(Etape.SIGNEE);
+		assertThat(premier.documentsLus()).as("résumé de la confirmation").isTrue();
+
+		// Page rechargée, comme si la réponse de la signature s'était perdue : le contrat est dans la liste, une fois.
+		Etat recharge = service.etat(JETON, produit);
+		assertThat(recharge.etape()).isEqualTo(Etape.VERSEMENT);
+		assertThat(recharge.montant()).isNull();
+		assertThat(recharge.documentsLus()).isFalse();
+		assertThat(recharge.contrats()).extracting(c -> c.numeroContrat()).containsExactly(premier.numeroContrat());
+		assertThatThrownBy(() -> verser(produit, "700")).hasMessage(SouscriptionService.DOCUMENTS_REQUIS);
+
+		String gestionA = gestionDe(premier.numeroContrat());
+		lireLesDocuments(produit);
+		verser(produit, "700");
+		Etat second = signer(produit);
+
+		assertThat(second.numeroContrat()).isNotEqualTo(premier.numeroContrat());
+		assertThat(second.montant()).isEqualByComparingTo("700");
+		assertThat(second.documentsLus()).isTrue();
+		assertThat(service.etat(JETON, produit).documentsLus()).as("souscription suivante").isFalse();
+		assertThat(compter("select solde_centimes from compte where id = ?", compteId)).isEqualTo(SOLDE - 120_000L);
+		assertThat(sql.queryForList("select distinct souscription_id from conformite.controle where customer_id = ? "
+				+ "and operation = 'SOUSCRIPTION' and utilise_le is not null", Long.class, cliente))
+				.containsExactlyInAnyOrder(premier.souscriptionId(), second.souscriptionId());
+		assertThat(compter("select count(*) from decouverte.consultation_document where customer_id = ? "
+				+ "and souscription_id = ? and servie_le is not null", cliente, premier.souscriptionId())).isEqualTo(2);
+
+		gestion.choisir(JETON, second.numeroContrat(), ModeGestion.LIBRE, null);
+		assertThat(gestionDe(second.numeroContrat())).startsWith("LIBRE");
+		assertThat(gestionDe(premier.numeroContrat())).isEqualTo(gestionA).startsWith("PILOTEE");
+	}
+
+	/** CU-705 : deux onglets commencent une souscription au même moment : une seule est enregistrée. */
+	@Test
+	void deuxSouscriptionsCommenceesEnsemble() throws Exception {
+		try (ExecutorService onglets = Executors.newFixedThreadPool(2)) {
+			assertThat(onglets.invokeAll(List.of(() -> verser(Produit.PER, "500"), () -> verser(Produit.PER, "600"))))
+					.allSatisfy(f -> assertThat(f.state()).isEqualTo(Future.State.SUCCESS));
+		}
+		assertThat(compter("select count(*) from souscription.souscription where customer_id = ?", cliente)).isEqualTo(1);
+	}
+
+	/** CU-705 : 2 codes faux, abandon, nouvelle souscription, 1 code faux : bloquée ; un nouvel abandon n'y change rien. */
+	@Test
+	void abandonSansContournerLeBlocage() {
+		Long premiere = verser(Produit.AV, "500").souscriptionId();
+		codeFaux();
+		codeFaux();
+		service.abandonner(JETON, Produit.AV, premiere);
+		assertThat(sql.queryForObject("select statut from souscription.souscription where id = ?", String.class, premiere))
+				.isEqualTo("ABANDONNEE");
+
+		Long deuxieme = verser(Produit.AV, "300").souscriptionId();
+		assertThat(deuxieme).isNotEqualTo(premiere);
+		codeFaux();
+		var fin = service.etat(JETON, Produit.AV).bloqueeJusquAu();
+		assertThat(fin).isNotNull();
+
+		service.abandonner(JETON, Produit.AV, deuxieme);
+		assertThat(verser(Produit.AV, "200").bloqueeJusquAu()).isEqualTo(fin);
+		assertThatThrownBy(() -> controlee.envoyerCode(JETON, Produit.AV)).isInstanceOf(DemandeRefusee.class)
+				.extracting(r -> ((DemandeRefusee) r).getStatut().value()).isEqualTo(423);
+		rienDeCree();
+	}
+
+	private void codeFaux() {
+		Etat vu = controlee.envoyerCode(JETON, Produit.AV);
+		assertThatThrownBy(() -> service.signer(JETON, Produit.AV, vu.souscriptionId(), "000000",
+				new VersionsVues(vu.versionConditions(), vu.gestion().version()))).isInstanceOf(DemandeRefusee.class);
+	}
+
+	/**
+	 * CU-705, réponse du PO à la question 3 : PPE sans contrat : l'accord obtenu avant de souscrire suffit ; avec un
+	 * contrat, un nouvel accord est demandé, et la souscription ne peut pas être abandonnée en attendant.
+	 */
+	@Test
+	void accordPpePourLesSupports() {
+		when(sanctions.interroger(any())).thenReturn(ServiceSanctions.Resultat.CORRESPONDANCE_PEP);
+		conformite.controlerProposition(cliente, Produit.AV);
+		accorder("PROPOSITION");
+		verser(Produit.AV, "500");
+		assertThat(choisir(Produit.AV, ModeGestion.LIBRE, null, nouvelle(Saisie.POURCENTAGE, "60", "40")).gestion()
+				.refus()).isNull();
+		assertThat(compter("select count(*) from conformite.controle where customer_id = ? and operation = 'PROPOSITION'",
+				cliente)).isEqualTo(1);
+		controlee.envoyerCode(JETON, Produit.AV);
+		accorder("SOUSCRIPTION");
+		assertThat(signer(Produit.AV).etape()).isEqualTo(Etape.SIGNEE);
+
+		Long seconde = verser(Produit.AV, "500").souscriptionId();
+		refuse(() -> choisir(Produit.AV, ModeGestion.LIBRE, null, nouvelle(Saisie.POURCENTAGE, "60", "40")),
+				ControleConformite.EN_COURS_DE_VALIDATION, EtapeACorriger.SUPPORTS);
+		assertThatThrownBy(() -> service.abandonner(JETON, Produit.AV, seconde))
+				.hasMessage(SouscriptionService.ABANDON_IMPOSSIBLE);
+		accorder("PROPOSITION");
+		assertThat(choisir(Produit.AV, ModeGestion.LIBRE, null, nouvelle(Saisie.POURCENTAGE, "60", "40")).gestion()
+				.refus()).isNull();
+		// L'arbitrage des contrats existants garde l'accord du produit.
+		assertThat(conformite.controlerProposition(cliente, Produit.AV).poursuivre()).isTrue();
+	}
+
+	private void accorder(String operation) {
+		registre.decider(sql.queryForObject("select max(id) from conformite.controle where customer_id = ? "
+				+ "and operation = ?", Long.class, cliente, operation), true, "Responsable", "Test");
 	}
 
 }

@@ -33,7 +33,7 @@ son téléphone, son adresse, son IBAN, un mot de passe, un code SMS, un jeton n
 | Bénéficiaire | bénéficiaire ajouté / bénéficiaire supprimé | ajout de bénéficiaire refusé / suppression de bénéficiaire refusée | `cliente` |
 | Virement | virement émis / virement reçu | virement refusé / virement renvoyé | `cliente`, `montant` ; `motif` sur un refus |
 | Livret A | Livret A ouvert | ouverture du Livret A refusée | `cliente` |
-| Souscription PER / assurance vie | contrat souscrit / souscription en attente | souscription refusée | `cliente`, `contrat`, `produit`, `montant` ; `motif` pour l'attente (`ATTENTE_RESPONSABLE` = PPE) et sur un refus |
+| Souscription PER / assurance vie | contrat souscrit / souscription en attente / souscription abandonnée | souscription refusée / abandon de souscription refusé | `cliente`, `contrat`, `produit`, `montant` ; `motif` pour l'attente (`ATTENTE_RESPONSABLE` = PPE) et sur un refus |
 | Versement libre | versement signé / versement remboursé | versement refusé / remboursement impossible | `cliente`, `contrat`, `produit`, `montant` ; `motif` sur un refus |
 | Rachat partiel | rachat signé / rachat versé / paiements de rachats calculés | rachat refusé / virement de rachat suspendu | `cliente`, `contrat`, `produit`, `montant` (net pour le virement) ; `date`, `nombre` pour le calcul de nuit ; `motif` : `CONFORMITE_BLOQUE`, `CONFORMITE_SANS_REPONSE`, `COMPTE_INACTIF`, `RECAPITULATIF_CHANGE`… |
 | Mode de gestion | mode de gestion changé | changement de mode de gestion refusé | `cliente`, `contrat`, `produit`, `ancienMode`, `nouveauMode`, `profil` |
@@ -44,7 +44,7 @@ son téléphone, son adresse, son IBAN, un mot de passe, un code SMS, un jeton n
 | | positions calculées | | `date`, `nombre` (contrats) |
 | | catalogue chargé après un échec / catalogue rattrapé | catalogue non rattrapé (warn) ; catalogue non chargé à l'heure limite, batch catalogue non lancé (error) | `date`, `motif` (TECH-18, voir `alerte-batch-catalogue.md`) |
 
-Montants en euros, deux décimales (`100.00`). Un refus porte aussi `err` (type d'erreur) et `motif`, un code lisible, jamais une donnée de la cliente : `CODE_SMS_FAUX`, `CODE_EXPIRE`, `SIGNATURE_BLOQUEE`, `MONTANT_SOUS_MINIMUM`, `SOLDE_INSUFFISANT`, `PROFIL_NON_VALIDE`, `PLAFOND_DEPASSE`, `DEJA_SOUSCRIT`, `ESTIMATION_CHANGEE`… (`AUTRE` pour un refus sans code dédié). Le refus d'une saisie (montant, solde, profil) a aussi sa ligne « versement refusé », « souscription refusée » ou « virement refusé ». « … refusé » est réservé aux refus métier : un échec technique de la même action s'écrit « … en échec » (« versement en échec », « souscription en échec », « virement en échec »…), sans motif.
+Montants en euros, deux décimales (`100.00`). Un refus porte aussi `err` (type d'erreur) et `motif`, un code lisible, jamais une donnée de la cliente : `CODE_SMS_FAUX`, `CODE_EXPIRE`, `SIGNATURE_BLOQUEE`, `MONTANT_SOUS_MINIMUM`, `SOLDE_INSUFFISANT`, `PROFIL_NON_VALIDE`, `PLAFOND_DEPASSE`, `SOUSCRIPTION_ABANDONNEE`, `ESTIMATION_CHANGEE`… (`AUTRE` pour un refus sans code dédié). Le refus d'une saisie (montant, solde, profil) a aussi sa ligne « versement refusé », « souscription refusée » ou « virement refusé ». « … refusé » est réservé aux refus métier : un échec technique de la même action s'écrit « … en échec » (« versement en échec », « souscription en échec », « virement en échec »…), sans motif.
 
 Exemple :
 

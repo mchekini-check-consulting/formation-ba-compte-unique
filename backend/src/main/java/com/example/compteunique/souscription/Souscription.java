@@ -30,6 +30,7 @@ public class Souscription {
 
 	static final String EN_COURS = "EN_COURS";
 	static final String SIGNEE = "SIGNEE";
+	static final String ABANDONNEE = "ABANDONNEE";
 	static final short COMPARTIMENT_VOLONTAIRE = 1;
 
 	@Id
@@ -68,6 +69,8 @@ public class Souscription {
 	private OffsetDateTime creeLe;
 
 	private OffsetDateTime signeeLe;
+
+	private OffsetDateTime abandonneeLe;
 
 	/** CU-528 : gestion choisie avant la signature ; vide : gestion pilotée par défaut. */
 	@Enumerated(EnumType.STRING)
@@ -184,6 +187,24 @@ public class Souscription {
 		codeExpire();
 	}
 
+	/** CU-705 : abandon ; le code ne marche plus, la précision libre est effacée, le reste est gardé. */
+	void abandonner(OffsetDateTime le) {
+		this.statut = ABANDONNEE;
+		this.abandonneeLe = le;
+		this.originePrecision = null;
+		codeExpire();
+	}
+
+	/** CU-705 : abandonner n'efface ni les codes erronés ni le blocage de 30 minutes. */
+	void reprendreBlocage(Souscription abandonnee) {
+		this.codesFaux = abandonnee.codesFaux;
+		this.bloqueeJusquAu = abandonnee.bloqueeJusquAu;
+	}
+
+	boolean estAbandonnee() {
+		return ABANDONNEE.equals(statut);
+	}
+
 	boolean estSignee() {
 		return SIGNEE.equals(statut);
 	}
@@ -234,6 +255,14 @@ public class Souscription {
 
 	public String getNumeroContrat() {
 		return numeroContrat;
+	}
+
+	public OffsetDateTime getCreeLe() {
+		return creeLe;
+	}
+
+	public OffsetDateTime getAbandonneeLe() {
+		return abandonneeLe;
 	}
 
 	public OffsetDateTime getSigneeLe() {

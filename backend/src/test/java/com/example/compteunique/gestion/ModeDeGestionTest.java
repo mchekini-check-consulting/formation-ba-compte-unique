@@ -40,6 +40,7 @@ import com.example.compteunique.catalogue.SupportsEligibles;
 import com.example.compteunique.compte.Compte;
 import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.datemetier.DateMetier;
+import com.example.compteunique.decouverte.DocumentsProduits;
 import com.example.compteunique.gestion.ModeDeGestion.ChoixRefuse;
 import com.example.compteunique.gestion.ModeDeGestion.ContratIntrouvable;
 import com.example.compteunique.gestion.ModeDeGestion.ContratsDeTestIndisponibles;
@@ -85,6 +86,7 @@ class ModeDeGestionTest {
 
 	private final ParametresTarifaires tarifs = mock(ParametresTarifaires.class);
 	private final TauxDuContrat taux = mock(TauxDuContrat.class);
+	private final DocumentsProduits documents = mock(DocumentsProduits.class);
 
 	private final List<ContratGestion> baseContrats = new ArrayList<>();
 	private final List<ChangementGestion> baseChangements = new ArrayList<>();
@@ -94,7 +96,7 @@ class ModeDeGestionTest {
 
 	private ModeDeGestion service(boolean contratsDeTest) {
 		return new ModeDeGestion(comptes, profils, dateMetier, supports, catalogue, positions, ordres, contrats, changements,
-				mandats, grille, quotas, reequilibrages, signalements, adequation, tarifs, taux, contratsDeTest);
+				mandats, grille, quotas, reequilibrages, signalements, adequation, tarifs, taux, documents, contratsDeTest);
 	}
 
 	private final ModeDeGestion service = service(true);
@@ -111,10 +113,9 @@ class ModeDeGestionTest {
 			baseContrats.add(appel.getArgument(0));
 			return appel.getArgument(0);
 		});
-		when(contrats.findByCustomerIdAndProduit(any(), any())).thenAnswer(appel -> contrat(appel.getArgument(1)));
-		when(contrats.findByCustomerIdOrderByProduit(CLIENTE)).thenAnswer(appel -> baseContrats);
-		when(contrats.findWithLockByCustomerIdAndProduit(any(), any()))
-				.thenAnswer(appel -> contrat(appel.getArgument(1)));
+		when(contrats.findByCustomerIdOrderByProduitAscIdAsc(CLIENTE)).thenAnswer(appel -> baseContrats);
+		when(contrats.findByNumeroContrat(any())).thenAnswer(appel -> parNumero(appel.getArgument(0)));
+		when(contrats.findWithLockByNumeroContrat(any())).thenAnswer(appel -> parNumero(appel.getArgument(0)));
 		when(changements.save(any())).thenAnswer(appel -> {
 			baseChangements.add(appel.getArgument(0));
 			return appel.getArgument(0);
@@ -167,6 +168,15 @@ class ModeDeGestionTest {
 		return baseContrats.stream().filter(c -> c.getProduit() == produit).findFirst();
 	}
 
+	private Optional<ContratGestion> parNumero(String numero) {
+		return baseContrats.stream().filter(c -> c.getNumeroContrat().equals(numero)).findFirst();
+	}
+
+	/** Numéro du premier contrat de ce produit ; inconnu sans contrat. */
+	private String numero(Produit produit) {
+		return contrat(produit).map(ContratGestion::getNumeroContrat).orElse("INCONNU");
+	}
+
 	private Etat creer(Produit produit) {
 		return service.creerContratDeTest(JETON, produit);
 	}
@@ -217,9 +227,49 @@ class ModeDeGestionTest {
 		assertThat(baseChangements).hasSize(2);
 		assertThat(baseChangements.get(0).getHorizonAnnees()).isEqualTo(15);
 		assertThat(baseChangements.get(1).getHorizonAnnees()).isNull();
-		// Un second clic renvoie le contrat existant.
-		assertThat(creer(Produit.PER).contrat().numeroContrat()).isEqualTo(per.contrat().numeroContrat());
-		assertThat(baseContrats).hasSize(2);
+		// CU-706 : chaque clic crée un contrat de plus.
+		assertThat(creer(Produit.PER).contrat().numeroContrat()).isNotEqualTo(per.contrat().numeroContrat());
+		assertThat(baseContrats).hasSize(3);
+		// CU-705 : les documents déjà lus ne comptent plus pour le contrat suivant.
+		verify(documents, times(2)).servirSansSouscription(CLIENTE, DocumentsProduits.Produit.PER);
+	}
+
+	@Test
+	@DisplayName("CU-706 : changement de gestion sur l'assurance vie A : seule A change, B garde son mode et son historique")
+	void changementSurUnSeulContrat() {
+		String a = creer(Produit.AV).contrat().numeroContrat();
+		String b = creer(Produit.AV).contrat().numeroContrat();
+
+		assertThat(service.choisir(JETON, a, ModeGestion.LIBRE, null).contrat().numeroContrat()).isEqualTo(a);
+
+		assertThat(service.etat(JETON, a).contrat().mode()).isEqualTo(ModeGestion.LIBRE);
+		assertThat(service.etat(JETON, b).contrat()).satisfies(c -> {
+			assertThat(c.numeroContrat()).isEqualTo(b);
+			assertThat(c.mode()).isEqualTo(ModeGestion.PILOTEE);
+			assertThat(c.ouvertLe()).isEqualTo(LE.toOffsetDateTime());
+		});
+		assertThat(baseChangements).filteredOn(c -> c.getMode() == ModeGestion.LIBRE).singleElement()
+				.satisfies(c -> assertThat(ReflectionTestUtils.getField(c, "numeroContrat")).isEqualTo(a));
+		// Sans numéro, le serveur ne choisit pas un contrat à la place de la cliente.
+		assertThat(service.etat(JETON, Produit.AV).contrat()).isNull();
+	}
+
+	@Test
+	@DisplayName("CU-706 : contrat d'une autre cliente refusé en lecture et en modification, comme un contrat inconnu, "
+			+ "sans montant ni numéro")
+	void contratDUneAutreCliente() {
+		ContratGestion autre = new ContratGestion("AV-AUTRE", UUID.randomUUID(), Produit.AV, null,
+				ProfilGestion.EQUILIBRE, LE.toOffsetDateTime());
+		baseContrats.add(autre);
+
+		for (String numero : new String[] { "AV-AUTRE", "AV-INCONNU", null }) {
+			assertThatThrownBy(() -> service.etat(JETON, numero)).isInstanceOf(ContratIntrouvable.class)
+					.hasMessage("Ce contrat n'est pas accessible.");
+			assertThatThrownBy(() -> service.choisir(JETON, numero, ModeGestion.LIBRE, null))
+					.isInstanceOf(ContratIntrouvable.class).hasMessage("Ce contrat n'est pas accessible.");
+		}
+		assertThat(autre.getMode()).isEqualTo(ModeGestion.PILOTEE);
+		verify(positions, never()).encoursParSupport(anyString());
 	}
 
 	@Test
@@ -252,7 +302,7 @@ class ModeDeGestionTest {
 	void piloteeVersLibreSansFrais() {
 		creer(Produit.AV);
 
-		Etat etat = service.choisir(JETON, Produit.AV, ModeGestion.LIBRE, null);
+		Etat etat = service.choisir(JETON, numero(Produit.AV), ModeGestion.LIBRE, null);
 
 		assertThat(etat.contrat().mode()).isEqualTo(ModeGestion.LIBRE);
 		assertThat(etat.contrat().historique()).hasSize(2);
@@ -267,7 +317,7 @@ class ModeDeGestionTest {
 	void libreAvecProfilMasqueTropRisque() {
 		creer(Produit.AV);
 
-		Etat etat = service.choisir(JETON, Produit.AV, ModeGestion.LIBRE, ProfilGestion.DYNAMIQUE);
+		Etat etat = service.choisir(JETON, numero(Produit.AV), ModeGestion.LIBRE, ProfilGestion.DYNAMIQUE);
 
 		assertThat(etat.contrat().mode()).isEqualTo(ModeGestion.LIBRE);
 		assertThat(etat.contrat().profil()).isEqualTo(ProfilGestion.EQUILIBRE);
@@ -278,12 +328,12 @@ class ModeDeGestionTest {
 			+ "module Ordres, positions jamais modifiées ; le quota de non coté ne s'applique pas aux positions existantes")
 	void libreVersPiloteeReequilibre() {
 		creer(Produit.AV);
-		service.choisir(JETON, Produit.AV, ModeGestion.LIBRE, null);
+		service.choisir(JETON, numero(Produit.AV), ModeGestion.LIBRE, null);
 		encours.put("ACTIONS", new BigDecimal("1000.00"));
 		encours.put("NONCOTE", new BigDecimal("200.00"));
 		when(catalogue.support("NONCOTE")).thenReturn(Optional.of(supportUc("NONCOTE", false)));
 
-		Etat etat = service.choisir(JETON, Produit.AV, ModeGestion.PILOTEE, null);
+		Etat etat = service.choisir(JETON, numero(Produit.AV), ModeGestion.PILOTEE, null);
 
 		ArgumentCaptor<DemandeOrdre> demandes = ArgumentCaptor.forClass(DemandeOrdre.class);
 		verify(ordres).passer(demandes.capture());
@@ -306,10 +356,10 @@ class ModeDeGestionTest {
 	@DisplayName("Passage en gestion pilotée (PER) : rééquilibrage par ordres d'arbitrage sur l'allocation de la grille")
 	void libreVersPiloteeReequilibrePer() {
 		creer(Produit.PER);
-		service.choisir(JETON, Produit.PER, ModeGestion.LIBRE, null);
+		service.choisir(JETON, numero(Produit.PER), ModeGestion.LIBRE, null);
 		encours.put("ACTIONS", new BigDecimal("1000.00"));
 
-		service.choisir(JETON, Produit.PER, ModeGestion.PILOTEE, null);
+		service.choisir(JETON, numero(Produit.PER), ModeGestion.PILOTEE, null);
 
 		ArgumentCaptor<DemandeOrdre> demandes = ArgumentCaptor.forClass(DemandeOrdre.class);
 		verify(ordres, times(4)).passer(demandes.capture());
@@ -333,7 +383,7 @@ class ModeDeGestionTest {
 	private void clienteDynamiqueAvecNonCotes() {
 		profil("DYNAMIQUE", 2041);
 		creer(Produit.AV);
-		service.choisir(JETON, Produit.AV, ModeGestion.LIBRE, null);
+		service.choisir(JETON, numero(Produit.AV), ModeGestion.LIBRE, null);
 		encours.put("SCPI", new BigDecimal("2000.00"));
 		encours.put("FCPR", new BigDecimal("1500.00"));
 		when(catalogue.support("SCPI")).thenReturn(Optional.of(supportUc("SCPI", false, 3)));
@@ -348,13 +398,13 @@ class ModeDeGestionTest {
 	void nonCotesAnnoncesAvantValidation() {
 		clienteDynamiqueAvecNonCotes();
 
-		Etat etat = service.etat(JETON, Produit.AV);
+		Etat etat = service.etat(JETON, numero(Produit.AV));
 
 		assertThat(etat.contrat().encoursNonCote()).isEqualByComparingTo("3500");
 		verify(signalements, never()).save(any());
 		// Le PER n'a pas cette règle.
 		creer(Produit.PER);
-		assertThat(service.etat(JETON, Produit.PER).contrat().encoursNonCote()).isEqualByComparingTo("0");
+		assertThat(service.etat(JETON, numero(Produit.PER)).contrat().encoursNonCote()).isEqualByComparingTo("0");
 	}
 
 	@Test
@@ -364,7 +414,7 @@ class ModeDeGestionTest {
 		clienteDynamiqueAvecNonCotes();
 		ArgumentCaptor<SignalementNonCote> signale = ArgumentCaptor.forClass(SignalementNonCote.class);
 
-		service.choisir(JETON, Produit.AV, ModeGestion.PILOTEE, ProfilGestion.PRUDENT);
+		service.choisir(JETON, numero(Produit.AV), ModeGestion.PILOTEE, ProfilGestion.PRUDENT);
 
 		verify(ordres, never()).passer(any());
 		verify(signalements).save(signale.capture());
@@ -385,11 +435,11 @@ class ModeDeGestionTest {
 	void signalementAuChangementDeProfilEnPilotee() {
 		clienteDynamiqueAvecNonCotes();
 		when(supports.niveauRisqueMax("EQUILIBRE")).thenReturn(4);
-		service.choisir(JETON, Produit.AV, ModeGestion.PILOTEE, ProfilGestion.EQUILIBRE);
+		service.choisir(JETON, numero(Produit.AV), ModeGestion.PILOTEE, ProfilGestion.EQUILIBRE);
 		// Passage en pilotée équilibrée (maximum 4) : seul le fonds de niveau 6 est signalé.
 		verify(signalements, times(1)).save(any());
 
-		service.choisir(JETON, Produit.AV, ModeGestion.PILOTEE, ProfilGestion.PRUDENT);
+		service.choisir(JETON, numero(Produit.AV), ModeGestion.PILOTEE, ProfilGestion.PRUDENT);
 
 		ArgumentCaptor<SignalementNonCote> signales = ArgumentCaptor.forClass(SignalementNonCote.class);
 		verify(signalements, times(2)).save(signales.capture());
@@ -408,14 +458,14 @@ class ModeDeGestionTest {
 	void profilDeGestionPlafonne() {
 		creer(Produit.AV);
 
-		assertThatThrownBy(() -> service.choisir(JETON, Produit.AV, ModeGestion.PILOTEE, ProfilGestion.DYNAMIQUE))
+		assertThatThrownBy(() -> service.choisir(JETON, numero(Produit.AV), ModeGestion.PILOTEE, ProfilGestion.DYNAMIQUE))
 				.isInstanceOf(ChoixRefuse.class)
 				.hasMessage("Votre profil de gestion ne peut pas dépasser votre profil investisseur");
-		assertThat(service.choisir(JETON, Produit.AV, ModeGestion.PILOTEE, ProfilGestion.PRUDENT).contrat().profil())
+		assertThat(service.choisir(JETON, numero(Produit.AV), ModeGestion.PILOTEE, ProfilGestion.PRUDENT).contrat().profil())
 				.isEqualTo(ProfilGestion.PRUDENT);
 		// Décision PO du 26/11/2026 : même règle et même message pour le PER.
 		creer(Produit.PER);
-		assertThatThrownBy(() -> service.choisir(JETON, Produit.PER, ModeGestion.MANDAT, ProfilGestion.DYNAMIQUE))
+		assertThatThrownBy(() -> service.choisir(JETON, numero(Produit.PER), ModeGestion.MANDAT, ProfilGestion.DYNAMIQUE))
 				.isInstanceOf(ChoixRefuse.class)
 				.hasMessage("Votre profil de gestion ne peut pas dépasser votre profil investisseur");
 	}
@@ -426,7 +476,7 @@ class ModeDeGestionTest {
 		creer(Produit.AV);
 		when(profils.profilValide(CLIENTE)).thenReturn(Optional.empty());
 
-		assertThatThrownBy(() -> service.choisir(JETON, Produit.AV, ModeGestion.PILOTEE, ProfilGestion.PRUDENT))
+		assertThatThrownBy(() -> service.choisir(JETON, numero(Produit.AV), ModeGestion.PILOTEE, ProfilGestion.PRUDENT))
 				.isInstanceOf(ProfilRequis.class);
 	}
 
@@ -439,13 +489,13 @@ class ModeDeGestionTest {
 		assertThat(etat.mandat().montantMinimum()).isEqualByComparingTo("50000");
 		encours.put("ACTIONS", new BigDecimal("49999.99"));
 
-		assertThatThrownBy(() -> service.choisir(JETON, Produit.PER, ModeGestion.MANDAT, null))
+		assertThatThrownBy(() -> service.choisir(JETON, numero(Produit.PER), ModeGestion.MANDAT, null))
 				.isInstanceOf(ChoixRefuse.class)
 				.hasMessage("La gestion sous mandat demande un encours d'au moins 50 000,00 € (encours de votre "
 						+ "contrat : 49 999,99 €).");
 
 		encours.put("ACTIONS", new BigDecimal("50000.00"));
-		assertThat(service.choisir(JETON, Produit.PER, ModeGestion.MANDAT, null).contrat().mode())
+		assertThat(service.choisir(JETON, numero(Produit.PER), ModeGestion.MANDAT, null).contrat().mode())
 				.isEqualTo(ModeGestion.MANDAT);
 	}
 
@@ -454,14 +504,14 @@ class ModeDeGestionTest {
 	void sortieDuMandat() {
 		creer(Produit.AV);
 		encours.put("ACTIONS", new BigDecimal("60000.00"));
-		service.choisir(JETON, Produit.AV, ModeGestion.MANDAT, null);
+		service.choisir(JETON, numero(Produit.AV), ModeGestion.MANDAT, null);
 
-		Etat etat = service.choisir(JETON, Produit.AV, ModeGestion.LIBRE, null);
+		Etat etat = service.choisir(JETON, numero(Produit.AV), ModeGestion.LIBRE, null);
 
 		assertThat(etat.contrat().mode()).isEqualTo(ModeGestion.LIBRE);
 		assertThat(etat.contrat().historique().get(0).changeLe().toInstant()).isEqualTo(LE.toInstant());
 		// Un choix identique n'ajoute rien à l'historique.
-		service.choisir(JETON, Produit.AV, ModeGestion.LIBRE, null);
+		service.choisir(JETON, numero(Produit.AV), ModeGestion.LIBRE, null);
 		assertThat(baseChangements).hasSize(3);
 	}
 
@@ -472,7 +522,7 @@ class ModeDeGestionTest {
 		profil("DYNAMIQUE", 2041);
 		creer(Produit.PER);
 
-		Etat etat = service.choisir(JETON, Produit.PER, ModeGestion.PILOTEE, ProfilGestion.DYNAMIQUE);
+		Etat etat = service.choisir(JETON, numero(Produit.PER), ModeGestion.PILOTEE, ProfilGestion.DYNAMIQUE);
 
 		assertThat(etat.contrat().contraintes().horizonAnnees()).isEqualTo(15);
 		assertThat(etat.contrat().contraintes().partMinNonCotePct()).isEqualByComparingTo("8");
@@ -483,7 +533,7 @@ class ModeDeGestionTest {
 
 		lignesGrille.get(0).modifier(new BigDecimal("30"), new BigDecimal("12"), LE.toOffsetDateTime());
 
-		Etat apres = service.etat(JETON, Produit.PER);
+		Etat apres = service.etat(JETON, numero(Produit.PER));
 		assertThat(apres.contrat().contraintes().partMinNonCotePct()).isEqualByComparingTo("12");
 		assertThat(apres.contrat().allocation().stream().filter(l -> !l.nonCote() && l.niveauRisque() <= 3)
 				.map(Allocation.Ligne::partPct).reduce(BigDecimal.ZERO, BigDecimal::add)).isEqualByComparingTo("30");
@@ -495,7 +545,7 @@ class ModeDeGestionTest {
 		profil("DYNAMIQUE", 2033);
 		creer(Produit.PER);
 
-		Etat etat = service.choisir(JETON, Produit.PER, ModeGestion.PILOTEE, ProfilGestion.DYNAMIQUE);
+		Etat etat = service.choisir(JETON, numero(Produit.PER), ModeGestion.PILOTEE, ProfilGestion.DYNAMIQUE);
 
 		assertThat(etat.contrat().contraintes().horizonAnnees()).isEqualTo(7);
 		assertThat(etat.contrat().contraintes().partMinFaibleRisquePct()).isEqualByComparingTo("25");
@@ -507,10 +557,10 @@ class ModeDeGestionTest {
 	void versementPiloteDynamique() {
 		profil("DYNAMIQUE", 2041);
 		creer(Produit.AV);
-		service.choisir(JETON, Produit.AV, ModeGestion.PILOTEE, ProfilGestion.DYNAMIQUE);
+		service.choisir(JETON, numero(Produit.AV), ModeGestion.PILOTEE, ProfilGestion.DYNAMIQUE);
 		UUID id = UUID.randomUUID();
 
-		Versement versement = service.verser(JETON, Produit.AV, id, new BigDecimal("1000.00"));
+		Versement versement = service.verser(JETON, numero(Produit.AV), id, new BigDecimal("1000.00"));
 
 		ArgumentCaptor<DemandeOrdre> demandes = ArgumentCaptor.forClass(DemandeOrdre.class);
 		verify(ordres, times(versement.repartition().size())).passer(demandes.capture());
@@ -519,22 +569,22 @@ class ModeDeGestionTest {
 		assertThat(nonCote).isGreaterThanOrEqualTo(new BigDecimal("80.00"));
 		assertThat(demandes.getAllValues()).allSatisfy(d -> assertThat(d.type()).isEqualTo(TypeOrdre.VERSEMENT));
 		// Rejouer le même versement redonne les mêmes identifiants d'ordre (le module Ordres ignore le doublon).
-		service.verser(JETON, Produit.AV, id, new BigDecimal("1000.00"));
+		service.verser(JETON, numero(Produit.AV), id, new BigDecimal("1000.00"));
 		verify(ordres, times(2)).passer(eq(demandes.getAllValues().get(0)));
 	}
 
 	@Test
 	@DisplayName("Versement réparti : réservé à la gestion pilotée, montant positif, contrat existant")
 	void versementRefuse() {
-		assertThatThrownBy(() -> service.verser(JETON, Produit.AV, UUID.randomUUID(), BigDecimal.TEN))
+		assertThatThrownBy(() -> service.verser(JETON, numero(Produit.AV), UUID.randomUUID(), BigDecimal.TEN))
 				.isInstanceOf(ContratIntrouvable.class);
 		creer(Produit.AV);
-		assertThatThrownBy(() -> service.verser(JETON, Produit.AV, UUID.randomUUID(), new BigDecimal("-1")))
+		assertThatThrownBy(() -> service.verser(JETON, numero(Produit.AV), UUID.randomUUID(), new BigDecimal("-1")))
 				.isInstanceOf(DemandeInvalide.class);
-		assertThatThrownBy(() -> service.verser(JETON, Produit.AV, null, BigDecimal.TEN))
+		assertThatThrownBy(() -> service.verser(JETON, numero(Produit.AV), null, BigDecimal.TEN))
 				.isInstanceOf(DemandeInvalide.class);
-		service.choisir(JETON, Produit.AV, ModeGestion.LIBRE, null);
-		assertThatThrownBy(() -> service.verser(JETON, Produit.AV, UUID.randomUUID(), BigDecimal.TEN))
+		service.choisir(JETON, numero(Produit.AV), ModeGestion.LIBRE, null);
+		assertThatThrownBy(() -> service.verser(JETON, numero(Produit.AV), UUID.randomUUID(), BigDecimal.TEN))
 				.isInstanceOf(VersementImpossible.class);
 		verify(ordres, never()).passer(any());
 	}
@@ -545,12 +595,12 @@ class ModeDeGestionTest {
 	void versementVersUcInadaptee() {
 		profil("DYNAMIQUE", 2041);
 		creer(Produit.AV);
-		service.choisir(JETON, Produit.AV, ModeGestion.PILOTEE, ProfilGestion.DYNAMIQUE);
+		service.choisir(JETON, numero(Produit.AV), ModeGestion.PILOTEE, ProfilGestion.DYNAMIQUE);
 		profil("PRUDENT", 2041);
 		doThrow(new SupportInadapte()).when(adequation).controler(eq(CLIENTE), eq(Produit.AV), eq("PRUDENT"),
 				anyString(), eq("VERSEMENT"));
 
-		assertThatThrownBy(() -> service.verser(JETON, Produit.AV, UUID.randomUUID(), new BigDecimal("1000.00")))
+		assertThatThrownBy(() -> service.verser(JETON, numero(Produit.AV), UUID.randomUUID(), new BigDecimal("1000.00")))
 				.isInstanceOf(SupportInadapte.class).hasMessage("Ce support ne correspond pas à votre profil");
 		verify(ordres, never()).passer(argThat(d -> d.type() == TypeOrdre.VERSEMENT));
 	}
@@ -559,7 +609,7 @@ class ModeDeGestionTest {
 	@DisplayName("Choix sans contrat : refusé (404) ; état sans contrat : le profil investisseur et le mandat sont "
 			+ "affichés")
 	void sansContrat() {
-		assertThatThrownBy(() -> service.choisir(JETON, Produit.PER, ModeGestion.LIBRE, null))
+		assertThatThrownBy(() -> service.choisir(JETON, numero(Produit.PER), ModeGestion.LIBRE, null))
 				.isInstanceOf(ContratIntrouvable.class);
 		Etat etat = service.etat(JETON, Produit.PER);
 		assertThat(etat.contrat()).isNull();
@@ -574,9 +624,9 @@ class ModeDeGestionTest {
 		when(supports.lister(any(), anyString())).thenReturn(List.of(AllocationTest.support("ACTIONS", 5, false)));
 		Etat etat = creer(Produit.AV);
 		assertThat(etat.contrat().allocationIndisponible()).contains("non coté");
-		service.choisir(JETON, Produit.AV, ModeGestion.LIBRE, null);
+		service.choisir(JETON, numero(Produit.AV), ModeGestion.LIBRE, null);
 
-		assertThatThrownBy(() -> service.choisir(JETON, Produit.AV, ModeGestion.PILOTEE, null))
+		assertThatThrownBy(() -> service.choisir(JETON, numero(Produit.AV), ModeGestion.PILOTEE, null))
 				.isInstanceOf(Allocation.AllocationImpossible.class);
 	}
 
@@ -585,7 +635,7 @@ class ModeDeGestionTest {
 	void versementRepartiEnTest() {
 		profil("DYNAMIQUE", 2041);
 		creer(Produit.AV);
-		service.choisir(JETON, Produit.AV, ModeGestion.PILOTEE, ProfilGestion.DYNAMIQUE);
+		service.choisir(JETON, numero(Produit.AV), ModeGestion.PILOTEE, ProfilGestion.DYNAMIQUE);
 		String numero = baseContrats.getFirst().getNumeroContrat();
 		when(contrats.findByNumeroContrat(numero)).thenReturn(Optional.of(baseContrats.getFirst()));
 		when(positions.contratsDeTest(List.of(numero))).thenReturn(java.util.Set.of(numero));
@@ -673,7 +723,7 @@ class ModeDeGestionTest {
 		String numero = contratVersement(Produit.AV, ModeGestion.PILOTEE, "PRUDENT");
 
 		List<LigneVersementLibre> libre = service.repartirVersementLibre(numero, new BigDecimal("100.00"));
-		Versement souscription = service.verser(JETON, Produit.AV, UUID.randomUUID(), new BigDecimal("100.00"));
+		Versement souscription = service.verser(JETON, numero(Produit.AV), UUID.randomUUID(), new BigDecimal("100.00"));
 
 		assertThat(nonCote(libre)).isEqualByComparingTo(new BigDecimal("100.00")
 				.multiply(quotas.findById(ProfilGestion.PRUDENT).orElseThrow().getPartMinNonCotePct())
