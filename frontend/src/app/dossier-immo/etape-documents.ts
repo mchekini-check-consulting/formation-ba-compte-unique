@@ -1,7 +1,6 @@
 import { HttpErrorResponse, HttpEventType } from '@angular/common/http';
 import { Component, DestroyRef, ElementRef, Injector, OnInit, afterNextRender, computed, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { dateLongue } from '../livret-a/parametres';
 import { STYLE_SIMULATEUR } from '../simulateurs/style-simulateur';
 import { DocumentDemande, Documents, ETATS, FichierDepose, TAILLE_MAX, tailleLisible } from './documents';
@@ -15,7 +14,6 @@ const TROP_LOURD = 'Fichier trop lourd : 10 Mo maximum.';
 // (etape-piece.html). Le nom d'un fichier n'est affiché qu'ici : ni adresse de page, ni stockage du navigateur.
 @Component({
   selector: 'app-etape-documents',
-  imports: [BoutonFonctionnalite],
   template: `
     @if (vue(); as v) {
       @if (v.environnementTest) { <p class="alerte" data-test="environnement-test">Environnement de test : déposez uniquement des documents fictifs.</p> }
@@ -66,7 +64,6 @@ const TROP_LOURD = 'Fichier trop lourd : 10 Mo maximum.';
           </li>
         }
       </ul>
-      <app-bouton-fonctionnalite cle="envoi-dossier-immo" classe="btn p">Envoyer mon dossier</app-bouton-fonctionnalite>
     } @else if (!erreur()) {
       <p data-test="chargement-documents">Chargement…</p>
     }

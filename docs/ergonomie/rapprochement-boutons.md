@@ -1,7 +1,7 @@
 # Rapprochement des boutons et des fonctionnalités
 
 Tableau produit à l'étape 0 du chantier « Amélioration de l'expérience client » (27/11/2026) et mis à jour à chaque lot.
-Dernière mise à jour : 23/12/2026 (« Bénéficiaires en cas de décès » des contrats, CU-343 et CU-620).
+Dernière mise à jour : 25/12/2026 (« Mon plan de financement » du dossier de prêt immobilier, CU-605).
 
 Un bouton est « Bientôt » tant que son interrupteur est désactivé. Interrupteur : propriété `app.fonctionnalites.<nom>`,
 variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
@@ -29,7 +29,7 @@ variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
 | LDDS, CEL | Espace, produits | `ldds`, `cel` | Sans story (D3) |
 | Rachat de crédits, crédit à la consommation, simulateur de crédit | Espace, crédits | `demande-rachat-credits`, `demande-credit-conso`, `simulateur-credit` | Autre projet (D3, CU-55) |
 | Simulateur de prêt immobilier | Accueil et espace, simulateurs | `simulateur-credit-immo` (actif en dev et qualif) ; le dossier de prêt suit `demande-credit-immo` (actif en dev), « Bientôt » ailleurs | CRE-16 (CU-589), CU-600 |
-| Envoyer mon dossier (prêt immobilier) | `/dossier-pret-immobilier`, étape « Mes documents » | `envoi-dossier-immo` (sans interrupteur : toujours « Bientôt ») | Story à venir |
+| Envoyer mon dossier (prêt immobilier) | `/dossier-pret-immobilier`, étape « Mon plan de financement » (la dernière) | `envoi-dossier-immo` (sans interrupteur : toujours « Bientôt ») | Story à venir |
 | Simulateurs PER et assurance vie | Espace, simulateurs | `simulateur-per`, `simulateur-av` | Autre projet (D3, CU-55) |
 | Consulter : convention, relevés, attestation Livret A | Espace, documents | `document-convention`, `document-releve`, `document-attestation-livret-a` | Sans story (D3) |
 | Clôturer mon compte | Espace | `cloture-compte` | CU-21 (étape 0) |
@@ -62,7 +62,8 @@ variable `FONCTIONNALITE_<NOM>` de `helm.yaml` (la colonne donne le nom).
 | Bénéficiaires en cas de décès | `/beneficiaires-deces?contrat=<numéro>` | AV-14 (CU-343), PER-33 (CU-620) | Bouton des lignes de contrat ; clause signée dans « Mes documents » |
 | Simuler un prêt immobilier (frais de notaire estimés, choix de la garantie) | `/simulateur-credit-immobilier` | CRE-16 (CU-589), CRE-17 (CU-590) | Rubrique Simulateurs de l'accueil (sans connexion) et de l'espace, carte « Crédit immobilier » de l'espace (« Simuler mon projet »), si `simulateur-credit-immo` est activé |
 | Découvrir le prêt immobilier (« Simuler mon projet », « Commencer mon dossier » ou « Reprendre mon dossier », informations générales en PDF) | `/decouvrir-pret-immobilier` | IMMO-01 (CU-599) | Carte « Crédit immobilier » de l'accueil (sans connexion) et de l'espace (« Découvrir »), si `simulateur-credit-immo` est activé |
-| Mon dossier de prêt immobilier (projet, coût, apport, revenus, crédits et logement, épargne et foyer, récapitulatif à confirmer, documents ; reprise, liste des dossiers, suppression) | `/dossier-pret-immobilier` | CU-600, CU-602, CU-604 | « Faire une demande » de la carte « Crédit immobilier » de l'espace ; « Commencer mon dossier » ou « Reprendre mon dossier » de la page Découvrir (connexion demandée à une visiteuse), si `demande-credit-immo` est activé (local et dev) |
+| Mon dossier de prêt immobilier (projet, coût, apport, revenus, crédits et logement, épargne et foyer, récapitulatif à confirmer, documents, plan de financement ; reprise, liste des dossiers, suppression) | `/dossier-pret-immobilier` | CU-600, CU-602, CU-604, CU-605 | « Faire une demande » de la carte « Crédit immobilier » de l'espace ; « Commencer mon dossier » ou « Reprendre mon dossier » de la page Découvrir (connexion demandée à une visiteuse), si `demande-credit-immo` est activé (local et dev) |
 | Mes documents (justificatifs du prêt : déposer, télécharger, supprimer, remplacer) | `/dossier-pret-immobilier`, étape 8 | CU-604 | « Déposer mes documents » après la confirmation, ou « Mes documents » dans les étapes ; dépôt possible seulement avec une clé, un antivirus et une limite de place |
+| Mon plan de financement (« Mettre à jour mon plan », « Valider mon plan », « Modifier mon apport », « Refaire ma confirmation ») | `/dossier-pret-immobilier`, étape 9 | CU-605 | « Mon plan de financement » à la fin de « Mes documents » ou dans les étapes, après la première confirmation ; lecture seulement si la confirmation est à refaire ou si le compte est clôturé |
 | Outils de test des documents (accepter, à remplacer ; prochain contrôle antivirus) | `/test/documents-pret-immobilier`, `/test/scenarios#antivirus-documents` | CU-619 (partie 1) | Page `/test`, « Prêt immobilier », si `outils-test` est activé (local, dev, qualif) |
 | Outils de recette | `/test` | outils | Page publique (lien en bas) et espace, si `outils-test` est activé (local, dev, qualif) |

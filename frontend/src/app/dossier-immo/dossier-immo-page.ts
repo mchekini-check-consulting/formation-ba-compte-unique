@@ -13,19 +13,20 @@ import { EtapeCout } from './etape-cout';
 import { EtapeDocuments } from './etape-documents';
 import { EtapeEpargne } from './etape-epargne';
 import { EtapeFinancement } from './etape-financement';
+import { EtapePlan } from './etape-plan';
 import { EtapeProjet } from './etape-projet';
 import { EtapeRevenus } from './etape-revenus';
 import { RecapSituation } from './recap-situation';
 import { PartieSituation, Situation } from './situation';
 
-const SANS_SITUATION: CleEtape[] = ['PROJET', 'COUT', 'FINANCEMENT', 'DOCUMENTS'];
+const SANS_SITUATION: CleEtape[] = ['PROJET', 'COUT', 'FINANCEMENT', 'DOCUMENTS', 'PLAN'];
 const IMPOSSIBLE = 'Votre demande n’a pas pu aboutir. Réessayez dans un instant.';
 
 // CU-600 et CU-602 : /dossier-pret-immobilier, dans l'espace de la cliente. Un seul dossier : il s'ouvre à l'étape où elle s'était
 // arrêtée ; plusieurs : elle choisit dans la liste. Le numéro du dossier n'est pas dans l'adresse de la page.
 @Component({
   selector: 'app-dossier-immo-page',
-  imports: [ErreurChamp, EtapeCharges, EtapeCout, EtapeDocuments, EtapeEpargne, EtapeFinancement, EtapeProjet, EtapeRevenus, NgTemplateOutlet, RecapSituation],
+  imports: [ErreurChamp, EtapeCharges, EtapeCout, EtapeDocuments, EtapeEpargne, EtapeFinancement, EtapePlan, EtapeProjet, EtapeRevenus, NgTemplateOutlet, RecapSituation],
   templateUrl: './dossier-immo-page.html',
   host: { '(document:keydown.escape)': 'repondreSortie(false)', '(window:beforeunload)': 'avantDeFermer($event)' },
   styles: STYLE_SIMULATEUR + `
@@ -84,7 +85,7 @@ export class DossierImmoPage {
   private declencheur: Element | null = null;
 
   protected readonly numero = computed(() => ETAPES.findIndex((e) => e.cle === this.etape()) + 1);
-  protected readonly formulaireOuvert = computed(() => !this.dossier()?.compteRequis && !['RECAPITULATIF', 'DOCUMENTS'].includes(this.etape()));
+  protected readonly formulaireOuvert = computed(() => !this.dossier()?.compteRequis && !['RECAPITULATIF', 'DOCUMENTS', 'PLAN'].includes(this.etape()));
 
   /** Un fichier part : la question avant de quitter n'est pas celle d'une saisie non enregistrée. */
   protected readonly envoiFichier = computed(() => this.etape() === 'DOCUMENTS' && !!this.ouverte()?.modifiee());
@@ -261,7 +262,16 @@ export class DossierImmoPage {
     });
   }
 
-  /** Confirmés au moins une fois : les documents déposés restent accessibles même si la confirmation est à refaire. */
+  /**
+   * CU-605 : la durée, la version et les dates suivent le plan. La situation est relue avec cette version, sinon une ancienne
+   * réponse affichée ici pourrait écraser celle d'un autre onglet.
+   */
+  protected suivrePlan(d: Dossier): void {
+    this.dossier.set(d);
+    this.situation.set(null);
+  }
+
+  /** Confirmés au moins une fois : les documents déposés et le plan restent accessibles même si la confirmation est à refaire. */
   protected documentsOuverts(d: Dossier): boolean {
     return d.confirmeLe !== null || d.confirmationARefaire;
   }
@@ -273,12 +283,12 @@ export class DossierImmoPage {
   }
 
   protected faite(d: Dossier, cle: CleEtape): boolean {
-    return cle === 'RECAPITULATIF' ? d.confirmeLe !== null : cle !== 'DOCUMENTS' && !d.aCompleter.includes(cle);
+    return cle === 'RECAPITULATIF' ? d.confirmeLe !== null : cle !== 'DOCUMENTS' && cle !== 'PLAN' && !d.aCompleter.includes(cle);
   }
 
   /** Une étape s'ouvre quand toutes les précédentes sont remplies. */
   protected accessible(d: Dossier, cle: CleEtape): boolean {
-    if (cle === 'DOCUMENTS') {
+    if (cle === 'DOCUMENTS' || cle === 'PLAN') {
       return this.documentsOuverts(d);
     }
     return ETAPES.slice(0, ETAPES.findIndex((e) => e.cle === cle)).every((e) => this.faite(d, e.cle));

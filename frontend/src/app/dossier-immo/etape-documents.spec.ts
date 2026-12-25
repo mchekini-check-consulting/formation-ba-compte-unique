@@ -67,7 +67,7 @@ describe('Mes documents', () => {
     vi.unstubAllGlobals();
   });
 
-  it('liste du serveur : compteur, ce qu’il faut fournir, à quoi cela sert, états datés et raison ; envoi du dossier « Bientôt »', async () => {
+  it('liste du serveur : compteur, ce qu’il faut fournir, à quoi cela sert, états datés et raison ; pas de bouton d’envoi du dossier', async () => {
     const { page, texte, document_, el } = await ouvrir({
       ...VIDE, recus: 2, obligatoires: 5, documents: [
         RECU.documents[0],
@@ -90,7 +90,7 @@ describe('Mes documents', () => {
     expect(page.querySelector('#fichier-PIECE-0')).toBeNull();
     expect(el('supprimer-fichier', document_('EPARGNE-9'))).not.toBeNull();
     expect([...document_('EPARGNE-9').querySelectorAll('p')].map((p) => p.textContent)).toEqual(['Ce document n’est plus utile.']);
-    expect(page.querySelector('[data-fonctionnalite="envoi-dossier-immo"]')!.getAttribute('data-etat')).toBe('bientot');
+    expect(page.querySelector('[data-fonctionnalite="envoi-dossier-immo"]')).toBeNull();
     expect(el('complet')).toBeNull();
   });
 

@@ -48,7 +48,10 @@
         <ng-container *ngTemplateOutlet="recapitulatif" />
       } @else if (etape() === 'DOCUMENTS') {
         <app-etape-documents #ouverte [dossierId]="d.id" (depose)="actualiser(d.id)" (lue)="documents.set($event)" />
-        <div class="actions"><button type="button" class="btn o" data-test="precedent" (click)="avantDeQuitter(aller.bind(this, 'RECAPITULATIF'))">Étape précédente</button></div>
+        <div class="actions"><button type="button" class="btn o" data-test="precedent" (click)="avantDeQuitter(aller.bind(this, 'RECAPITULATIF'))">Étape précédente</button><button type="button" class="btn p" data-test="vers-plan" (click)="avantDeQuitter(aller.bind(this, 'PLAN'))">Mon plan de financement</button></div>
+      } @else if (etape() === 'PLAN') {
+        <app-etape-plan #ouverte [dossierId]="d.id" (lu)="suivrePlan($event)" (aller)="avantDeQuitter(aller.bind(this, $event))" />
+        <div class="actions"><button type="button" class="btn o" data-test="precedent" (click)="avantDeQuitter(aller.bind(this, 'DOCUMENTS'))">Étape précédente</button></div>
       } @else {
         @switch (etape()) {
           @case ('PROJET') {
@@ -105,6 +108,7 @@
           <dt>Montant du prêt</dt><dd data-test="montant"><strong>{{ montant(d.montant) }}</strong></dd>
         </dl>
         @if (d.messageUsure) { <p class="info" data-test="message-usure">{{ d.messageUsure }}</p> }
+        @if (d.decalageMois) { <p class="info" data-test="sans-decalage">Calculé sans début de remboursement décalé</p> }
         @if (situation(); as s) { <app-recap-situation [situation]="s" /> } @else if (!message()) { <p>Chargement de votre situation…</p> }
         @if (!d.compteRequis) {
           <div class="confirmation">
@@ -132,6 +136,10 @@
       <section class="carte" data-test="documents-lecture">
         <h2>Mes documents</h2>
         <app-etape-documents [dossierId]="d.id" (lue)="documents.set($event)" />
+      </section>
+      <section class="carte" data-test="plan-lecture">
+        <h2>Mon plan de financement</h2>
+        <app-etape-plan [dossierId]="d.id" [compteCloture]="true" />
       </section>
     }
 

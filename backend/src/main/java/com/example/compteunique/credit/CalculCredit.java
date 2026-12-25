@@ -3,6 +3,7 @@ package com.example.compteunique.credit;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
+import java.util.function.DoubleUnaryOperator;
 
 import com.example.compteunique.arrondi.Arrondi;
 
@@ -47,6 +48,29 @@ final class CalculCredit {
 				totalDu.subtract(montant), totalDu);
 	}
 
+	/** pendant : mensualité payée pendant le décalage ; apres : ensuite, avec le TAEG et les coûts de toute la durée. */
+	record ResultatDecale(BigDecimal pendant, Resultat apres) {
+	}
+
+	/**
+	 * CU-605 : remboursement qui commence après decalageMois (plus de 0). Pendant le décalage, seuls les intérêts et
+	 * l'assurance sont payés, comme si tout le prêt était versé le premier jour ; le TAEG tient compte des deux mensualités.
+	 */
+	static ResultatDecale decaler(BigDecimal montant, int decalageMois, int dureeMois, BigDecimal tauxNominalPct,
+			BigDecimal tauxAssurancePct, BigDecimal frais) {
+		Resultat sans = calculer(montant, dureeMois, tauxNominalPct, tauxAssurancePct, frais);
+		BigDecimal pendant = Arrondi.euros(montant.multiply(tauxNominalPct)
+				.divide(CENT.multiply(DOUZE), MathContext.DECIMAL64)).add(sans.assuranceMensuelle());
+		BigDecimal totalDu = sans.montantTotalDu().add(pendant.multiply(BigDecimal.valueOf(decalageMois)));
+		double interets = pendant.doubleValue();
+		double mensualite = sans.mensualite().doubleValue();
+		BigDecimal taeg = taeg(montant.subtract(frais).doubleValue(), interets * decalageMois + mensualite * dureeMois,
+				i -> valeurActuelle(interets, i, decalageMois)
+						+ valeurActuelle(mensualite, i, dureeMois) * Math.pow(1 + i, -decalageMois));
+		return new ResultatDecale(pendant, new Resultat(sans.mensualite(), sans.mensualiteHorsAssurance(),
+				sans.assuranceMensuelle(), taeg, totalDu.subtract(montant), totalDu));
+	}
+
 	/** Taux d'endettement en %, ou null si les revenus ne sont pas positifs. */
 	static BigDecimal tauxEndettement(BigDecimal revenusNets, BigDecimal chargesMensuelles, BigDecimal mensualite) {
 		if (revenusNets == null || revenusNets.signum() <= 0) {
@@ -63,18 +87,21 @@ final class CalculCredit {
 		return BigDecimal.valueOf(montant.doubleValue() * t / (1 - Math.pow(1 + t, -n)));
 	}
 
-	/** TAEG en % : i mensuel trouvé par dichotomie (la valeur actuelle des mensualités baisse quand i monte). */
 	private static BigDecimal taeg(BigDecimal montant, int n, BigDecimal mensualite) {
-		double capital = montant.doubleValue();
 		double paiement = mensualite.doubleValue();
-		if (paiement * n <= capital) {
+		return taeg(montant.doubleValue(), paiement * n, i -> valeurActuelle(paiement, i, n));
+	}
+
+	/** TAEG en % : i mensuel trouvé par dichotomie (la valeur actuelle des mensualités baisse quand i monte). */
+	private static BigDecimal taeg(double capital, double totalPaye, DoubleUnaryOperator valeurActuelle) {
+		if (totalPaye <= capital) {
 			return BigDecimal.ZERO.setScale(2);
 		}
 		double bas = 0;
 		double haut = 1;
 		for (int k = 0; k < 200; k++) {
 			double milieu = (bas + haut) / 2;
-			if (valeurActuelle(paiement, milieu, n) > capital) {
+			if (valeurActuelle.applyAsDouble(milieu) > capital) {
 				bas = milieu;
 			} else {
 				haut = milieu;

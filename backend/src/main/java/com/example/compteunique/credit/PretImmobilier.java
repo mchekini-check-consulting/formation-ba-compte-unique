@@ -108,6 +108,41 @@ final class PretImmobilier {
 				coutGarantie, CalculCredit.calculer(montant, dureeAns * 12, taux, assurance, dossier.add(coutGarantie)));
 	}
 
+	/**
+	 * CU-605 : prêt du plan de financement. mensualitePendant : vide sans décalage. calcul : mensualité après le décalage,
+	 * TAEG et coût de toute la durée.
+	 */
+	record Financement(int dureeAns, int decalageMois, BigDecimal tauxNominalPct, BigDecimal tauxAssurancePct,
+			BigDecimal garantiePct, BigDecimal tauxUsurePct, BigDecimal fraisDossier, BigDecimal fraisGarantie,
+			BigDecimal mensualitePendant, CalculCredit.Resultat calcul) {
+
+		boolean depasseUsure() {
+			return calcul.taegPct().compareTo(tauxUsurePct) > 0;
+		}
+
+	}
+
+	/**
+	 * Taux du prêt et taux d'usure de la durée totale, décalage compris. Provisoire (PO, 25/12/2026) : au-delà de 25 ans, le
+	 * taux de la banque est celui de 20 à 25 ans. Sans décalage, le résultat est exactement celui de {@link #calculer}.
+	 */
+	Financement financer(BigDecimal montant, int dureeAns, int decalageMois) {
+		Offre sans = calculer(montant, dureeAns);
+		BigDecimal garantiePct = taux(baremeGarantie());
+		if (decalageMois == 0) {
+			return new Financement(dureeAns, 0, sans.tauxNominalPct(), sans.tauxAssurancePct(), garantiePct,
+					sans.tauxUsurePct(), sans.fraisDossier(), sans.fraisGarantie(), null, sans.calcul());
+		}
+		int totalMois = dureeAns * 12 + decalageMois;
+		// Une année commencée compte pour la tranche du taux de la banque ; l'usure change à 20 ans exactement.
+		BigDecimal taux = taux(TypeBareme.tauxImmo(Math.min(DUREE_MAX, Math.ceilDiv(totalMois, 12))));
+		var decale = CalculCredit.decaler(montant, decalageMois, dureeAns * 12, taux, sans.tauxAssurancePct(),
+				sans.fraisDossier().add(sans.fraisGarantie()));
+		return new Financement(dureeAns, decalageMois, taux, sans.tauxAssurancePct(), garantiePct,
+				taux(TypeBareme.usureImmo(totalMois / 12)), sans.fraisDossier(), sans.fraisGarantie(), decale.pendant(),
+				decale.apres());
+	}
+
 	/** Toutes les durées proposées pour ce montant. */
 	List<Integer> dureesPossibles(BigDecimal montant) {
 		return durees(DUREE_MIN, d -> calculer(montant, d).proposee());

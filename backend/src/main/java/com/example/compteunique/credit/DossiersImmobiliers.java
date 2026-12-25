@@ -81,12 +81,16 @@ public class DossiersImmobiliers {
 	static final String SOLDE_INSUFFISANT = "Le solde d'un de vos comptes a baissé : revoyez le montant utilisé à l'étape "
 			+ "« Épargne et foyer » avant de confirmer.";
 
+	static final String DUREE_LIMITEE = "La durée de remboursement est limitée à 25 ans. Un début décalé se choisit à l'étape Mon "
+			+ "plan de financement.";
+
 	private static final DateTimeFormatter JOUR = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 	private static final int COMMUNE_MAX = 200;
 	private static final BigDecimal SURFACE_MAX = new BigDecimal("10000");
 	private static final Set<String> CHAMPS_COUT = Set.of("typeBien", "usage", "departement", "prix", "travaux",
 			"fraisAgence", "fraisNotaire");
-	private static final Set<String> CHAMPS_FINANCEMENT = Set.of("apport", "dureeAns", "montant");
+	private static final String CHAMP_DUREE = "dureeAns";
+	private static final Set<String> CHAMPS_FINANCEMENT = Set.of("apport", CHAMP_DUREE, "montant");
 
 	private final CompteService comptes;
 	private final DossierImmobilierRepository dossiers;
@@ -144,13 +148,14 @@ public class DossiersImmobiliers {
 	/**
 	 * confirmeLe : vide si rien n'est confirmé pour les réponses actuelles ; confirmationARefaire : une réponse a changé
 	 * depuis. messageSuppression : dernier dossier avec une situation déclarée, ce qu'elle devient. montant : vide tant que les étapes 2 et 3 ne sont pas valides. fraisACompleter : ancienne simulation sans détail.
-	 * messageUsure : information, jamais bloquante.
+	 * messageUsure : information, jamais bloquante. decalageMois (CU-605) : début décalé choisi et possible, 0 sinon ; montant,
+	 * messageUsure et taux d'effort de la situation sont calculés sans lui.
 	 */
 	public record Vue(Long id, long version, String statut, Etape etape, List<Etape> aCompleter, OffsetDateTime modifieLe,
 			LocalDate effaceLe, OffsetDateTime simuleeLe, boolean fraisACompleter, Bien bien, Cout cout,
 			OrigineFrais fraisNotaireOrigine, BigDecimal coutTotal, BigDecimal apport, Set<OrigineApport> origines,
 			Integer dureeAns, BigDecimal montant, String messageDateLimite, String messageUsure, String compteRequis,
-			OffsetDateTime confirmeLe, boolean confirmationARefaire, String messageSuppression) {
+			OffsetDateTime confirmeLe, boolean confirmationARefaire, String messageSuppression, int decalageMois) {
 	}
 
 	@Transactional(readOnly = true)
@@ -182,8 +187,11 @@ public class DossiersImmobiliers {
 	@Transactional
 	public Vue consulter(String jetonSession, long id) {
 		Compte compte = compte(jetonSession);
-		return vue(dossiers.findByIdAndCustomerId(id, compte.getCustomerId()).orElseThrow(DossiersImmobiliers::introuvable),
-				compte);
+		return vue(lire(compte, id), compte);
+	}
+
+	DossierImmobilier lire(Compte compte, long id) {
+		return dossiers.findByIdAndCustomerId(id, compte.getCustomerId()).orElseThrow(DossiersImmobiliers::introuvable);
 	}
 
 	/** Étape 1. Les frais de notaire estimés suivent le nouveau bien ; un montant saisi par la cliente est gardé. */
@@ -238,8 +246,7 @@ public class DossiersImmobiliers {
 	/** banque : lue avant, hors de cette transaction ({@link BanqueCliente}). */
 	@Transactional
 	public VueSituation consulterSituation(String jetonSession, long id, Banque banque) {
-		return situation(dossiers.findByIdAndCustomerId(id, compte(jetonSession).getCustomerId())
-				.orElseThrow(DossiersImmobiliers::introuvable), banque);
+		return situation(lire(compte(jetonSession), id), banque);
 	}
 
 	/** Étape 4. */
@@ -313,7 +320,7 @@ public class DossiersImmobiliers {
 		return comptes.compteCourant(jetonSession);
 	}
 
-	private Compte compteActif(String jetonSession) {
+	Compte compteActif(String jetonSession) {
 		Compte compte = compte(jetonSession);
 		if (!compte.isActif()) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, COMPTE_REQUIS);
@@ -321,7 +328,7 @@ public class DossiersImmobiliers {
 		return compte;
 	}
 
-	private DossierImmobilier modifiable(Compte compte, long id, Long versionLue) {
+	DossierImmobilier modifiable(Compte compte, long id, Long versionLue) {
 		DossierImmobilier dossier = dossiers.verrouiller(id, compte.getCustomerId())
 				.orElseThrow(DossiersImmobiliers::introuvable);
 		if (versionLue == null || versionLue != dossier.getVersion()) {
@@ -340,7 +347,7 @@ public class DossiersImmobiliers {
 		return vue(dossier, compte);
 	}
 
-	private static void refuserSi(Map<String, String> champs) {
+	static void refuserSi(Map<String, String> champs) {
 		if (!champs.isEmpty()) {
 			throw new SimulationImmoRefusee(SimulateurImmobilier.SAISIE_A_VERIFIER, champs);
 		}
@@ -398,6 +405,8 @@ public class DossiersImmobiliers {
 				p.prix(), p.travaux(), p.fraisAgence(), p.fraisNotaire(), p.departement(), p.proprietaireRecent(), apport),
 				duree, null, null));
 		champs.putAll(seulement(controle.champs(), CHAMPS_FINANCEMENT));
+		// 26 ou 27 ans avec un début décalé possible : le texte du simulateur ne convient pas ici.
+		champs.replace(CHAMP_DUREE, SimulateurImmobilier.DUREE_DECALEE, DUREE_LIMITEE);
 		SimulateurImmobilier.exiger(champs, "origines", apport.signum() <= 0 || !origines.isEmpty(), ORIGINES);
 		SimulateurImmobilier.exiger(champs, "montant", chiffre, COUT_D_ABORD);
 		return champs;
@@ -436,13 +445,18 @@ public class DossiersImmobiliers {
 	}
 
 	/** Montant du prêt ; vide tant que le coût et le financement ne sont pas valides. */
-	private BigDecimal montant(DossierImmobilier d) {
+	BigDecimal montant(DossierImmobilier d) {
 		List<Etape> manque = aCompleter(d);
 		return manque.contains(Etape.COUT) || manque.contains(Etape.FINANCEMENT) ? null
 				: d.projet(d.getCout()).coutTotal().subtract(d.getApport());
 	}
 
-	private Vue vue(DossierImmobilier d, Compte compte) {
+	/** CU-605 : décalage choisi, 0 si le projet actuel ne le permet pas. */
+	private static int decalage(DossierImmobilier d, boolean chiffre) {
+		return chiffre && d.projet(d.getCout()).debutDecalePossible() ? d.getDecalageMois() : 0;
+	}
+
+	Vue vue(DossierImmobilier d, Compte compte) {
 		List<Etape> aCompleter = aCompleter(d);
 		boolean chiffre = !aCompleter.contains(Etape.COUT);
 		boolean finance = chiffre && !aCompleter.contains(Etape.FINANCEMENT);
@@ -456,7 +470,7 @@ public class DossiersImmobiliers {
 				d.getFraisNotaireOrigine(), coutTotal, d.getApport(), Set.copyOf(d.getOrigines()), d.getDureeAns(), montant,
 				messageDateLimite(d.getBien().dateLimite()), messageUsure(d, montant), compte.isActif() ? null : COMPTE_REQUIS,
 				confirme ? DateMetier.heureDeParis(d.getConfirmeLe()) : null, !confirme && d.getConfirmeLe() != null,
-				messageSuppression(d.getCustomerId()));
+				messageSuppression(d.getCustomerId()), decalage(d, chiffre));
 	}
 
 	/** Seulement pour le dernier dossier : la situation déclarée est gardée 12 mois après la dernière déclaration. */
