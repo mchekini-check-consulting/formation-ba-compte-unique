@@ -118,7 +118,7 @@
             <dt>{{ p.mensualitePendant === null ? 'Par mois, assurance comprise' : 'Par mois, ensuite' }}</dt><dd data-test="recap-mensualite">{{ euros(p.mensualite) }}</dd>
             <dt>Assurance, par mois</dt><dd data-test="recap-assurance">{{ euros(p.assuranceMensuelle) }} ({{ d.assurance.type ? (d.assurance.nomAssureur ?? 'assurance de la banque') + (d.assurance.aRevoir ? ', à revoir' : ', confirmée') : 'estimation, assurance de la banque' }})</dd>
             <dt>Coût total du prêt</dt><dd>{{ euros(p.coutTotal) }}</dd>
-            <dt>TAEG (coût total du crédit, par an)</dt><dd data-test="recap-taeg">{{ taux(p.taegPct) }}</dd>
+            <dt>TAEG (coût total du crédit, par an)</dt><dd data-test="recap-taeg">{{ taux(p.taegPct) }}{{ estimation(d.assurance.type) }}</dd>
           }
         </dl>
         @if (d.messageUsure) { <p class="info" data-test="message-usure">{{ d.messageUsure }}</p> }

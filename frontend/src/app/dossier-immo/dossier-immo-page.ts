@@ -8,6 +8,7 @@ import { STYLE_SIMULATEUR } from '../simulateurs/style-simulateur';
 import { USAGES } from '../simulateur-immo/simulateur-immo-page';
 import { AVANCEMENTS, AccueilDossiers, CleEtape, DPES, Dossier, DossierImmoService, ETAPES, EtapeProjetImmo, NATURES_BIEN, ORIGINES_APPORT, libelle, texteMontant } from './dossier-immo';
 import { Documents } from './documents';
+import { siEstimation } from './assurance';
 import { EtapeAssurance } from './etape-assurance';
 import { EtapeCharges } from './etape-charges';
 import { EtapeCout } from './etape-cout';
@@ -59,6 +60,7 @@ export class DossierImmoPage {
   protected readonly libelle = libelle;
   protected readonly euros = eurosAuCentime;
   protected readonly taux = pourcentage;
+  protected readonly estimation = siEstimation;
   protected readonly texte = texteMontant;
   protected readonly montant = (n: number | null) => (n === null ? 'Non renseigné' : eurosAuCentime(n));
   protected readonly jour = (date: string) => dateLongue(date.slice(0, 10));

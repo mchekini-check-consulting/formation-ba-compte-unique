@@ -531,7 +531,17 @@ describe('Mon dossier de prêt immobilier', () => {
     expect(texte('recap-pret')).toContain('Par mois, pendant les 24 mois de décalage677,27 €');
     expect(texte('recap-mensualite')).toBe('1 228,72 €');
     expect(texte('recap-assurance')).toBe('27,27 € (Assur Test, confirmée)');
-    expect(texte('recap-taeg')).toBe('4,40 %');
+    expect(texte('recap-taeg')).toBe('4,40 % (estimation)');
+
+    TestBed.resetTestingModule();
+    document.body.replaceChildren();
+    const banque = await ouvrir({}, { ...dossier, assurance: { ...assurance, type: 'BANQUE', nomAssureur: null } });
+    banque.http.expectOne(`${URL}/7/documents`).flush(vide);
+    await banque.rafraichir();
+    await banque.clic('aller-RECAPITULATIF');
+    banque.http.expectOne(`${URL}/7/documents`).flush(vide);
+    await banque.situer(DECLAREE);
+    expect(banque.texte('recap-taeg')).toBe('4,40 %');
 
     TestBed.resetTestingModule();
     document.body.replaceChildren();

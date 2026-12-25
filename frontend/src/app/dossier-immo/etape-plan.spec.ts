@@ -100,6 +100,11 @@ describe('Mon plan de financement', () => {
     const { texte, repondre } = await ouvrir(null);
     await repondre('GET', URL_PLAN, { dossier: { ...DOSSIER, assurance: { ...SANS_ASSURANCE, ...resume } }, plan: PLAN });
     expect(texte('garantie-assurance')).toContain(phrase);
+    // Règle 19 : estimation avec un autre assureur seulement.
+    const suffixe = resume.type === 'AUTRE' ? ' (estimation)' : '';
+    expect(texte('pret')).toContain(`TAEG4,58 %${suffixe}Taux`);
+    expect(texte('pret').includes('dans le TAEG)0,50 % (estimation)')).toBe(resume.type === 'AUTRE');
+    expect(texte('comparaison').includes('(estimation)')).toBe(resume.type === 'AUTRE');
   });
 
   it('choix mis à jour : version envoyée, deux mensualités, coût du décalage et résultat annoncé ; saisie non mise à jour : pas de validation', async () => {

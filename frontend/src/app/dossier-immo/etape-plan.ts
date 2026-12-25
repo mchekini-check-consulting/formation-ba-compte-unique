@@ -5,7 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable } from 'rxjs';
 import { dateLongue, eurosAuCentime, pourcentage } from '../livret-a/parametres';
 import { STYLE_SIMULATEUR } from '../simulateurs/style-simulateur';
-import { ResumeAssurance } from './assurance';
+import { ResumeAssurance, siEstimation } from './assurance';
 import { ChampChoix } from './champs';
 import { CleEtape, Dossier, DossierImmoService } from './dossier-immo';
 import { ContenuPlan, EnsemblePlan, Plan } from './plan';
@@ -85,7 +85,7 @@ const JOURS = ['5', '10', '15'].map((code) => ({ code, libelle: `Le ${code} du m
                 @if (c.mensualitePendant !== null) { <dt>Par mois, pendant le décalage</dt><dd>{{ euros(c.mensualitePendant) }}</dd> }
                 <dt>{{ c.mensualitePendant === null ? 'Par mois' : 'Par mois, ensuite' }}</dt><dd>{{ euros(c.mensualite) }}</dd>
                 <dt>Coût total</dt><dd>{{ euros(c.coutTotal) }}</dd>
-                <dt>TAEG</dt><dd>{{ taux(c.taegPct) }}</dd>
+                <dt>TAEG</dt><dd>{{ taux(c.taegPct) }}{{ estimation() }}</dd>
               </dl>
               @if (c.depasseUsure) { <p class="aide">TAEG au-dessus du taux d’usure.</p> }
             </li>
@@ -164,10 +164,10 @@ const JOURS = ['5', '10', '15'].map((code) => ({ code, libelle: `Le ${code} du m
           <dt>Par mois, ensuite</dt><dd><strong>{{ euros(p.mensualite) }}</strong></dd>
         } @else { <dt>Par mois, assurance comprise</dt><dd><strong>{{ euros(p.mensualite) }}</strong></dd> }
         <dt>Coût total du prêt</dt><dd><strong>{{ euros(p.coutTotal) }}</strong></dd>
-        <dt>TAEG</dt><dd>{{ taux(p.taegPct) }}</dd>
+        <dt>TAEG</dt><dd>{{ taux(p.taegPct) }}{{ estimation() }}</dd>
         <dt>Taux du prêt</dt><dd>{{ taux(p.tauxNominalPct) }}</dd>
         <dt>Assurance, par mois</dt><dd>{{ euros(p.assuranceMensuelle) }}</dd>
-        <dt>Taux annuel de l’assurance (sa part dans le TAEG)</dt><dd>{{ taux(p.tauxAnnuelAssurancePct) }}</dd>
+        <dt>Taux annuel de l’assurance (sa part dans le TAEG)</dt><dd>{{ taux(p.tauxAnnuelAssurancePct) }}{{ estimation() }}</dd>
         <dt>Taux d’usure (maximum autorisé)</dt><dd>{{ taux(p.tauxUsurePct) }}</dd>
         <dt>Jour de prélèvement</dt><dd>{{ p.jourPrelevement ? 'Le ' + p.jourPrelevement + ' du mois' : 'À choisir' }}</dd>
       </dl>
@@ -206,6 +206,7 @@ export class EtapePlan implements OnInit {
 
   protected readonly vue = signal<Plan | null>(null);
   private readonly assurance = signal<ResumeAssurance | null>(null);
+  protected readonly estimation = computed(() => siEstimation(this.assurance()?.type));
   /** CU-606 : quelle assurance est dans ce calcul. */
   protected readonly phraseAssurance = computed(() => {
     const a = this.assurance();
@@ -329,7 +330,7 @@ export class EtapePlan implements OnInit {
 
   private resume(p: ContenuPlan): string {
     const mois = p.mensualitePendant === null ? `${this.euros(p.mensualite)} par mois` : `${this.euros(p.mensualitePendant)} par mois pendant ${p.decalageMois} mois, puis ${this.euros(p.mensualite)}`;
-    return `${mois}. Coût total ${this.euros(p.coutTotal)}, TAEG ${this.taux(p.taegPct)}.`;
+    return `${mois}. Coût total ${this.euros(p.coutTotal)}, TAEG ${this.taux(p.taegPct)}${this.estimation()}.`;
   }
 
   /** Focus au milieu de l'écran : jamais sous l'en-tête fixe, dont la hauteur change avec la largeur. */

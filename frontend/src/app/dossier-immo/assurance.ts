@@ -5,6 +5,9 @@ import { ContenuPlan } from './plan';
 // CU-606 : assurance du prêt. Le serveur décide et calcule tout ; aucune donnée de santé.
 
 export type TypeAssurance = 'BANQUE' | 'AUTRE';
+
+/** Règle 19 : avec un autre assureur, le TAEG et le taux annuel de l'assurance sont des estimations. */
+export const siEstimation = (type: TypeAssurance | null | undefined): string => (type === 'AUTRE' ? ' (estimation)' : '');
 export type EtatAssurance = 'A_ENVOYER' | 'EN_ATTENTE' | 'EN_ETUDE' | 'ACCEPTEE' | 'AVEC_CONDITIONS' | 'REFUSEE';
 
 /** Reprise dans le dossier, pour toutes les étapes. */

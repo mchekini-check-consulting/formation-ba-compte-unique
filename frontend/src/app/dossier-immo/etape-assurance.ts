@@ -9,7 +9,7 @@ import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { dateLongue, eurosAuCentime, pourcentage } from '../livret-a/parametres';
 import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
 import { STYLE_SIMULATEUR } from '../simulateurs/style-simulateur';
-import { Assurance, ChoixAssurance, EnsembleAssurance, EtatAssurance } from './assurance';
+import { Assurance, ChoixAssurance, EnsembleAssurance, EtatAssurance, siEstimation } from './assurance';
 import { ChampSaisie, avec, illisibles, montantSaisi } from './champs';
 import { TAILLE_MAX, tailleLisible } from './documents';
 import { CleEtape, Dossier, DossierImmoService, texteMontant } from './dossier-immo';
@@ -48,8 +48,8 @@ const ETATS: Record<EtatAssurance, string> = {
           @if (c.aRevoir.length) { <ng-container *ngTemplateOutlet="revoir; context: { $implicit: c }" /> }
           @switch (c.etat) {
             @case ('A_ENVOYER') { <p class="info">L’assureur est indisponible pour le moment. Vos réponses sont gardées : envoyez de nouveau votre demande un peu plus tard.</p> }
-            @case ('EN_ATTENTE') { <p class="info">L’assureur peut vous poser directement des questions de santé. La banque ne reçoit pas vos réponses. Vous recevrez un e-mail quand sa décision sera disponible ici.</p> }
-            @case ('EN_ETUDE') { <p class="info">La banque compare les garanties de votre contrat à celles qu’elle demande. Elle répond sous 10 jours ouvrés. En attendant, votre plan ne change pas.</p> }
+            @case ('EN_ATTENTE') { @if (!c.aRevoir.length) { <p class="info">L’assureur peut vous poser directement des questions de santé. La banque ne reçoit pas vos réponses. Vous recevrez un e-mail quand sa décision sera disponible ici.</p> } }
+            @case ('EN_ETUDE') { @if (!c.aRevoir.length) { <p class="info">La banque compare les garanties de votre contrat à celles qu’elle demande. Elle répond sous 10 jours ouvrés. En attendant, votre plan ne change pas.</p> } }
             @case ('AVEC_CONDITIONS') { <p class="info" data-test="nouveau-prix">L’assureur propose un nouveau prix : <strong>{{ euros(c.cout.mensuel) }} par mois</strong>@if (v.banque) { au lieu de {{ euros(v.banque.mensuel) }}}. Vous pouvez l’accepter en confirmant, ou choisir un autre assureur.</p> }
             @case ('REFUSEE') {
               @if (c.type === 'AUTRE') {
@@ -71,7 +71,7 @@ const ETATS: Record<EtatAssurance, string> = {
               }
             }
           }
-          <ng-container *ngTemplateOutlet="cout; context: { $implicit: c.cout }" />
+          <ng-container *ngTemplateOutlet="cout; context: { $implicit: c.cout, type: c.type }" />
           <ng-container *ngTemplateOutlet="contrat; context: { $implicit: c }" />
           @if (c.plan; as p) {
             <h4>Votre prêt avec cette assurance</h4>
@@ -79,7 +79,7 @@ const ETATS: Record<EtatAssurance, string> = {
               @if (p.mensualitePendant !== null) { <dt>Par mois, pendant les {{ p.decalageMois }} mois de décalage</dt><dd><strong>{{ euros(p.mensualitePendant) }}</strong></dd> }
               <dt>{{ p.mensualitePendant === null ? 'Par mois, assurance comprise' : 'Par mois, ensuite' }}</dt><dd><strong>{{ euros(p.mensualite) }}</strong></dd>
               <dt>Coût total du prêt</dt><dd><strong>{{ euros(p.coutTotal) }}</strong></dd>
-              <dt>TAEG</dt><dd>{{ taux(p.taegPct) }}</dd>
+              <dt>TAEG</dt><dd>{{ taux(p.taegPct) }}{{ estimation(c.type) }}</dd>
             </dl>
             <p class="aide">TAEG : le coût total du crédit, en pourcentage par an.</p>
             @if (c.messageUsure) { <p class="alerte" data-test="usure-assurance">{{ c.messageUsure }}</p> }
@@ -95,7 +95,7 @@ const ETATS: Record<EtatAssurance, string> = {
           <h3 id="titre-confirmee" tabindex="-1" data-test="titre-confirmee">Mon assurance confirmée : {{ nom(c) }}</h3>
           @if (c.aRevoir.length) { <ng-container *ngTemplateOutlet="revoir; context: { $implicit: c }" /> }
           @else { <p class="atout">Confirmée le {{ jour(c.confirmeLe!) }}. Votre plan de financement en tient compte.</p> }
-          <ng-container *ngTemplateOutlet="cout; context: { $implicit: c.cout }" />
+          <ng-container *ngTemplateOutlet="cout; context: { $implicit: c.cout, type: c.type }" />
           <ng-container *ngTemplateOutlet="contrat; context: { $implicit: c }" />
         </section>
       }
@@ -163,12 +163,12 @@ const ETATS: Record<EtatAssurance, string> = {
     @else if (message() && !vue()) { <button type="button" class="btn p" data-test="recharger-assurance" (click)="recharger()">Réessayer</button> }
     <p role="status" [class]="envoi() && annonce() ? 'info' : 'visuellement-cache'" data-test="annonce-assurance">{{ annonce() }}</p>
 
-    <ng-template #cout let-c>
+    <ng-template #cout let-c let-type="type">
       <dl>
         <dt>Par mois</dt><dd><strong>{{ euros(c.mensuel) }}</strong></dd>
         <dt>Sur 8 ans</dt><dd>{{ euros(c.huitAns) }}</dd>
         <dt>Au total</dt><dd>{{ euros(c.total) }}</dd>
-        @if (c.tauxAnnuelPct !== null) { <dt>Taux annuel de l’assurance (sa part dans le TAEG, le coût total du crédit par an)</dt><dd>{{ taux(c.tauxAnnuelPct) }}</dd> }
+        @if (c.tauxAnnuelPct !== null) { <dt>Taux annuel de l’assurance (sa part dans le TAEG, le coût total du crédit par an)</dt><dd>{{ taux(c.tauxAnnuelPct) }}{{ estimation(type) }}</dd> }
       </dl>
     </ng-template>
     <ng-template #revoir let-c>
@@ -212,6 +212,7 @@ export class EtapeAssurance implements OnInit {
   protected readonly etats = ETATS;
   protected readonly euros = eurosAuCentime;
   protected readonly taux = pourcentage;
+  protected readonly estimation = siEstimation;
   protected readonly taille = tailleLisible;
   protected readonly id = idErreur;
   protected readonly jour = (date: string) => dateLongue(date.slice(0, 10));
@@ -412,7 +413,10 @@ export class EtapeAssurance implements OnInit {
     this.coutTotal.set(texteMontant(contrat?.cout.total));
     this.coutHuitAns.set(texteMontant(contrat?.cout.huitAns));
     this.fichier.set(null);
-    this.hote.nativeElement.querySelector<HTMLFormElement>('[data-test="choix-autre"]')?.reset();
+    const fichier = this.hote.nativeElement.querySelector<HTMLInputElement>('[data-test="fichier-contrat"]');
+    if (fichier) {
+      fichier.value = ''; // pas de reset() du formulaire : Angular ne réécrit pas un champ dont la valeur n'a pas changé
+    }
     this.depart.set(this.saisie());
   }
 

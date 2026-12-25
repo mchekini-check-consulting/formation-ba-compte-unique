@@ -30,7 +30,7 @@ final class CalculAssurance {
 	/** Garanties qu'un contrat peut devoir comporter, avec leur explication. */
 	@JsonFormat(shape = JsonFormat.Shape.OBJECT)
 	public enum GarantieAssurance {
-		DECES("Décès", "le prêt est remboursé si vous mourez."),
+		DECES("Décès", "l'assurance rembourse le prêt en cas de décès."),
 		PERTE_AUTONOMIE("Perte totale d'autonomie",
 				"vous ne pouvez plus travailler et vous avez besoin d'une aide pour les gestes de tous les jours."),
 		INVALIDITE("Invalidité", "votre capacité à travailler est réduite durablement."),

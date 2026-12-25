@@ -104,7 +104,7 @@ async function serveur(page: Page, connectee = () => true) {
   const assurance = {
     lecture: null, ficheLe: null as string | null, banque: cout, enCours: null as typeof choix | null, confirmee: null as typeof choix | null,
     pretsEnCours: [{ id: 5, capitalRestant: 80000, banque: 'Une banque au nom vraiment très long pour vérifier le retour à la ligne', part: null as number | null }],
-    garanties: [{ code: 'DECES', libelle: 'Décès', explication: 'le prêt est remboursé si vous mourez.' }, { code: 'PERTE_AUTONOMIE', libelle: 'Perte totale d’autonomie', explication: 'vous ne pouvez plus travailler et vous avez besoin d’une aide pour les gestes de tous les jours.' }],
+    garanties: [{ code: 'DECES', libelle: 'Décès', explication: 'l’assurance rembourse le prêt en cas de décès.' }, { code: 'PERTE_AUTONOMIE', libelle: 'Perte totale d’autonomie', explication: 'vous ne pouvez plus travailler et vous avez besoin d’une aide pour les gestes de tous les jours.' }],
   };
   let choisies = 0;
   await page.route('**/api/backend/dossiers-credit-immo/7/assurance**', (r) => r.fulfill({ status: 200, json: { dossier, assurance } }));
@@ -121,7 +121,7 @@ async function serveur(page: Page, connectee = () => true) {
       assurance.pretsEnCours[0].part = 50;
       assurance.enCours = choix;
     } else if (action === 'autre') {
-      assurance.enCours = { ...choix, numero: 32, type: 'AUTRE', nomAssureur: 'Un assureur au nom vraiment très long pour vérifier le retour à la ligne', etat: 'EN_ETUDE', sansQuestionnaire: false, plan: null, contratEfface: true, contrat: { id: 9, nom: 'un_contrat_vraiment_tres_long_sans_aucun_espace_pour_verifier_la_coupure.pdf', format: 'PDF', taille: 2048, deposeLe: VIDE.modifieLe } };
+      assurance.enCours = { ...choix, numero: 32, type: 'AUTRE', nomAssureur: 'Un assureur au nom vraiment très long pour vérifier le retour à la ligne', etat: 'EN_ETUDE', sansQuestionnaire: false, plan: null, cout: { mensuel: 27.65, huitAns: 2900, total: 7300, tauxAnnuelPct: 0.27 }, contratEfface: true, contrat: { id: 9, nom: 'un_contrat_vraiment_tres_long_sans_aucun_espace_pour_verifier_la_coupure.pdf', format: 'PDF', taille: 2048, deposeLe: VIDE.modifieLe } };
     } else {
       assurance.confirmee = { ...choix, plan: null, confirmeLe: VIDE.modifieLe };
       assurance.enCours = null;
@@ -372,8 +372,8 @@ for (const largeur of [320, 768, 1280]) {
     await lisible('titre-confirmee');
     await cadre('19-confirmee');
     await taper('nom', 'Assureur Test');
-    await taper('coutTotal', '7200');
-    await taper('coutHuitAns', '2880');
+    await taper('coutTotal', '7300');
+    await taper('coutHuitAns', '2900');
     await tabuler(page, 'fichier');
     const choixContrat = page.waitForEvent('filechooser');
     await page.keyboard.press('Enter');
@@ -381,6 +381,10 @@ for (const largeur of [320, 768, 1280]) {
     await presser('envoyer-contrat');
     await expect(page.locator('[data-test="etat-assurance"]')).toHaveText('En étude');
     await lisible('titre-en-cours');
+    // Recette : les coûts enregistrés restent affichés, avec un taux présenté comme une estimation.
+    await expect(page.locator('[id="coutTotal"]')).toHaveValue('7300');
+    await expect(page.locator('[id="coutHuitAns"]')).toHaveValue('2900');
+    await expect(page.locator('[data-test="en-cours"]')).toContainText('(estimation)');
     await cadre('20-en-etude');
     await presser('choisir-banque');
     await lisible('garder-contrat');
@@ -393,7 +397,7 @@ for (const largeur of [320, 768, 1280]) {
 
     expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe('/dossier-pret-immobilier');
     const stockage = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
-    expect(stockage).not.toMatch(/Secrète|secret|250000|70119|71[.,]5|4500|5317|120808|1251|7200|Assureur Test/);
+    expect(stockage).not.toMatch(/Secrète|secret|250000|70119|71[.,]5|4500|5317|120808|1251|7300|Assureur Test/);
   });
 }
 

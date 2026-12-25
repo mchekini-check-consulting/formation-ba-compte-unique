@@ -12,7 +12,7 @@ const LE = '2026-12-25T10:00:00+01:00';
 const BANQUE = { mensuel: 50, huitAns: 4800, total: 12000, tauxAnnuelPct: 0.5 };
 const ASSURANCE: Assurance = {
   lecture: null, ficheLe: LE, banque: BANQUE, pretsEnCours: [], enCours: null, confirmee: null,
-  garanties: [{ code: 'DECES', libelle: 'Décès', explication: 'le prêt est remboursé si vous mourez.' }],
+  garanties: [{ code: 'DECES', libelle: 'Décès', explication: 'l’assurance rembourse le prêt en cas de décès.' }],
 };
 const PLAN = { decalageMois: 0, mensualitePendant: null, mensualite: 1240.99, coutTotal: 101497.6, taegPct: 4.58 } as ContenuPlan;
 const CHOIX: ChoixAssurance = {
@@ -89,7 +89,7 @@ describe('Mon assurance', () => {
   it('fiche, garanties expliquées, coût de la banque et envoi « Bientôt » ; aucune question de santé', async () => {
     const { page, texte, lu } = await ouvrir({ ...ASSURANCE, ficheLe: null });
     expect(texte('fiche-le')).toBe('Ouvrez cette fiche avant de choisir.');
-    expect(texte('garanties')).toBe('Décès : le prêt est remboursé si vous mourez.');
+    expect(texte('garanties')).toBe('Décès : l’assurance rembourse le prêt en cas de décès.');
     const offre = page.querySelector('.offre')!.textContent!.replace(/[\s\u00a0\u202f]+/g, ' ');
     for (const montant of ['50,00 €', '4 800,00 €', '12 000,00 €', '0,50 %']) {
       expect(offre).toContain(montant);
@@ -174,6 +174,54 @@ describe('Mon assurance', () => {
     expect(corps.get('nom')).toBe('Assur Test');
     expect(document.activeElement).toBe(el('titre-en-cours'));
     expect(texte('contrat')).toContain('contrat.pdf');
+  });
+
+  it('recette, point 1 : après l’envoi d’un contrat, les champs affichent les valeurs enregistrées et seul le fichier est vidé', async () => {
+    const { page, el, saisir, deposer, envoyer, repondre, vers } = await ouvrir();
+    const affiche = () => ['nom', 'coutTotal', 'coutHuitAns'].map((id) => page.querySelector<HTMLInputElement>(`#${id}`)!.value);
+    await saisir('nom', 'Assur Test');
+    await saisir('coutTotal', '7300');
+    await saisir('coutHuitAns', '2900');
+    await deposer(pdf());
+    const vider = vi.fn();
+    Object.defineProperty(el('fichier-contrat')!, 'value', { set: vider, configurable: true });
+    await envoyer('choix-autre');
+    const enregistre = { ...CONTRAT, cout: { ...CONTRAT.cout, huitAns: 2900, total: 7300 } };
+    await repondre('POST', `${URL}/autre`, vers({ ...ASSURANCE, enCours: enregistre }));
+    expect(affiche()).toEqual(['Assur Test', '7300', '2900']);
+    expect(vider).toHaveBeenCalledWith('');
+    await envoyer('choix-autre');
+    const corps = (await repondre('POST', `${URL}/autre`, vers({ ...ASSURANCE, enCours: enregistre }))) as FormData;
+    expect([corps.get('coutTotal'), corps.get('fichier')]).toEqual(['7300', null]);
+    expect(affiche()).toEqual(['Assur Test', '7300', '2900']);
+  });
+
+  it('recette, point 2 : TAEG et taux annuel sont une estimation avec un autre assureur, jamais avec la banque', async () => {
+    const accepte = { ...CONTRAT, etat: 'ACCEPTEE' as const, plan: { ...PLAN, taegPct: 4.39 } };
+    const autre = await ouvrir({ ...ASSURANCE, enCours: accepte, confirmee: { ...CHOIX, plan: null, confirmeLe: LE } });
+    expect(autre.texte('apres')).toContain('TAEG4,39 % (estimation)');
+    expect(autre.texte('en-cours')).toContain('0,30 % (estimation)');
+    expect(autre.texte('confirmee')).not.toContain('estimation');
+    expect(autre.page.querySelector('.offre')!.textContent).not.toContain('estimation');
+    TestBed.resetTestingModule();
+    document.body.replaceChildren();
+    const banque = await ouvrir({ ...ASSURANCE, enCours: CHOIX });
+    expect(banque.page.textContent).not.toContain('(estimation)');
+  });
+
+  it.each<[string, ChoixAssurance, string, string]>([
+    ['en étude', CONTRAT, '10 jours ouvrés', 'Corrigez les coûts et renvoyez votre contrat'],
+    ['en attente', { ...CHOIX, etat: 'EN_ATTENTE', sansQuestionnaire: false, plan: null }, 'Vous recevrez un e-mail', 'Choisissez de nouveau l’assurance de la banque'],
+  ])('recette, point 3 : choix %s devenu « à revoir » : la raison et l’action, sans promesse de réponse', async (_, choix, promesse, action) => {
+    const valable = await ouvrir({ ...ASSURANCE, enCours: choix });
+    expect(valable.texte('en-cours')).toContain(promesse);
+    TestBed.resetTestingModule();
+    document.body.replaceChildren();
+    const { texte } = await ouvrir({ ...ASSURANCE, enCours: { ...choix, aRevoir: ['La durée de remboursement a changé.'] } });
+    expect(texte('en-cours')).not.toContain(promesse);
+    expect(texte('en-cours')).not.toContain('La banque compare');
+    expect(texte('a-revoir')).toContain('La durée de remboursement a changé.');
+    expect(texte('a-revoir')).toContain(action);
   });
 
   it('contrat à revoir : renvoyé avec le même fichier et les coûts corrigés, sans question', async () => {
