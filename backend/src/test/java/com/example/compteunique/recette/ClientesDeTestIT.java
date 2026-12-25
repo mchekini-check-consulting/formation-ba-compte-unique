@@ -3,6 +3,7 @@ package com.example.compteunique.recette;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.LocalDate;
 import java.util.UUID;
 
 import org.junit.jupiter.api.DisplayName;
@@ -54,7 +55,7 @@ class ClientesDeTestIT {
 	@ValueSource(strings = { "PRUDENT", "EQUILIBRE", "DYNAMIQUE" })
 	@DisplayName("Cliente prête à souscrire : connexion, 5 000 €, profil choisi, aucun contrat, journal sans mot de passe")
 	void creer(String profil) {
-		ClienteDeTest cliente = outil.creer(profil, SECRET, SECRET);
+		ClienteDeTest cliente = outil.creer(profil, SECRET, SECRET, null);
 
 		assertThat(cliente.identifiant()).matches("\\d{8}");
 		String jeton = connexion.connecter(cliente.identifiant(), SECRET, "127.0.0.1").jetonSession();
@@ -72,16 +73,28 @@ class ClientesDeTestIT {
 	}
 
 	@Test
+	@DisplayName("CU-619 : date de naissance choisie enregistrée en base, deux fois la même sans doublon ; absente du journal de test")
+	void dateDeNaissance() {
+		LocalDate choisie = LocalDate.of(1987, 4, 1);
+		outil.creer("PRUDENT", SECRET, SECRET, choisie);
+		outil.creer("PRUDENT", SECRET, SECRET, choisie);
+		assertThat(base.queryForObject("select count(*) from dossier where date_naissance = '1987-04-01'", Integer.class))
+				.isEqualTo(2);
+		assertThat(base.queryForList("select objet || coalesce(avant, '') || apres from recette.modification", String.class))
+				.isNotEmpty().allSatisfy(l -> assertThat(l).doesNotContain("1987"));
+	}
+
+	@Test
 	@DisplayName("Mot de passe refusé, confirmation différente ou profil inconnu : rien n'est enregistré")
 	void refus() {
 		Integer avant = base.queryForObject("select count(*) from dossier", Integer.class);
 
-		assertThatThrownBy(() -> outil.creer("PRUDENT", "court", "court"))
+		assertThatThrownBy(() -> outil.creer("PRUDENT", "court", "court", null))
 				.isInstanceOf(MotDePasseNonConformeException.class);
-		assertThatThrownBy(() -> outil.creer("PRUDENT", SECRET, SECRET + "x"))
+		assertThatThrownBy(() -> outil.creer("PRUDENT", SECRET, SECRET + "x", null))
 				.isInstanceOf(MotDePasseNonConformeException.class);
-		assertThatThrownBy(() -> outil.creer("INCONNU", SECRET, SECRET)).hasMessageContaining("Choisissez un profil");
-		assertThatThrownBy(() -> outil.creer(null, SECRET, SECRET)).hasMessageContaining("Choisissez un profil");
+		assertThatThrownBy(() -> outil.creer("INCONNU", SECRET, SECRET, null)).hasMessageContaining("Choisissez un profil");
+		assertThatThrownBy(() -> outil.creer(null, SECRET, SECRET, null)).hasMessageContaining("Choisissez un profil");
 
 		assertThat(base.queryForObject("select count(*) from dossier", Integer.class)).isEqualTo(avant);
 	}

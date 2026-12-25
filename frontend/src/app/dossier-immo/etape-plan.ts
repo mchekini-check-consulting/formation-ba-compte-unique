@@ -3,9 +3,9 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, DestroyRef, ElementRef, Injector, OnInit, afterNextRender, computed, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable } from 'rxjs';
-import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
 import { dateLongue, eurosAuCentime, pourcentage } from '../livret-a/parametres';
 import { STYLE_SIMULATEUR } from '../simulateurs/style-simulateur';
+import { ResumeAssurance, siEstimation } from './assurance';
 import { ChampChoix } from './champs';
 import { CleEtape, Dossier, DossierImmoService } from './dossier-immo';
 import { ContenuPlan, EnsemblePlan, Plan } from './plan';
@@ -24,7 +24,7 @@ const JOURS = ['5', '10', '15'].map((code) => ({ code, libelle: `Le ${code} du m
 // calculs viennent du serveur ; un choix n'est validé qu'après avoir été recalculé et affiché.
 @Component({
   selector: 'app-etape-plan',
-  imports: [BoutonFonctionnalite, ChampChoix, NgTemplateOutlet],
+  imports: [ChampChoix, NgTemplateOutlet],
   template: `
     @if (vue(); as v) {
       @if (v.lecture && !compteCloture()) {
@@ -73,7 +73,7 @@ const JOURS = ['5', '10', '15'].map((code) => ({ code, libelle: `Le ${code} du m
           <p class="info" data-test="effet-decalage">Le décalage ajoute <strong>{{ euros(e.cout) }}</strong> au coût total.@if (e.tauxPlusEleve) { Ce montant comprend aussi un taux plus élevé, car votre prêt dure plus longtemps.} Le TAEG peut baisser alors que le coût total augmente : regardez toujours les deux.</p>
           <p class="aide" data-test="estimation-prudente">Estimation prudente : nous calculons comme si tout le prêt était versé le premier jour. Si l’argent est versé en plusieurs fois, vous paierez moins d’intérêts au début.</p>
         }
-        <p class="aide" data-test="garantie-assurance">Calcul avec une caution et l’assurance de la banque. Estimation : vous choisirez votre assurance et votre garantie aux prochaines étapes.</p>
+        <p class="aide" data-test="garantie-assurance">{{ phraseAssurance() }}</p>
         @if (v.messageUsure) { <p class="alerte" data-test="message-usure">{{ v.messageUsure }}</p> }
 
         <h3>Comparer {{ v.durees.length }} durées</h3>
@@ -85,7 +85,7 @@ const JOURS = ['5', '10', '15'].map((code) => ({ code, libelle: `Le ${code} du m
                 @if (c.mensualitePendant !== null) { <dt>Par mois, pendant le décalage</dt><dd>{{ euros(c.mensualitePendant) }}</dd> }
                 <dt>{{ c.mensualitePendant === null ? 'Par mois' : 'Par mois, ensuite' }}</dt><dd>{{ euros(c.mensualite) }}</dd>
                 <dt>Coût total</dt><dd>{{ euros(c.coutTotal) }}</dd>
-                <dt>TAEG</dt><dd>{{ taux(c.taegPct) }}</dd>
+                <dt>TAEG</dt><dd>{{ taux(c.taegPct) }}{{ estimation() }}</dd>
               </dl>
               @if (c.depasseUsure) { <p class="aide">TAEG au-dessus du taux d’usure.</p> }
             </li>
@@ -124,7 +124,6 @@ const JOURS = ['5', '10', '15'].map((code) => ({ code, libelle: `Le ${code} du m
           <p class="aide">Cette validation ne vous engage pas et ne vaut pas offre de prêt.</p>
         }
       }
-      @if (!compteCloture()) { <app-bouton-fonctionnalite cle="envoi-dossier-immo" classe="btn p">Envoyer mon dossier</app-bouton-fonctionnalite> }
     } @else if (!message()) {
       <p data-test="chargement-plan">Chargement…</p>
     }
@@ -165,9 +164,10 @@ const JOURS = ['5', '10', '15'].map((code) => ({ code, libelle: `Le ${code} du m
           <dt>Par mois, ensuite</dt><dd><strong>{{ euros(p.mensualite) }}</strong></dd>
         } @else { <dt>Par mois, assurance comprise</dt><dd><strong>{{ euros(p.mensualite) }}</strong></dd> }
         <dt>Coût total du prêt</dt><dd><strong>{{ euros(p.coutTotal) }}</strong></dd>
-        <dt>TAEG</dt><dd>{{ taux(p.taegPct) }}</dd>
+        <dt>TAEG</dt><dd>{{ taux(p.taegPct) }}{{ estimation() }}</dd>
         <dt>Taux du prêt</dt><dd>{{ taux(p.tauxNominalPct) }}</dd>
-        <dt>Assurance, par an</dt><dd>{{ taux(p.tauxAssurancePct) }}</dd>
+        <dt>Assurance, par mois</dt><dd>{{ euros(p.assuranceMensuelle) }}</dd>
+        <dt>Taux annuel de l’assurance (sa part dans le TAEG)</dt><dd>{{ taux(p.tauxAnnuelAssurancePct) }}{{ estimation() }}</dd>
         <dt>Taux d’usure (maximum autorisé)</dt><dd>{{ taux(p.tauxUsurePct) }}</dd>
         <dt>Jour de prélèvement</dt><dd>{{ p.jourPrelevement ? 'Le ' + p.jourPrelevement + ' du mois' : 'À choisir' }}</dd>
       </dl>
@@ -205,6 +205,21 @@ export class EtapePlan implements OnInit {
   protected readonly jours = JOURS;
 
   protected readonly vue = signal<Plan | null>(null);
+  private readonly assurance = signal<ResumeAssurance | null>(null);
+  protected readonly estimation = computed(() => siEstimation(this.assurance()?.type));
+  /** CU-606 : quelle assurance est dans ce calcul. */
+  protected readonly phraseAssurance = computed(() => {
+    const a = this.assurance();
+    if (!a?.type) {
+      return 'Calcul avec une caution et l’assurance de la banque. Estimation : vous choisirez votre assurance à la prochaine étape et votre garantie plus tard.';
+    }
+    if (a.aRevoir) {
+      return 'Calcul avec une caution. Votre assurance confirmée est à revoir à l’étape « Mon assurance » : son coût ci-dessus est une estimation.';
+    }
+    return a.type === 'BANQUE'
+      ? 'Calcul avec une caution et l’assurance de la banque, que vous avez confirmée.'
+      : `Calcul avec une caution et votre assurance confirmée : ${a.nomAssureur}. Pour les autres durées, son coût par mois est une estimation.`;
+  });
   protected readonly duree = signal('');
   protected readonly decalage = signal('0');
   protected readonly jourChoisi = signal('');
@@ -278,6 +293,7 @@ export class EtapePlan implements OnInit {
     this.conflit.set(false);
     this.version = dossier.version;
     this.vue.set(plan);
+    this.assurance.set(dossier.assurance);
     if (plan.plan) {
       this.duree.set(String(plan.plan.dureeAns));
       this.decalage.set(String(plan.plan.decalageMois));
@@ -314,7 +330,7 @@ export class EtapePlan implements OnInit {
 
   private resume(p: ContenuPlan): string {
     const mois = p.mensualitePendant === null ? `${this.euros(p.mensualite)} par mois` : `${this.euros(p.mensualitePendant)} par mois pendant ${p.decalageMois} mois, puis ${this.euros(p.mensualite)}`;
-    return `${mois}. Coût total ${this.euros(p.coutTotal)}, TAEG ${this.taux(p.taegPct)}.`;
+    return `${mois}. Coût total ${this.euros(p.coutTotal)}, TAEG ${this.taux(p.taegPct)}${this.estimation()}.`;
   }
 
   /** Focus au milieu de l'écran : jamais sous l'en-tête fixe, dont la hauteur change avec la largeur. */

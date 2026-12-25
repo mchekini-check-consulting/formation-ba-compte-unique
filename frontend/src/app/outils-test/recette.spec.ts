@@ -262,6 +262,9 @@ describe('Outils de recette', () => {
     expect(page.querySelector('[data-test="creee"]')!.textContent).toContain('5 000,00 €');
     expect(champ('secret').value + champ('confirmation').value).toBe('');
     expect(page.textContent).not.toContain(secret);
+    champ('naissance').value = '1987-04-01';
+    await cliquer('[data-test="creer"] button');
+    expect((await repondre('/clientes', { identifiant: '12345679', profil: 'EQUILIBRE', soldeCentimes: 500000 })).body.dateNaissance).toBe('1987-04-01');
   });
 
   it('CU-476 : signalements des supports non cotés', async () => {

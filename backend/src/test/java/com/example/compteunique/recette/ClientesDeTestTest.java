@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -81,7 +82,7 @@ class ClientesDeTestTest {
 	@Test
 	@DisplayName("Identité « Test Conforme », compte, mot de passe, virement de 5 000 €, profil dynamique, journal masqué")
 	void creer() {
-		var cliente = routes.creer(new Demande("DYNAMIQUE", SECRET, SECRET));
+		var cliente = routes.creer(new Demande("DYNAMIQUE", SECRET, SECRET, null));
 
 		assertThat(cliente).isEqualTo(new ClientesDeTest.ClienteDeTest("12345678", "DYNAMIQUE", 500_000));
 		ArgumentCaptor<IdentiteRequete> identite = ArgumentCaptor.forClass(IdentiteRequete.class);
@@ -100,25 +101,45 @@ class ClientesDeTestTest {
 	@DisplayName("Refus : profil inconnu, mot de passe non conforme ; jamais de mot de passe dans un texte")
 	void refus() {
 		for (String profil : new String[] { null, "AUTRE" }) {
-			assertThatThrownBy(() -> outil(true).creer(profil, SECRET, SECRET))
+			assertThatThrownBy(() -> outil(true).creer(profil, SECRET, SECRET, null))
 					.isInstanceOf(ClientesDeTest.ProfilInconnu.class);
 		}
 		verifyNoInteractions(dossierService);
 		doThrow(new MotDePasseNonConformeException(List.of("Trop court", "Au moins un chiffre"))).when(identifiants)
 				.definirMotDePasse(any(), any(), any(), any());
-		assertThatThrownBy(() -> outil(true).creer("PRUDENT", "x", "x")).isInstanceOf(MotDePasseNonConformeException.class);
+		assertThatThrownBy(() -> outil(true).creer("PRUDENT", "x", "x", null)).isInstanceOf(MotDePasseNonConformeException.class);
 		verify(journal, never()).enregistrer(any(), any(), any(), any());
 
 		assertThat(routes.motDePasse(new MotDePasseNonConformeException(List.of("Trop court", "Au moins un chiffre"))).getBody()
 				.message()).isEqualTo("Trop court. Au moins un chiffre.");
-		assertThat(routes.profil(new ClientesDeTest.ProfilInconnu()).getStatusCode().value()).isEqualTo(400);
-		assertThat(new Demande("PRUDENT", SECRET, SECRET).toString()).doesNotContain(SECRET);
+		assertThat(routes.saisie(new ClientesDeTest.ProfilInconnu()).getStatusCode().value()).isEqualTo(400);
+		assertThat(new Demande("PRUDENT", SECRET, SECRET, null).toString()).doesNotContain(SECRET);
+	}
+
+	@Test
+	@DisplayName("CU-619 : 01/04/1987 choisi à la création, commune fictive pour chaque cliente ; mineure ou date future refusée ; jamais journalisée")
+	void dateDeNaissance() {
+		LocalDate choisie = LocalDate.of(1987, 4, 1);
+		routes.creer(new Demande("PRUDENT", SECRET, SECRET, choisie));
+		routes.creer(new Demande("PRUDENT", SECRET, SECRET, choisie));
+		ArgumentCaptor<IdentiteRequete> identite = ArgumentCaptor.forClass(IdentiteRequete.class);
+		verify(dossierService, times(2)).renseignerIdentite(anyString(), identite.capture());
+		assertThat(identite.getAllValues()).extracting(IdentiteRequete::dateNaissance).containsOnly(choisie);
+		assertThat(identite.getAllValues()).extracting(IdentiteRequete::communeNaissance).doesNotHaveDuplicates();
+		verify(journal, times(2)).enregistrer("/test/clientes", "Cliente de test •••••678", null,
+				"créée, profil PRUDENT, 500000 centimes");
+		assertThat(new Demande("PRUDENT", SECRET, SECRET, choisie).toString()).doesNotContain("1987");
+		for (LocalDate refusee : new LocalDate[] { LocalDate.now().plusDays(1), LocalDate.now().minusYears(17) }) {
+			assertThatThrownBy(() -> outil(true).creer("PRUDENT", SECRET, SECRET, refusee))
+					.isInstanceOf(ClientesDeTest.NaissanceRefusee.class);
+		}
+		verify(dossierService, times(2)).renseignerIdentite(any(), any());
 	}
 
 	@Test
 	@DisplayName("Preprod et prod : refusé")
 	void jamaisEnProd() {
-		assertThatThrownBy(() -> outil(false).creer("PRUDENT", SECRET, SECRET))
+		assertThatThrownBy(() -> outil(false).creer("PRUDENT", SECRET, SECRET, null))
 				.isInstanceOf(ClientesDeTest.OutilIndisponible.class);
 		verifyNoInteractions(dossierService);
 	}

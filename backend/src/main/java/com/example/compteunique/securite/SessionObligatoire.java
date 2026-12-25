@@ -42,6 +42,7 @@ public class SessionObligatoire implements WebMvcConfigurer, HandlerInterceptor 
 			"/simulateur-av/**", // CU-548 : simulateur d'assurance vie de la landing page, rien n'est enregistré
 			"/simulateur-per/**", // CU-555 : simulateur PER de la landing page, rien n'est enregistré
 			"/simulateur-credit-immo/**", // CU-589 : simulateur de prêt immobilier, version visiteuse, rien n'est enregistré
+			"/fiche-assurance-emprunteur", // CU-606 : texte de la fiche sur l'assurance, sans donnée de cliente
 			"/decouverte-credit-immo", // CU-599 : textes de « Découvrir le prêt immobilier », sans donnée de cliente
 			"/test/**"), // pages de test (e-mails, SMS, journal) : vides hors environnement de test
 			// Swagger : description des adresses, absente en preprod et prod. Les essais lancés

@@ -39,13 +39,12 @@ final class CalculCredit {
 	/** Avec des frais payés au départ (dossier, garantie), compris dans le TAEG et dans le coût total. */
 	static Resultat calculer(BigDecimal montant, int dureeMois, BigDecimal tauxNominalPct, BigDecimal tauxAssurancePct,
 			BigDecimal frais) {
-		BigDecimal horsAssurance = Arrondi.euros(mensualiteHorsAssurance(montant, dureeMois, tauxNominalPct));
-		BigDecimal assurance = Arrondi.euros(montant.multiply(tauxAssurancePct)
-				.divide(CENT.multiply(DOUZE), MathContext.DECIMAL64));
-		BigDecimal mensualite = horsAssurance.add(assurance);
-		BigDecimal totalDu = mensualite.multiply(BigDecimal.valueOf(dureeMois)).add(frais);
-		return new Resultat(mensualite, horsAssurance, assurance, taeg(montant.subtract(frais), dureeMois, mensualite),
-				totalDu.subtract(montant), totalDu);
+		return decaler(montant, 0, dureeMois, tauxNominalPct, assuranceMensuelle(montant, tauxAssurancePct), frais).apres();
+	}
+
+	/** Assurance d'un mois pour un tarif annuel sur le montant emprunté. */
+	static BigDecimal assuranceMensuelle(BigDecimal montant, BigDecimal tauxAssurancePct) {
+		return Arrondi.euros(montant.multiply(tauxAssurancePct).divide(CENT.multiply(DOUZE), MathContext.DECIMAL64));
 	}
 
 	/** pendant : mensualité payée pendant le décalage ; apres : ensuite, avec le TAEG et les coûts de toute la durée. */
@@ -53,22 +52,34 @@ final class CalculCredit {
 	}
 
 	/**
-	 * CU-605 : remboursement qui commence après decalageMois (plus de 0). Pendant le décalage, seuls les intérêts et
+	 * CU-605 : remboursement qui commence après decalageMois, 0 sans décalage. Pendant le décalage, seuls les intérêts et
 	 * l'assurance sont payés, comme si tout le prêt était versé le premier jour ; le TAEG tient compte des deux mensualités.
+	 * CU-606 : assurance en euros par mois, quel que soit l'assureur.
 	 */
 	static ResultatDecale decaler(BigDecimal montant, int decalageMois, int dureeMois, BigDecimal tauxNominalPct,
-			BigDecimal tauxAssurancePct, BigDecimal frais) {
-		Resultat sans = calculer(montant, dureeMois, tauxNominalPct, tauxAssurancePct, frais);
-		BigDecimal pendant = Arrondi.euros(montant.multiply(tauxNominalPct)
-				.divide(CENT.multiply(DOUZE), MathContext.DECIMAL64)).add(sans.assuranceMensuelle());
-		BigDecimal totalDu = sans.montantTotalDu().add(pendant.multiply(BigDecimal.valueOf(decalageMois)));
-		double interets = pendant.doubleValue();
-		double mensualite = sans.mensualite().doubleValue();
-		BigDecimal taeg = taeg(montant.subtract(frais).doubleValue(), interets * decalageMois + mensualite * dureeMois,
-				i -> valeurActuelle(interets, i, decalageMois)
-						+ valeurActuelle(mensualite, i, dureeMois) * Math.pow(1 + i, -decalageMois));
-		return new ResultatDecale(pendant, new Resultat(sans.mensualite(), sans.mensualiteHorsAssurance(),
-				sans.assuranceMensuelle(), taeg, totalDu.subtract(montant), totalDu));
+			BigDecimal assurance, BigDecimal frais) {
+		BigDecimal horsAssurance = Arrondi.euros(mensualiteHorsAssurance(montant, dureeMois, tauxNominalPct));
+		BigDecimal mensualite = horsAssurance.add(assurance);
+		BigDecimal pendant = interets(montant, tauxNominalPct).add(assurance);
+		BigDecimal totalDu = mensualite.multiply(BigDecimal.valueOf(dureeMois)).add(frais)
+				.add(pendant.multiply(BigDecimal.valueOf(decalageMois)));
+		double taeg = taeg(montant.subtract(frais), decalageMois, pendant, dureeMois, mensualite);
+		return new ResultatDecale(pendant, new Resultat(mensualite, horsAssurance, assurance, arrondi(taeg),
+				totalDu.subtract(montant), totalDu));
+	}
+
+	/** CU-606 : TAEG avec l'assurance moins TAEG sans elle, arrondi seulement à la fin. */
+	static BigDecimal tauxAnnuelAssurance(BigDecimal montant, int decalageMois, int dureeMois, BigDecimal tauxNominalPct,
+			BigDecimal assurance, BigDecimal frais) {
+		BigDecimal recu = montant.subtract(frais);
+		BigDecimal pendant = interets(montant, tauxNominalPct);
+		BigDecimal mensualite = Arrondi.euros(mensualiteHorsAssurance(montant, dureeMois, tauxNominalPct));
+		return arrondi(taeg(recu, decalageMois, pendant.add(assurance), dureeMois, mensualite.add(assurance))
+				- taeg(recu, decalageMois, pendant, dureeMois, mensualite));
+	}
+
+	private static BigDecimal interets(BigDecimal montant, BigDecimal tauxNominalPct) {
+		return Arrondi.euros(montant.multiply(tauxNominalPct).divide(CENT.multiply(DOUZE), MathContext.DECIMAL64));
 	}
 
 	/** Taux d'endettement en %, ou null si les revenus ne sont pas positifs. */
@@ -87,16 +98,16 @@ final class CalculCredit {
 		return BigDecimal.valueOf(montant.doubleValue() * t / (1 - Math.pow(1 + t, -n)));
 	}
 
-	private static BigDecimal taeg(BigDecimal montant, int n, BigDecimal mensualite) {
-		double paiement = mensualite.doubleValue();
-		return taeg(montant.doubleValue(), paiement * n, i -> valeurActuelle(paiement, i, n));
-	}
-
-	/** TAEG en % : i mensuel trouvé par dichotomie (la valeur actuelle des mensualités baisse quand i monte). */
-	private static BigDecimal taeg(double capital, double totalPaye, DoubleUnaryOperator valeurActuelle) {
-		if (totalPaye <= capital) {
-			return BigDecimal.ZERO.setScale(2);
+	/** TAEG en %, pas encore arrondi : i mensuel trouvé par dichotomie (la valeur actuelle des mensualités baisse quand i monte). */
+	private static double taeg(BigDecimal recu, int decalageMois, BigDecimal pendant, int dureeMois, BigDecimal ensuite) {
+		double capital = recu.doubleValue();
+		double interets = pendant.doubleValue();
+		double mensualite = ensuite.doubleValue();
+		if (interets * decalageMois + mensualite * dureeMois <= capital) {
+			return 0;
 		}
+		DoubleUnaryOperator valeurActuelle = i -> valeurActuelle(interets, i, decalageMois)
+				+ valeurActuelle(mensualite, i, dureeMois) * Math.pow(1 + i, -decalageMois);
 		double bas = 0;
 		double haut = 1;
 		for (int k = 0; k < 200; k++) {
@@ -108,7 +119,11 @@ final class CalculCredit {
 			}
 		}
 		double i = (bas + haut) / 2;
-		return BigDecimal.valueOf((Math.pow(1 + i, 12) - 1) * 100).setScale(2, RoundingMode.HALF_UP);
+		return (Math.pow(1 + i, 12) - 1) * 100;
+	}
+
+	private static BigDecimal arrondi(double pourcentage) {
+		return BigDecimal.valueOf(pourcentage).setScale(2, RoundingMode.HALF_UP);
 	}
 
 	private static double valeurActuelle(double paiement, double i, int n) {

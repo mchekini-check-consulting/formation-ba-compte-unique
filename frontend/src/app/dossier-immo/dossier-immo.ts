@@ -1,7 +1,8 @@
-import { HttpClient, HttpEvent } from '@angular/common/http';
+import { HttpClient, HttpEvent, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, timeout } from 'rxjs';
+import { Observable, filter, map, timeout } from 'rxjs';
 import { apiBase } from '../api';
+import { ContratAssurance, EnsembleAssurance, ResumeAssurance } from './assurance';
 import { Documents } from './documents';
 import { ChoixPlan, ContenuPlan, EnsemblePlan } from './plan';
 import { Ensemble, PartieSituation, Situation } from './situation';
@@ -10,7 +11,7 @@ import { Departement, TypeBien, UsageBien } from '../simulateur-immo/simulateur-
 // CU-600 et CU-602 : dossier de prêt immobilier. Le backend contrôle et calcule tout ; montants et adresse du bien sont dans le corps
 // de la demande, jamais dans l'adresse de la page. Rien n'est gardé dans le navigateur.
 
-export type CleEtape = 'PROJET' | 'COUT' | 'FINANCEMENT' | 'REVENUS' | 'CHARGES' | 'EPARGNE' | 'RECAPITULATIF' | 'DOCUMENTS' | 'PLAN';
+export type CleEtape = 'PROJET' | 'COUT' | 'FINANCEMENT' | 'REVENUS' | 'CHARGES' | 'EPARGNE' | 'RECAPITULATIF' | 'DOCUMENTS' | 'PLAN' | 'ASSURANCE';
 export const ETAPES: { cle: CleEtape; libelle: string }[] = [
   { cle: 'PROJET', libelle: 'Mon projet' },
   { cle: 'COUT', libelle: 'Coût et frais' },
@@ -21,6 +22,7 @@ export const ETAPES: { cle: CleEtape; libelle: string }[] = [
   { cle: 'RECAPITULATIF', libelle: 'Récapitulatif' },
   { cle: 'DOCUMENTS', libelle: 'Mes documents' },
   { cle: 'PLAN', libelle: 'Mon plan de financement' },
+  { cle: 'ASSURANCE', libelle: 'Mon assurance' },
 ];
 
 export type EtapeProjetImmo = 'projet' | 'cout' | 'financement';
@@ -107,6 +109,9 @@ export interface Dossier {
   messageSuppression: string | null;
   /** CU-605 : début décalé choisi dans le plan et possible pour ce projet, 0 sinon. */
   decalageMois: number;
+  /** CU-606 : montants de l'étape 9, vides avant la première confirmation. */
+  plan: ContenuPlan | null;
+  assurance: ResumeAssurance;
 }
 
 export interface ResumeDossier {
@@ -210,6 +215,37 @@ export class DossierImmoService {
   /** Les montants affichés sont renvoyés : si les taux ont changé depuis, le serveur refuse. */
   validerPlan(id: number, version: number, { mensualite, coutTotal, taegPct }: ContenuPlan): Observable<EnsemblePlan> {
     return this.http.post<EnsemblePlan>(`${this.url}/${id}/plan/validation`, { version, mensualite, coutTotal, taegPct }, { withCredentials: true });
+  }
+
+  /** CU-606 : assurance du prêt, avec le dossier à jour. */
+  assurance(id: number): Observable<EnsembleAssurance> {
+    return this.http.get<EnsembleAssurance>(`${this.url}/${id}/assurance`, { withCredentials: true });
+  }
+
+  /** parts : part assurée, en %, par prêt immobilier en cours. effacerContrat : la cliente a répondu à la question. */
+  choisirAssuranceBanque(id: number, version: number, parts: Record<string, number>, effacerContrat: boolean): Observable<EnsembleAssurance> {
+    return this.http.post<EnsembleAssurance>(`${this.url}/${id}/assurance/banque`, { version, parts, effacerContrat }, { withCredentials: true });
+  }
+
+  /** Même envoi qu'un justificatif : abandonné après 60 secondes sans nouvelle. */
+  envoyerContratAssurance(id: number, version: number, { fichier, ...saisie }: ContratAssurance, effacerContrat: boolean): Observable<EnsembleAssurance> {
+    const formulaire = new FormData();
+    for (const [champ, valeur] of Object.entries({ version, ...saisie, effacerContrat })) {
+      if (valeur !== null) {
+        formulaire.append(champ, String(valeur));
+      }
+    }
+    if (fichier) {
+      formulaire.append('fichier', fichier);
+    }
+    return this.http
+      .post<EnsembleAssurance>(`${this.url}/${id}/assurance/autre`, formulaire, { withCredentials: true, observe: 'events', reportUploadProgress: true })
+      .pipe(timeout({ each: 60_000 }), filter((e) => e instanceof HttpResponse), map((e) => e.body!));
+  }
+
+  /** Les montants affichés sont renvoyés, comme pour le plan. */
+  confirmerAssurance(id: number, version: number, numero: number, { mensualite, coutTotal, taegPct }: ContenuPlan, effacerContrat: boolean): Observable<EnsembleAssurance> {
+    return this.http.post<EnsembleAssurance>(`${this.url}/${id}/assurance/confirmation`, { version, numero, mensualite, coutTotal, taegPct, effacerContrat }, { withCredentials: true });
   }
 
   supprimer(id: number): Observable<void> {

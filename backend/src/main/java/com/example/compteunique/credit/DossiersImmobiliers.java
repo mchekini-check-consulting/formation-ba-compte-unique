@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.example.compteunique.beneficiaire.DemandeRefusee;
 import com.example.compteunique.compte.Compte;
 import com.example.compteunique.compte.CompteService;
+import com.example.compteunique.credit.AssuranceEmprunteur.TypeAssurance;
 import com.example.compteunique.credit.BanqueCliente.Banque;
 import com.example.compteunique.credit.Departements.Departement;
 import com.example.compteunique.credit.DossierImmobilier.Avancement;
@@ -29,10 +30,10 @@ import com.example.compteunique.credit.DossierImmobilier.Cout;
 import com.example.compteunique.credit.DossierImmobilier.Etape;
 import com.example.compteunique.credit.DossierImmobilier.NatureBien;
 import com.example.compteunique.credit.DossierImmobilier.OrigineApport;
-import com.example.compteunique.credit.PretImmobilier.Offre;
+import com.example.compteunique.credit.FinancementDossier.Calcul;
+import com.example.compteunique.credit.PlanFinancement.Contenu;
 import com.example.compteunique.credit.SimulateurImmobilier.Controle;
 import com.example.compteunique.credit.SimulateurImmobilier.Demande;
-import com.example.compteunique.credit.SimulateurImmobilier.Garantie;
 import com.example.compteunique.credit.SimulateurImmobilier.OrigineFrais;
 import com.example.compteunique.credit.SimulateurImmobilier.SimulationImmoRefusee;
 import com.example.compteunique.credit.SimulateurImmobilier.UsageBien;
@@ -97,19 +98,19 @@ public class DossiersImmobiliers {
 	private final SimulationImmobiliereRepository simulations;
 	private final SimulateurImmobilier simulateur;
 	private final SituationsDeclarees situations;
-	private final Baremes baremes;
+	private final FinancementDossier financement;
 	private final DateMetier dateMetier;
 	private final Fonctionnalites fonctionnalites;
 
 	public DossiersImmobiliers(CompteService comptes, DossierImmobilierRepository dossiers,
 			SimulationImmobiliereRepository simulations, SimulateurImmobilier simulateur,
-			SituationsDeclarees situations, Baremes baremes, DateMetier dateMetier, Fonctionnalites fonctionnalites) {
+			SituationsDeclarees situations, FinancementDossier financement, DateMetier dateMetier, Fonctionnalites fonctionnalites) {
 		this.comptes = comptes;
 		this.dossiers = dossiers;
 		this.simulations = simulations;
 		this.simulateur = simulateur;
 		this.situations = situations;
-		this.baremes = baremes;
+		this.financement = financement;
 		this.dateMetier = dateMetier;
 		this.fonctionnalites = fonctionnalites;
 	}
@@ -148,14 +149,23 @@ public class DossiersImmobiliers {
 	/**
 	 * confirmeLe : vide si rien n'est confirmé pour les réponses actuelles ; confirmationARefaire : une réponse a changé
 	 * depuis. messageSuppression : dernier dossier avec une situation déclarée, ce qu'elle devient. montant : vide tant que les étapes 2 et 3 ne sont pas valides. fraisACompleter : ancienne simulation sans détail.
-	 * messageUsure : information, jamais bloquante. decalageMois (CU-605) : début décalé choisi et possible, 0 sinon ; montant,
-	 * messageUsure et taux d'effort de la situation sont calculés sans lui.
+	 * messageUsure : information, jamais bloquante. decalageMois (CU-605) : début décalé choisi et possible, 0 sinon. plan
+	 * (CU-606) : celui de l'étape 9, dès la première confirmation, vide s'il n'est pas calculé.
 	 */
 	public record Vue(Long id, long version, String statut, Etape etape, List<Etape> aCompleter, OffsetDateTime modifieLe,
 			LocalDate effaceLe, OffsetDateTime simuleeLe, boolean fraisACompleter, Bien bien, Cout cout,
 			OrigineFrais fraisNotaireOrigine, BigDecimal coutTotal, BigDecimal apport, Set<OrigineApport> origines,
 			Integer dureeAns, BigDecimal montant, String messageDateLimite, String messageUsure, String compteRequis,
-			OffsetDateTime confirmeLe, boolean confirmationARefaire, String messageSuppression, int decalageMois) {
+			OffsetDateTime confirmeLe, boolean confirmationARefaire, String messageSuppression, int decalageMois,
+			Contenu plan, ResumeAssurance assurance) {
+	}
+
+	/**
+	 * CU-606. ouverte : un plan a déjà été validé ; planAJour : il n'est pas à valider de nouveau. type et nomAssureur :
+	 * assurance confirmée, vides sinon. contratDepose : cité avant de supprimer le dossier.
+	 */
+	public record ResumeAssurance(boolean ouverte, boolean planAJour, TypeAssurance type, String nomAssureur, boolean aRevoir,
+			boolean contratDepose) {
 	}
 
 	@Transactional(readOnly = true)
@@ -437,11 +447,11 @@ public class DossiersImmobiliers {
 				situations.aCompleter(d).stream()).toList();
 	}
 
-	private VueSituation situation(DossierImmobilier d, Banque banque) {
-		BigDecimal montant = montant(d);
-		BigDecimal mensualite = offre(d, montant).map(o -> o.calcul().mensualite()).orElse(null);
-		String raison = montant == null ? PROJET_INCOMPLET : mensualite == null ? BAREME_ABSENT : null;
-		return situations.vue(d, mensualite, raison, banque);
+	/** Taux d'effort avec la mensualité la plus élevée, décalage et assurance choisis compris : le même à toutes les étapes. */
+	VueSituation situation(DossierImmobilier d, Banque banque) {
+		Calcul calcul = financement.calculer(d, montant(d));
+		Contenu plan = financement.montre(d, calcul);
+		return situations.vue(d, plan == null ? null : plan.mensualiteMax(), calcul.indisponible(), banque);
 	}
 
 	/** Montant du prêt ; vide tant que le coût et le financement ne sont pas valides. */
@@ -463,14 +473,25 @@ public class DossiersImmobiliers {
 		BigDecimal coutTotal = chiffre ? d.projet(d.getCout()).coutTotal() : null;
 		BigDecimal montant = finance ? coutTotal.subtract(d.getApport()) : null;
 		boolean confirme = d.estConfirme(situations.version(d.getCustomerId()));
+		Calcul calcul = financement.calculer(d, montant);
 		return new Vue(d.getId(), d.getVersion(), d.getStatut(), d.getEtape(), aCompleter,
 				DateMetier.heureDeParis(d.getModifieLe()), d.getEffaceLe(),
 				d.getSimuleeLe() == null ? null : DateMetier.heureDeParis(d.getSimuleeLe()),
 				d.getSimuleeLe() != null && d.getFraisNotaireOrigine() == null, d.getBien(), d.getCout(),
 				d.getFraisNotaireOrigine(), coutTotal, d.getApport(), Set.copyOf(d.getOrigines()), d.getDureeAns(), montant,
-				messageDateLimite(d.getBien().dateLimite()), messageUsure(d, montant), compte.isActif() ? null : COMPTE_REQUIS,
+				messageDateLimite(d.getBien().dateLimite()), messageUsure(calcul.contenu()), compte.isActif() ? null : COMPTE_REQUIS,
 				confirme ? DateMetier.heureDeParis(d.getConfirmeLe()) : null, !confirme && d.getConfirmeLe() != null,
-				messageSuppression(d.getCustomerId()), decalage(d, chiffre));
+				messageSuppression(d.getCustomerId()), decalage(d, chiffre),
+				d.getConfirmeLe() == null ? null : financement.montre(d, calcul), assurance(d, compte, montant, calcul));
+	}
+
+	private ResumeAssurance assurance(DossierImmobilier d, Compte compte, BigDecimal montant, Calcul calcul) {
+		Optional<PlanFinancement> valide = financement.valide(d);
+		boolean aJour = valide.filter(p -> FinancementDossier.planARevalider(d, calcul, p.getContenu()).isEmpty()).isPresent();
+		AssuranceEmprunteur choisie = financement.confirmee(d).orElse(null);
+		boolean aRevoir = choisie != null && !financement.assuranceARevoir(choisie, d, compte, montant, calcul).isEmpty();
+		return new ResumeAssurance(valide.isPresent(), aJour, choisie == null ? null : choisie.getType(),
+				choisie == null ? null : choisie.getNomAssureur(), aRevoir, financement.contratDepose(d));
 	}
 
 	/** Seulement pour le dernier dossier : la situation déclarée est gardée 12 mois après la dernière déclaration. */
@@ -503,23 +524,12 @@ public class DossiersImmobiliers {
 	}
 
 	/** Avec une caution, comme le simulateur sans autre choix. Barème absent ou périmé : aucun message. */
-	private String messageUsure(DossierImmobilier d, BigDecimal montant) {
-		return offre(d, montant).filter(o -> o.calcul().taegPct().compareTo(o.tauxUsurePct()) > 0)
-				.map(DossiersImmobiliers::usure).orElse(null);
-	}
-
-	private Optional<Offre> offre(DossierImmobilier d, BigDecimal montant) {
-		return montant == null ? Optional.empty()
-				: baremes.trouver(PretImmobilier.TYPES, Baremes.SIMULATEUR_INDISPONIBLE)
-						.map(valeurs -> new PretImmobilier(valeurs, Garantie.CAUTION,
-								d.projet(d.getCout()).ancienSansTravaux()).calculer(montant, d.getDureeAns()));
-	}
-
-	private static String usure(Offre offre) {
-		return "Aux taux du jour et avec une caution, le TAEG estimé de ce prêt (" + TauxUsure.libelle(offre.calcul().taegPct())
-				+ ") dépasse le taux maximum autorisé, appelé taux d'usure (" + TauxUsure.libelle(offre.tauxUsurePct())
-				+ "). Vous pouvez continuer votre dossier : les taux peuvent changer, et une autre durée ou une autre garantie "
-				+ "peut modifier ce calcul.";
+	private static String messageUsure(Contenu plan) {
+		return plan == null || !plan.depasseUsure() ? null
+				: "Aux taux du jour et avec une caution, le TAEG estimé de ce prêt (" + TauxUsure.libelle(plan.taegPct())
+						+ ") dépasse le taux maximum autorisé, appelé taux d'usure (" + TauxUsure.libelle(plan.tauxUsurePct())
+						+ "). Vous pouvez continuer votre dossier : les taux peuvent changer, et une autre durée ou une autre "
+						+ "garantie peut modifier ce calcul.";
 	}
 
 	private static BigDecimal zero(BigDecimal montant) {

@@ -1,13 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { NgTemplateOutlet } from '@angular/common';
 import { Component, ElementRef, Injector, Signal, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
-import { dateLongue, eurosAuCentime } from '../livret-a/parametres';
+import { dateLongue, eurosAuCentime, pourcentage } from '../livret-a/parametres';
 import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
 import { SaisiesEnCours } from '../session/saisies-en-cours';
 import { STYLE_SIMULATEUR } from '../simulateurs/style-simulateur';
 import { USAGES } from '../simulateur-immo/simulateur-immo-page';
 import { AVANCEMENTS, AccueilDossiers, CleEtape, DPES, Dossier, DossierImmoService, ETAPES, EtapeProjetImmo, NATURES_BIEN, ORIGINES_APPORT, libelle, texteMontant } from './dossier-immo';
 import { Documents } from './documents';
+import { siEstimation } from './assurance';
+import { EtapeAssurance } from './etape-assurance';
 import { EtapeCharges } from './etape-charges';
 import { EtapeCout } from './etape-cout';
 import { EtapeDocuments } from './etape-documents';
@@ -19,14 +21,16 @@ import { EtapeRevenus } from './etape-revenus';
 import { RecapSituation } from './recap-situation';
 import { PartieSituation, Situation } from './situation';
 
-const SANS_SITUATION: CleEtape[] = ['PROJET', 'COUT', 'FINANCEMENT', 'DOCUMENTS', 'PLAN'];
+const SANS_SITUATION: CleEtape[] = ['PROJET', 'COUT', 'FINANCEMENT', 'DOCUMENTS', 'PLAN', 'ASSURANCE'];
+/** Après la confirmation : jamais marquées comme faites. */
+const APRES_CONFIRMATION: CleEtape[] = ['DOCUMENTS', 'PLAN', 'ASSURANCE'];
 const IMPOSSIBLE = 'Votre demande n’a pas pu aboutir. Réessayez dans un instant.';
 
 // CU-600 et CU-602 : /dossier-pret-immobilier, dans l'espace de la cliente. Un seul dossier : il s'ouvre à l'étape où elle s'était
 // arrêtée ; plusieurs : elle choisit dans la liste. Le numéro du dossier n'est pas dans l'adresse de la page.
 @Component({
   selector: 'app-dossier-immo-page',
-  imports: [ErreurChamp, EtapeCharges, EtapeCout, EtapeDocuments, EtapeEpargne, EtapeFinancement, EtapePlan, EtapeProjet, EtapeRevenus, NgTemplateOutlet, RecapSituation],
+  imports: [ErreurChamp, EtapeAssurance, EtapeCharges, EtapeCout, EtapeDocuments, EtapeEpargne, EtapeFinancement, EtapePlan, EtapeProjet, EtapeRevenus, NgTemplateOutlet, RecapSituation],
   templateUrl: './dossier-immo-page.html',
   host: { '(document:keydown.escape)': 'repondreSortie(false)', '(window:beforeunload)': 'avantDeFermer($event)' },
   styles: STYLE_SIMULATEUR + `
@@ -55,6 +59,8 @@ export class DossierImmoPage {
   protected readonly dpes = DPES;
   protected readonly libelle = libelle;
   protected readonly euros = eurosAuCentime;
+  protected readonly taux = pourcentage;
+  protected readonly estimation = siEstimation;
   protected readonly texte = texteMontant;
   protected readonly montant = (n: number | null) => (n === null ? 'Non renseigné' : eurosAuCentime(n));
   protected readonly jour = (date: string) => dateLongue(date.slice(0, 10));
@@ -85,7 +91,7 @@ export class DossierImmoPage {
   private declencheur: Element | null = null;
 
   protected readonly numero = computed(() => ETAPES.findIndex((e) => e.cle === this.etape()) + 1);
-  protected readonly formulaireOuvert = computed(() => !this.dossier()?.compteRequis && !['RECAPITULATIF', 'DOCUMENTS', 'PLAN'].includes(this.etape()));
+  protected readonly formulaireOuvert = computed(() => !this.dossier()?.compteRequis && !['RECAPITULATIF', ...APRES_CONFIRMATION].includes(this.etape()));
 
   /** Un fichier part : la question avant de quitter n'est pas celle d'une saisie non enregistrée. */
   protected readonly envoiFichier = computed(() => this.etape() === 'DOCUMENTS' && !!this.ouverte()?.modifiee());
@@ -263,7 +269,7 @@ export class DossierImmoPage {
   }
 
   /**
-   * CU-605 : la durée, la version et les dates suivent le plan. La situation est relue avec cette version, sinon une ancienne
+   * CU-605 et CU-606 : la durée, la version, les montants et les dates suivent le plan et l'assurance. La situation est relue avec cette version, sinon une ancienne
    * réponse affichée ici pourrait écraser celle d'un autre onglet.
    */
   protected suivrePlan(d: Dossier): void {
@@ -282,14 +288,20 @@ export class DossierImmoPage {
     return this.envoiFichier() || (lus ? lus.documents.some((x) => x.fichiers.length > 0) : this.documentsOuverts(d));
   }
 
+  /** Tout ce qui part avec le dossier est cité avant de le supprimer. */
+  protected texteSuppression(d: Dossier): string {
+    const effaces = ['Vos réponses sur ce projet', this.avecDocuments(d) ? 'vos documents déposés' : '', d.assurance.contratDepose ? 'votre contrat d’assurance déposé' : ''].filter(Boolean);
+    return effaces.length === 1 ? `${effaces[0]} seront effacées.` : `${effaces.slice(0, -1).join(', ')} et ${effaces.at(-1)} seront effacés.`;
+  }
+
   protected faite(d: Dossier, cle: CleEtape): boolean {
-    return cle === 'RECAPITULATIF' ? d.confirmeLe !== null : cle !== 'DOCUMENTS' && cle !== 'PLAN' && !d.aCompleter.includes(cle);
+    return cle === 'RECAPITULATIF' ? d.confirmeLe !== null : !APRES_CONFIRMATION.includes(cle) && !d.aCompleter.includes(cle);
   }
 
   /** Une étape s'ouvre quand toutes les précédentes sont remplies. */
   protected accessible(d: Dossier, cle: CleEtape): boolean {
-    if (cle === 'DOCUMENTS' || cle === 'PLAN') {
-      return this.documentsOuverts(d);
+    if (APRES_CONFIRMATION.includes(cle)) {
+      return this.documentsOuverts(d) && (cle !== 'ASSURANCE' || d.assurance.ouverte);
     }
     return ETAPES.slice(0, ETAPES.findIndex((e) => e.cle === cle)).every((e) => this.faite(d, e.cle));
   }

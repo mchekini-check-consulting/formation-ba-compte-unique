@@ -45,7 +45,7 @@ class PatrimoineIT {
 	private JdbcTemplate base;
 
 	private String connecter() {
-		return connexion.connecter(clientes.creer("EQUILIBRE", SECRET, SECRET).identifiant(), SECRET, "127.0.0.1")
+		return connexion.connecter(clientes.creer("EQUILIBRE", SECRET, SECRET, null).identifiant(), SECRET, "127.0.0.1")
 				.jetonSession();
 	}
 

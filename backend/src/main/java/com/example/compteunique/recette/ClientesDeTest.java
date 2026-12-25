@@ -24,6 +24,7 @@ import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
 import com.example.compteunique.dossier.DossierService;
 import com.example.compteunique.dossier.IdentiteRequete;
+import com.example.compteunique.dossier.ReglesIdentite;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.ouverture.CreationCompte;
 import com.example.compteunique.profil.ProfilClientService;
@@ -89,8 +90,9 @@ public class ClientesDeTest {
 	public record ClienteDeTest(String identifiant, String profil, long soldeCentimes) {
 	}
 
+	/** naissance : facultative (CU-619), tirée au hasard si elle est vide ; jamais journalisée. */
 	@Transactional
-	public ClienteDeTest creer(String profil, String motDePasse, String confirmation) {
+	public ClienteDeTest creer(String profil, String motDePasse, String confirmation, LocalDate naissance) {
 		if (!actif) {
 			throw new OutilIndisponible();
 		}
@@ -98,7 +100,13 @@ public class ClientesDeTest {
 		if (reaction == null) {
 			throw new ProfilInconnu();
 		}
-		Dossier dossier = dossierSigne();
+		if (naissance != null) {
+			String erreur = ReglesIdentite.erreurNaissance(naissance, LocalDate.now());
+			if (erreur != null) {
+				throw new NaissanceRefusee(erreur);
+			}
+		}
+		Dossier dossier = dossierSigne(naissance);
 		Compte compte = creation.ouvrir(dossier);
 		Long identifiantId = compte.getIdentifiantConnexionId();
 		identifiants.definirMotDePasse(identifiantId, motDePasse, confirmation, activation.interdits(identifiantId));
@@ -115,12 +123,14 @@ public class ClientesDeTest {
 
 	/**
 	 * Date de naissance et numéro de pièce tirés au hasard : le contrôle de doublon (CU-9) ne bloque ni la cliente de test
-	 * suivante, ni une ouverture de compte « Test Conforme » faite à l'écran.
+	 * suivante, ni une ouverture de compte « Test Conforme » faite à l'écran. Date choisie : c'est la commune, fictive, qui change.
 	 */
-	private Dossier dossierSigne() {
+	private Dossier dossierSigne(LocalDate choisie) {
 		String reference = "cliente-test-" + UUID.randomUUID();
-		LocalDate naissance = LocalDate.now().minusYears(AGE_MIN + (long) alea.nextInt(AGES)).minusDays(alea.nextInt(JOURS));
-		dossierService.renseignerIdentite(reference, new IdentiteRequete("Mme", "Conforme", null, "Test", naissance, "Paris",
+		LocalDate naissance = choisie != null ? choisie
+				: LocalDate.now().minusYears(AGE_MIN + (long) alea.nextInt(AGES)).minusDays(alea.nextInt(JOURS));
+		String commune = choisie == null ? "Paris" : "Testville " + alea.nextInt(PIECES);
+		dossierService.renseignerIdentite(reference, new IdentiteRequete("Mme", "Conforme", null, "Test", naissance, commune,
 				PaysNaissance.FRANCE, Nationalite.FRANCE, "1 rue de Test", null, "75001", "Paris", "France",
 				reference + "@example.test", "0600000000", null, TypePiece.CARTE_NATIONALE_IDENTITE,
 				String.format("TEST%09d", alea.nextInt(PIECES)), LocalDate.now().plusYears(AGE_MIN)));
@@ -137,6 +147,17 @@ public class ClientesDeTest {
 
 		OutilIndisponible() {
 			super("Les clientes de test ne sont pas disponibles dans cet environnement.");
+		}
+
+	}
+
+	/** Date de naissance future, trop ancienne ou d'une mineure. */
+	public static class NaissanceRefusee extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+		NaissanceRefusee(String message) {
+			super(message);
 		}
 
 	}

@@ -2,6 +2,7 @@ import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
+import { EtatAssurance, GarantieAssurance } from '../dossier-immo/assurance';
 import { EtatDocument } from '../dossier-immo/documents';
 
 // Outils de recette (PO, 30/11/2026) : appels des pages /test/..., sans session (aucun cookie envoyé, sauf CU-619). Une cliente est
@@ -20,6 +21,23 @@ export interface DocumentTest {
   type: string;
   etat: EtatDocument;
   raison: RaisonRemplacement | null;
+  le: string;
+}
+
+/** CU-619 partie 2 : assureur simulé. */
+export type ReponseAssureur = 'ACCEPTEE' | 'AVEC_CONDITIONS' | 'REFUSEE' | 'EN_ATTENTE' | 'INDISPONIBLE';
+
+/** nouveauTarif : en % par an, seulement avec des conditions. */
+export interface ScenarioAssureurTest {
+  reponse: ReponseAssureur;
+  nouveauTarif: number | null;
+}
+
+export interface DemandeAssuranceTest {
+  numero: number;
+  dossier: number;
+  etat: EtatAssurance;
+  garanties: GarantieAssurance[];
   le: string;
 }
 
@@ -256,8 +274,9 @@ export class RecetteService {
     return this.http.post<FraisMandatTest>(`${this.base}/gestion/frais/annee`, {});
   }
 
-  creerCliente(profil: ProfilTest, motDePasse: string, confirmation: string): Observable<ClienteDeTest> {
-    return this.http.post<ClienteDeTest>(`${this.base}/clientes`, { profil, motDePasse, confirmation });
+  /** dateNaissance (AAAA-MM-JJ) : facultative, tirée au hasard par le serveur si elle est vide. */
+  creerCliente(profil: ProfilTest, motDePasse: string, confirmation: string, dateNaissance: string): Observable<ClienteDeTest> {
+    return this.http.post<ClienteDeTest>(`${this.base}/clientes`, { profil, motDePasse, confirmation, ...(dateNaissance && { dateNaissance }) });
   }
 
   supprimerFrais(contrat: string): Observable<FraisMandatTest> {
@@ -322,6 +341,27 @@ export class RecetteService {
 
   choisirAntivirus(identifiant: string, resultat: ResultatAntivirus): Observable<{ resultat: ResultatAntivirus }> {
     return this.http.put<{ resultat: ResultatAntivirus }>(`${this.base}/antivirus`, { identifiant, resultat }, { withCredentials: true });
+  }
+
+  assureur(identifiant: string): Observable<ScenarioAssureurTest> {
+    return this.http.get<ScenarioAssureurTest>(`${this.base}/assureur`, { params: { identifiant }, withCredentials: true });
+  }
+
+  choisirAssureur(identifiant: string, reponse: ReponseAssureur, nouveauTarif: number | null): Observable<ScenarioAssureurTest> {
+    return this.http.put<ScenarioAssureurTest>(`${this.base}/assureur`, { identifiant, reponse, nouveauTarif }, { withCredentials: true });
+  }
+
+  assurancesImmobilier(identifiant: string): Observable<DemandeAssuranceTest[]> {
+    return this.http.get<DemandeAssuranceTest[]>(`${this.base}/assurances-immobilier`, { params: { identifiant }, withCredentials: true });
+  }
+
+  repondreAssurance(numero: number, identifiant: string, reponse: ReponseAssureur, nouveauTarif: number | null): Observable<DemandeAssuranceTest[]> {
+    return this.http.post<DemandeAssuranceTest[]>(`${this.base}/assurances-immobilier/${numero}/reponse`, { identifiant, reponse, nouveauTarif }, { withCredentials: true });
+  }
+
+  /** Sans liste de garanties : accepté. */
+  etudierContrat(numero: number, identifiant: string, garanties: string[] | null, texte: string): Observable<DemandeAssuranceTest[]> {
+    return this.http.post<DemandeAssuranceTest[]>(`${this.base}/assurances-immobilier/${numero}/contrat`, { identifiant, accepte: garanties === null, garanties, texte }, { withCredentials: true });
   }
 
   documentsImmobilier(identifiant: string): Observable<DossierDocumentsTest[]> {

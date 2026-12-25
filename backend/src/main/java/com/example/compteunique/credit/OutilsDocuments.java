@@ -13,6 +13,7 @@ import com.example.compteunique.compte.Compte;
 import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.credit.DocumentImmobilier.Etat;
 import com.example.compteunique.credit.DocumentImmobilier.Raison;
+import com.example.compteunique.credit.DocumentImmobilier.TypeDocument;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.dossier.Dossier;
 import com.example.compteunique.dossier.DossierRepository;
@@ -77,7 +78,8 @@ public class OutilsDocuments {
 		Long dossierId = documents.dossierDuDocument(documentId).orElseThrow(OutilsDocuments::introuvable);
 		// Le dossier est verrouillé avant de lire l'état : un dépôt de la cliente au même moment attend, ou passe avant.
 		dossiers.verrouiller(dossierId, compte.getCustomerId()).orElseThrow(OutilsDocuments::introuvable);
-		DocumentImmobilier document = documents.findById(documentId).orElseThrow(OutilsDocuments::introuvable);
+		DocumentImmobilier document = documents.findById(documentId).filter(OutilsDocuments::justificatif)
+				.orElseThrow(OutilsDocuments::introuvable);
 		if (document.getEtat() != Etat.RECU) {
 			throw new DemandeRefusee(HttpStatus.CONFLICT, PAS_RECU);
 		}
@@ -96,9 +98,15 @@ public class OutilsDocuments {
 	private List<DossierTest> vue(Compte compte) {
 		return dossiers.findByCustomerIdOrderByIdDesc(compte.getCustomerId()).stream()
 				.map(d -> new DossierTest(d.getId(), documents.findByDossierIdOrderById(d.getId()).stream()
+						.filter(OutilsDocuments::justificatif)
 						.map(x -> new DocumentTest(x.getId(), type(x), x.getEtat(), x.getRaison(), DateMetier.heureDeParis(x.getModifieLe())))
 						.toList()))
 				.toList();
+	}
+
+	/** CU-606 : un contrat d'assurance a sa propre page. */
+	private static boolean justificatif(DocumentImmobilier document) {
+		return document.getType() != TypeDocument.CONTRAT_ASSURANCE;
 	}
 
 	/** Le numéro distingue deux salaires ou deux crédits, sans le nom de la banque saisi par la cliente. */
