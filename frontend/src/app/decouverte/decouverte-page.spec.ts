@@ -9,7 +9,7 @@ import { DecouvertePage } from './decouverte-page';
 const URL = '/api/backend/decouverte';
 
 function doc(code: EtatDocument['code'], ouvert = false, lu = false): EtatDocument {
-  return { code, titre: `Titre ${code}`, version: `${code}-V1`, contenu: `Contenu ${code}`, ouvert, lu };
+  return { code, titre: `Titre ${code}`, version: `${code}-V1`, contenu: `Contenu ${code}`, ouvert, lu, luLe: lu ? '2026-12-18T23:30:00Z' : null };
 }
 
 function etat(dic: EtatDocument, fiche: EtatDocument, produit: 'PER' | 'AV' = 'PER'): EtatDecouverte {
@@ -91,6 +91,12 @@ describe('DecouvertePage (CU-311, CU-331)', () => {
     expect(envoi.request.body).toEqual({ produit: 'PER', document: 'DIC' });
     envoi.flush(etat(doc('DIC', true, true), doc('FICHE_PRODUIT', true)));
     fixture.detectChanges();
+
+    // CU-711 : date de la case cochée, à l'heure de Paris, reliée à la case ; rien sous une case non cochée.
+    expect(element(page, 'DIC', 'lu-le')?.textContent).toBe('Lu le 19/12/2026');
+    expect(element(page, 'DIC', 'case')?.getAttribute('aria-describedby')).toBe(element(page, 'DIC', 'lu-le')?.id);
+    expect(element(page, 'FICHE_PRODUIT', 'lu-le')).toBeNull();
+    expect(element<HTMLInputElement>(page, 'FICHE_PRODUIT', 'case')!.checked).toBe(false);
 
     expect(page.querySelector<HTMLButtonElement>('[data-test="continuer"]')!.disabled).toBe(true);
   });

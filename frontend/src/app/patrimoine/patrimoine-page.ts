@@ -18,6 +18,7 @@ import {
   ancre,
   libelleLien,
   lienDetail,
+  revenirAuProduit,
 } from './patrimoine';
 
 type Etat = { lu: false } | { lu: true; vue: VuePatrimoine } | { lu: true; erreur: string };
@@ -187,7 +188,7 @@ export class PatrimoinePage {
   protected readonly jourMois = jourMois;
   protected readonly ouvertLe = ouvertLe;
   protected readonly ancre = ancre;
-  protected readonly lien = lienDetail;
+  protected readonly lien = (p: ProduitPatrimoine) => lienDetail(p);
   protected readonly libelleLien = libelleLien;
 
   constructor() {
@@ -197,7 +198,7 @@ export class PatrimoinePage {
         next: (vue) => {
           this.etat.set({ lu: true, vue });
           // CU-359 règle 2 : retour d'une page de produit, à la même position (le produit est affiché après la lecture).
-          setTimeout(() => this.revenirAuProduit());
+          setTimeout(() => revenirAuProduit(this.document, this.fragment));
         },
         // 401 : retour à la connexion par l'intercepteur sessionFermee (CU-169).
         error: (refus: HttpErrorResponse) =>
@@ -210,12 +211,6 @@ export class PatrimoinePage {
 
   protected segments(vue: VuePatrimoine): Segment[] {
     return vue.repartition.map((p) => ({ libelle: TITRES[p.categorie], pourcentage: p.pourcentage, couleur: COULEURS[p.categorie] }));
-  }
-
-  private revenirAuProduit(): void {
-    const produit = this.fragment ? this.document.getElementById(this.fragment) : null;
-    produit?.scrollIntoView?.({ block: 'center' });
-    produit?.querySelector<HTMLElement>('a')?.focus({ preventScroll: true });
   }
 }
 

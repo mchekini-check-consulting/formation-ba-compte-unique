@@ -1,9 +1,10 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, ElementRef, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { Observable } from 'rxjs';
+import { Observable, catchError, forkJoin, of } from 'rxjs';
 import { GestionService, LIBELLE_MODE, LigneContrat, Produit, ouvertLe } from '../gestion/gestion';
 import { EstimationFiscaleBloc } from '../fiscalite/estimation-fiscale';
+import { LIVRET_A_INDISPONIBLE, LivretAService, MonLivretA } from '../livret-a/livret-a';
 import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { SignatureSms } from '../signature/signature-sms';
 import { lireMontant } from '../souscription/souscription-page';
@@ -17,19 +18,21 @@ import {
 type Etape = 'choix' | 'montant' | 'recapitulatif' | 'confirmation';
 type ZoneErreur = 'page' | 'montant' | 'code';
 
+/** Source que le serveur n'a pas pu lire. */
+const ILLISIBLE = 'illisible' as const;
 const NOMS: Record<Produit, string> = { PER: 'PER', AV: 'Assurance vie' };
 
 // AV-03 (CU-332) et PER-05 (CU-350) : « Verser sur mon contrat » (?contrat=<numéro>), décisions PO du 02/12/2026.
 // V1 : montant → récapitulatif (compte débité, répartition, date d'investissement prévue, « Sans frais ») → signature
 // par code SMS (composant partagé avec la souscription) → confirmation, avec le lien « Suivre mon contrat ». Rien n'est
 // débité avant un code valide. V2 : 60 € minimum, contrôlé ici et par le serveur. Sans contrat dans l'adresse (action
-// rapide « Verser ») : la cliente choisit d'abord son contrat. Refus du serveur affichés mot pour mot.
+// rapide « Verser ») : la cliente choisit d'abord son contrat, ou son Livret A qui a sa propre page (CU-710). Refus du serveur affichés mot pour mot.
 @Component({
   selector: 'app-versement-libre-page',
   imports: [RouterLink, ErreurChamp, SignatureSms, EstimationFiscaleBloc, SaisieRepartition],
   template: `
     <div class="page versement-libre">
-      <h1>Verser sur mon contrat</h1>
+      <h1>{{ contrat ? 'Verser sur mon contrat' : 'Verser' }}</h1>
       @if (chargement()) {
         <p data-test="chargement">Chargement…</p>
       } @else if (echecChargement()) {
@@ -44,16 +47,30 @@ const NOMS: Record<Produit, string> = { PER: 'PER', AV: 'Assurance vie' };
         }
         @switch (etape()) {
           @case ('choix') {
+            <!-- CU-710 : Livret A et contrats lus séparément ; une erreur de lecture n'affiche jamais « aucun produit ». -->
             <section class="carte" data-test="choix-contrat">
-              <h2>Sur quel contrat voulez-vous verser ?</h2>
-              @if (contrats().length) {
+              <h2 id="choix" tabindex="-1">Où voulez-vous verser ?</h2>
+              @if (livretIllisible()) {
+                <p class="alerte" role="alert" data-test="livret-indisponible">{{ livretIndisponible }}</p>
+              }
+              @if (contratsIllisibles()) {
+                <p class="alerte" role="alert" data-test="contrats-indisponibles">Vos contrats sont momentanément indisponibles.</p>
+              }
+              @if (livret() || contrats().length) {
                 <ul class="contrats">
+                  @if (livret(); as l) {
+                    <li><a class="btn o" routerLink="/mon-livret-a" data-test="livret-a">Livret A · {{ l.numero }}@if (l.plafondAtteint) { · Plafond atteint}</a></li>
+                  }
                   @for (c of contrats(); track c.numeroContrat) {
                     <li><a class="btn o" routerLink="/versement-libre" [queryParams]="{ contrat: c.numeroContrat }">{{ nom(c.produit) }} · {{ c.numeroContrat }}, {{ ouvertLe(c.produit, c.ouvertLe) }}</a></li>
                   }
                 </ul>
-              } @else {
-                <p data-test="aucun-contrat">Vous n'avez pas encore de PER ni d'assurance vie.</p>
+              } @else if (!livretIllisible() && !contratsIllisibles()) {
+                <p data-test="aucun-produit">Vous n'avez pas encore de produit d'épargne.</p>
+                <a class="btn p" routerLink="/espace" fragment="epargne">Voir les produits à souscrire</a>
+              }
+              @if (livretIllisible() || contratsIllisibles()) {
+                <button class="btn p" type="button" data-test="reessayer" (click)="reessayer()">Réessayer</button>
               }
             </section>
           }
@@ -170,10 +187,12 @@ const NOMS: Record<Produit, string> = { PER: 'PER', AV: 'Assurance vie' };
 })
 export class VersementLibrePage {
   protected readonly ouvertLe = ouvertLe;
+  private readonly page: HTMLElement = inject(ElementRef).nativeElement;
   private readonly service = inject(VersementLibreService);
   private readonly gestion = inject(GestionService);
   private readonly catalogue = inject(SupportsService);
-  private readonly contrat = inject(ActivatedRoute).snapshot.queryParamMap.get('contrat');
+  private readonly livrets = inject(LivretAService);
+  protected readonly contrat = inject(ActivatedRoute).snapshot.queryParamMap.get('contrat');
   /**
    * Un identifiant par versement : une nouvelle saisie remplace la précédente, un double envoi ne débite qu'une fois.
    * Versement abandonné (code expiré sans signature, PO 03/12/2026) : nouvel identifiant, la tentative suivante crée
@@ -184,6 +203,11 @@ export class VersementLibrePage {
   protected readonly chargement = signal(true);
   protected readonly etape = signal<Etape>('choix');
   protected readonly contrats = signal<LigneContrat[]>([]);
+  protected readonly contratsIllisibles = signal(false);
+  /** CU-710 : Livret A de la cliente ; null si elle n'en a pas ou s'il est illisible. */
+  protected readonly livret = signal<MonLivretA | null>(null);
+  protected readonly livretIllisible = signal(false);
+  protected readonly livretIndisponible = LIVRET_A_INDISPONIBLE;
   protected readonly preparation = signal<PreparationVersement | null>(null);
   protected readonly versement = signal<VersementLibre | null>(null);
   protected readonly saisie = signal('');
@@ -191,7 +215,7 @@ export class VersementLibrePage {
   protected readonly erreur = signal('');
   protected readonly message = signal('');
   protected readonly zoneErreur = signal<ZoneErreur>('page');
-  /** Chargement de la page en échec (contrat ou liste des contrats) : message et « Réessayer » seulement. */
+  /** Chargement du contrat de l'adresse en échec : message et « Réessayer » seulement. */
   protected readonly echecChargement = signal(false);
 
   // GL-01 (CU-525), décisions PO du 03/12/2026 : répartition d'un versement en gestion libre (interrupteur
@@ -231,8 +255,13 @@ export class VersementLibrePage {
     this.charger();
   }
 
-  /** Charge le contrat de l'adresse, ou la liste des contrats ; relancé par « Réessayer ». */
-  protected charger(): void {
+  /** CU-710 : les deux lectures sont refaites ; le focus revient sur la question. */
+  protected reessayer(): void {
+    this.charger(() => setTimeout(() => this.page.querySelector<HTMLElement>('#choix')?.focus()));
+  }
+
+  /** Charge le contrat de l'adresse, ou le Livret A et la liste des contrats ; relancé par « Réessayer ». */
+  protected charger(ensuite: () => void = () => undefined): void {
     this.chargement.set(true);
     this.echecChargement.set(false);
     this.erreur.set('');
@@ -250,16 +279,17 @@ export class VersementLibrePage {
         },
       });
     } else {
-      this.gestion.contrats().subscribe({
-        next: (c) => {
-          this.contrats.set(c);
-          this.chargement.set(false);
-        },
-        error: (refus: HttpErrorResponse) => {
-          this.refuser(refus, 'page');
-          this.echecChargement.set(true);
-          this.chargement.set(false);
-        },
+      forkJoin({
+        // 404 : pas de Livret A, il n'est pas proposé.
+        livret: this.livrets.monLivret().pipe(catchError((refus: HttpErrorResponse) => of(refus.status === 404 ? null : ILLISIBLE))),
+        contrats: this.gestion.contrats().pipe(catchError(() => of(ILLISIBLE))),
+      }).subscribe(({ livret, contrats }) => {
+        this.livretIllisible.set(livret === ILLISIBLE);
+        this.livret.set(livret === ILLISIBLE ? null : livret);
+        this.contratsIllisibles.set(contrats === ILLISIBLE);
+        this.contrats.set(contrats === ILLISIBLE ? [] : contrats);
+        this.chargement.set(false);
+        ensuite();
       });
     }
   }

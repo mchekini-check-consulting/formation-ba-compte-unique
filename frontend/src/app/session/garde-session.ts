@@ -53,6 +53,15 @@ export const visiteur: CanMatchFn = () =>
       catchError(() => of(true)),
     );
 
+/** CU-711 : version de l'espace d'une page qui existe aussi pour les visiteurs (adresse inconnue). */
+export const connectee: CanMatchFn = () =>
+  inject(ConnexionService)
+    .session()
+    .pipe(
+      map(() => true),
+      catchError(() => of(false)),
+    );
+
 /** CU-18 critère 6 : déjà connectée, la page de connexion renvoie vers l'espace (CU-27 : ou vers la page demandée). */
 export const connexionPublique: CanActivateFn = (route) => {
   const router = inject(Router);

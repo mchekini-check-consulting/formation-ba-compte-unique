@@ -10,17 +10,26 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 
+import com.example.compteunique.catalogue.CatalogueService.Produit;
 import com.example.compteunique.compte.Compte;
 import com.example.compteunique.compte.CompteInaccessibleException;
 import com.example.compteunique.compte.CompteService;
+import com.example.compteunique.gestion.ModeDeGestion;
+import com.example.compteunique.gestion.ModeDeGestion.LigneContrat;
+import com.example.compteunique.gestion.ModeGestion;
+import com.example.compteunique.gestion.ProfilGestion;
 import com.example.compteunique.patrimoine.PannesPatrimoine.SourceIndisponible;
 import com.example.compteunique.patrimoine.PannesPatrimoineController.Choix;
+import com.example.compteunique.patrimoine.PannesPatrimoineController.ChoixContrat;
+import com.example.compteunique.patrimoine.PannesPatrimoineController.Contrat;
 import com.example.compteunique.patrimoine.PannesPatrimoineController.Etat;
 import com.example.compteunique.recette.JournalRecette;
 
@@ -68,17 +77,48 @@ class PannesPatrimoineTest {
 	}
 
 	@Test
+	@DisplayName("CU-709 : un contrat en panne, seulement parmi ceux de la cliente choisie et si les pannes sont activées")
+	void panneDUnContrat() {
+		Compte compte = mock(Compte.class);
+		when(compte.getCustomerId()).thenReturn(CLIENTE);
+		when(comptes.compteParIdentifiant("12345678")).thenReturn(compte);
+		ModeDeGestion gestion = mock(ModeDeGestion.class);
+		when(gestion.contratsDe(CLIENTE)).thenReturn(List.of(new LigneContrat(Produit.PER, "PER-1",
+				OffsetDateTime.parse("2026-12-01T10:00:00Z"), ModeGestion.PILOTEE, ProfilGestion.EQUILIBRE)));
+		PannesPatrimoine pannes = new PannesPatrimoine(comptes, journal, true);
+		PannesPatrimoineController controleur = new PannesPatrimoineController(pannes, comptes, gestion);
+
+		assertThat(controleur.lire("12345678").contrats()).containsExactly(new Contrat(Produit.PER, "PER-1", false));
+		controleur.choisirContrat(new ChoixContrat("12345678", "PER-1", true));
+		assertThat(controleur.lire("12345678").contrats()).containsExactly(new Contrat(Produit.PER, "PER-1", true));
+		assertThatThrownBy(() -> pannes.verifierContrat(CLIENTE, "PER-1")).isInstanceOf(SourceIndisponible.class);
+		assertThatCode(() -> pannes.verifierContrat(AUTRE, "PER-1")).doesNotThrowAnyException();
+		controleur.choisirContrat(new ChoixContrat("12345678", "PER-1", false));
+		assertThat(pannes.contrats(CLIENTE)).isEmpty();
+
+		assertThat(controleur.choisirContrat(new ChoixContrat("12345678", "PER-AUTRE", true)).getStatusCode())
+				.isEqualTo(HttpStatus.NOT_FOUND);
+		assertThat(controleur.choisirContrat(new ChoixContrat("12345678", null, true)).getStatusCode())
+				.isEqualTo(HttpStatus.BAD_REQUEST);
+		assertThat(controleur.choisirContrat(null).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+		PannesPatrimoine inactives = new PannesPatrimoine(comptes, journal, false);
+		inactives.choisirContrat(CLIENTE, "PER-1", true);
+		assertThat(inactives.contrats(CLIENTE)).isEmpty();
+	}
+
+	@Test
 	@DisplayName("Page de test : lecture, choix, demande incomplète refusée, cliente inconnue en 404")
 	void controleur() {
 		Compte compte = mock(Compte.class);
 		when(compte.getCustomerId()).thenReturn(CLIENTE);
 		when(comptes.compteParIdentifiant("12345678")).thenReturn(compte);
 		PannesPatrimoineController controleur = new PannesPatrimoineController(
-				new PannesPatrimoine(comptes, journal, true), comptes);
+				new PannesPatrimoine(comptes, journal, true), comptes, mock(ModeDeGestion.class));
 
 		assertThat(controleur.lire("12345678").sources()).isEmpty();
 		assertThat(controleur.choisir(new Choix("12345678", Categorie.CREDITS, true)).getBody())
-				.isEqualTo(new Etat(java.util.EnumSet.of(Categorie.CREDITS)));
+				.isEqualTo(new Etat(java.util.EnumSet.of(Categorie.CREDITS), List.of()));
 		assertThat(controleur.choisir(new Choix("12345678", null, true)).getStatusCode())
 				.isEqualTo(HttpStatus.BAD_REQUEST);
 		assertThat(controleur.choisir(null).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);

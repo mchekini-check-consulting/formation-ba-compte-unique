@@ -2,7 +2,7 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router, provideRouter, convertToParamMap } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { BehaviorSubject, Observable, of, throwError } from 'rxjs';
 import { vi } from 'vitest';
@@ -10,7 +10,7 @@ import { FonctionnalitesService } from '../fonctionnalites/fonctionnalites';
 import { ProfilService } from '../profil/profil';
 import { sessionFermee } from '../session/session-fermee';
 import { SuiviSession } from '../session/suivi-session';
-import { Ariane, GabaritEspace, MENU, depuisPatrimoine } from './gabarit-espace';
+import { Ariane, GabaritEspace, MENU, depuisListe } from './gabarit-espace';
 
 @Component({ template: '<p class="contenu">Contenu</p>' })
 class PageTest {}
@@ -190,8 +190,16 @@ describe('GabaritEspace', () => {
   });
 
   it('CU-359 : sans paramètre « patrimoine », le retour de la page est inchangé', () => {
-    expect(depuisPatrimoine(VIREMENT, null)).toBe(VIREMENT);
-    expect(depuisPatrimoine(null, 'produit-PER-1')).toBeNull();
+    expect(depuisListe(VIREMENT, convertToParamMap({}))).toBe(VIREMENT);
+    expect(depuisListe(null, convertToParamMap({ patrimoine: 'produit-PER-1' }))).toBeNull();
+  });
+
+  it('CU-709 : page ouverte depuis Mes comptes → « ← Retour » et fil d’Ariane ramènent à la carte dans /comptes', async () => {
+    const { page: versement } = await ouvrir('/versement?comptes=produit-LIVRET_A-LA-1');
+    expect(versement.querySelector('a.retour')?.getAttribute('href')).toBe('/comptes#produit-LIVRET_A-LA-1');
+    expect([...versement.querySelectorAll('.ariane li')].map((li) => li.textContent?.trim())).toEqual([
+      'Accueil', 'Virements et bénéficiaires', 'Mes comptes', 'Faire un virement',
+    ]);
   });
 });
 

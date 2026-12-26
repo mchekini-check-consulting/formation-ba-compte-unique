@@ -19,9 +19,9 @@ interface ConsultationDocumentRepository extends JpaRepository<ConsultationDocum
 	Optional<ConsultationDocument> findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndServieLeIsNullOrderByIdDesc(
 			UUID customerId, Produit produit, Document document, String versionDocument);
 
-	/** Case cochée sur une ouverture de cette version du document. */
-	boolean existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNull(UUID customerId,
-			Produit produit, Document document, String versionDocument);
+	/** Dernière case cochée sur une ouverture de cette version du document (CU-711 : sa date est affichée). */
+	Optional<ConsultationDocument> findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNullOrderByCocheLeDesc(
+			UUID customerId, Produit produit, Document document, String versionDocument);
 
 	@Modifying
 	@Query("update ConsultationDocument c set c.souscriptionId = :souscription where c.customerId = :cliente "

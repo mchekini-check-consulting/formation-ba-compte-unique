@@ -13,16 +13,17 @@ import { JournalTest } from './journal-test/journal-test';
 import { Landing } from './landing/landing';
 import { MessagesTest } from './messages-test/messages-test';
 import { PageInfo } from './page-info/page-info';
+import { PageIntrouvable } from './page-introuvable/page-introuvable';
 import { MotDePasseOublie } from './reinitialisation/mot-de-passe-oublie';
 import { ReinitialisationPage } from './reinitialisation/reinitialisation-page';
-import { connexionPublique, espaceProtege, visiteur } from './session/garde-session';
+import { connectee, connexionPublique, espaceProtege, visiteur } from './session/garde-session';
 import { VerificationTest } from './verification-test/verification-test';
 import { VersementPage } from './versement/versement-page';
 
 // CU-170 : refus par défaut. Seules les pages de PAGES_PUBLIQUES s'ouvrent sans session ; toutes
-// les autres, y compris une page ajoutée plus tard ou une adresse inconnue, exigent une session
-// (CU-18 : sans session valide, retour à la connexion). Rendre une page publique est un choix
-// explicite, ici.
+// les autres, y compris une page ajoutée plus tard, exigent une session (CU-18 : sans session valide,
+// retour à la connexion). Rendre une page publique est un choix explicite, ici.
+// CU-711 : seule une adresse qui n'existe pas affiche « Cette page n'existe pas », sans demander la connexion.
 // Lot 3 (D4) : les pages /test/... ne s'ouvrent que si l'interrupteur « Outils de test » est activé (dev et qualif).
 const outils = (route: Route): Route => (route.path === 'test' || route.path?.startsWith('test/') ? { ...route, canActivate: [outilsDeTest] } : route);
 
@@ -178,11 +179,11 @@ const PAGES_DE_L_ESPACE: Routes = [
     loadComponent: () => import('./gestion/gestion-page').then((m) => m.GestionPage),
     data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Mon mode de gestion', retour: EPARGNE }), recreerSi: ['produit', 'contrat'] },
   },
-  // AV-03 (CU-332) / PER-05 (CU-350) : verser sur son contrat (?contrat=<numéro> ; sans contrat : choix du contrat).
+  // AV-03 (CU-332) / PER-05 (CU-350) : verser sur son contrat (?contrat=<numéro> ; sans contrat : choix du contrat ou du Livret A, CU-710).
   {
     path: 'versement-libre',
     loadComponent: () => import('./versement-libre/versement-libre-page').then((m) => m.VersementLibrePage),
-    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Verser sur mon contrat', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }), recreerSi: ['contrat'] },
+    data: { ...ariane({ rubrique: 'Épargne et placements', page: 'Verser', retour: { libelle: 'Mes contrats', lien: '/espace', fragment: 'contrats' } }), recreerSi: ['contrat'] },
   },
   // AV-08 (CU-339) / PER-12 (CU-319) : arbitrer sur son contrat (?contrat=<numéro>), bouton « Arbitrer » de l'espace.
   {
@@ -268,12 +269,15 @@ const PAGES_DE_L_ESPACE: Routes = [
 
 const protegee = (route: Route): Route => ({ ...route, canActivate: [espaceProtege, ...(route.canActivate ?? [])] });
 
+// CU-711 : adresse inconnue d'une cliente connectée, dans l'espace (en dernier : après toutes les pages existantes).
+const INTROUVABLE_CONNECTEE: Route = { path: '**', canMatch: [connectee], component: PageIntrouvable, data: { dansEspace: true } };
+
 /** Pages de l'espace, chacune protégée (CU-18), dans le gabarit unique du lot 2 (en-tête, menu, fil d'Ariane). */
-export const ESPACE: Route = { path: '', component: GabaritEspace, canActivate: [espaceProtege], children: PAGES_DE_L_ESPACE.map(protegee) };
+export const ESPACE: Route = { path: '', component: GabaritEspace, canActivate: [espaceProtege], children: [...PAGES_DE_L_ESPACE, INTROUVABLE_CONNECTEE].map(protegee) };
 
 export const routes: Routes = [
   ...PAGES_PUBLIQUES,
   ESPACE,
-  // Adresse inconnue : vers l'espace, donc vers la connexion sans session.
-  { path: '**', redirectTo: 'espace' },
+  // CU-711 : adresse inconnue d'un visiteur (ou session expirée).
+  { path: '**', component: PageIntrouvable },
 ];

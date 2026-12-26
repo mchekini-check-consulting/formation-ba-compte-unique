@@ -20,7 +20,7 @@ import com.example.compteunique.decouverte.DocumentsProduits.Etat;
 import com.example.compteunique.decouverte.DocumentsProduits.Produit;
 
 // CU-311 (PER-02) et CU-331 (AV-02) : documents à lire avant de souscrire (session obligatoire).
-// GET  /decouverte?produit=PER|AV  : {produit, documents: [{code, titre, version, contenu, ouvert, lu}], peutContinuer}
+// GET  /decouverte?produit=PER|AV  : {produit, documents: [{code, titre, version, contenu, ouvert, lu, luLe}], peutContinuer}
 // POST /decouverte/ouvertures      : {produit, document} -> ouverture enregistrée, nouvel état
 // POST /decouverte/lectures        : {produit, document} -> case cochée, nouvel état ; 409 si le document n'est pas ouvert
 @RestController

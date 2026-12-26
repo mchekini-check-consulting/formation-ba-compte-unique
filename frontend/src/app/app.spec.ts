@@ -3,10 +3,11 @@ import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { throwError } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { PAGES_PUBLIQUES, routes } from './app.routes';
 import { ConnexionService } from './connexion';
-import { espaceProtege, visiteur } from './session/garde-session';
+import { PageIntrouvable } from './page-introuvable/page-introuvable';
+import { connectee, espaceProtege, visiteur } from './session/garde-session';
 
 describe('Routes', () => {
   beforeEach(() => {
@@ -56,6 +57,7 @@ describe('Routes', () => {
 
 // CU-170 : refus par défaut. Toute page absente de PAGES_PUBLIQUES exige une session ; une page
 // ajoutée sans protection, ou rendue publique par erreur, fait échouer ce test.
+const SESSION = { identifiant: 'ABC', expireDansSecondes: 600 };
 describe('Routes protégées par défaut', () => {
   const publiques = new Set(PAGES_PUBLIQUES.map((route) => route.path));
   // Lot 2 : les pages de l'espace sont les enfants du gabarit unique ; chacune reste protégée.
@@ -69,10 +71,27 @@ describe('Routes protégées par défaut', () => {
     }
   });
 
-  it("une adresse inconnue mène vers une page protégée", () => {
-    const inconnue = routes.find((route) => route.path === '**');
-    const cible = pages.find((route) => route.path === inconnue?.redirectTo);
-    expect(cible?.canActivate).toContain(espaceProtege);
+  it('CU-711 : adresse inconnue : page de l’espace, protégée, pour une cliente connectée ; sinon page publique, en dernier', () => {
+    const espace = routes.find((route) => route.children)!.children!;
+    const inconnues = [espace.at(-1)!, routes.at(-1)!];
+    expect(inconnues.map((r) => [r.path, r.component, r.redirectTo])).toEqual([['**', PageIntrouvable, undefined], ['**', PageIntrouvable, undefined]]);
+    expect(inconnues[0].canMatch).toEqual([connectee]);
+    expect(inconnues[0].canActivate).toContain(espaceProtege);
+    expect(inconnues[1].canActivate).toBeUndefined();
+  });
+
+  it('CU-711 : cliente connectée sur une adresse inconnue : dans l’espace, avec son menu, sans l’adresse tapée', async () => {
+    TestBed.configureTestingModule({
+      providers: [provideRouter(routes), provideHttpClient(), provideHttpClientTesting(),
+        { provide: ConnexionService, useValue: { session: () => of(SESSION), activite: () => of(SESSION) } }],
+    });
+    const harness = await RouterTestingHarness.create('/une-adresse-inconnue?x=1');
+    const page = harness.fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('h1')?.textContent).toBe("Cette page n'existe pas");
+    expect(page.querySelector('aside nav')).not.toBeNull();
+    expect(page.querySelector('[data-test="page-introuvable"] a')?.getAttribute('href')).toBe('/espace');
+    expect(page.textContent).not.toContain('une-adresse-inconnue');
+    expect(TestBed.inject(Router).url).toBe('/une-adresse-inconnue?x=1');
   });
 
   it('le gabarit des pages de l’espace exige lui aussi une session', () => {
@@ -100,7 +119,19 @@ describe('Routes protégées par défaut', () => {
       });
     });
 
-    it.each(['/espace', '/comptes', '/comptes/5', '/items', '/une-adresse-inconnue'])(
+    it.each(['/items', '/une-adresse-inconnue', '/comptes/5/inconnue'])(
+      'CU-711 : %s affiche « Cette page n’existe pas », publique, sans l’adresse tapée',
+      async (adresse) => {
+        const harness = await RouterTestingHarness.create(adresse);
+        const page = harness.fixture.nativeElement as HTMLElement;
+        expect(page.querySelector('h1')?.textContent).toBe("Cette page n'existe pas");
+        expect(page.querySelector('a')?.getAttribute('href')).toBe('/');
+        expect(page.querySelector('aside')).toBeNull();
+        expect(page.textContent).not.toContain(adresse.split('/').pop());
+      },
+    );
+
+    it.each(['/espace', '/comptes', '/comptes/5'])(
       '%s renvoie vers la connexion',
       async (adresse) => {
         const harness = await RouterTestingHarness.create();

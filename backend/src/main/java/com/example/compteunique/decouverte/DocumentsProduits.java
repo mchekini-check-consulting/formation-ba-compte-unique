@@ -38,9 +38,9 @@ public class DocumentsProduits {
 	public record Presente(Document code, String titre, String version, String contenu) {
 	}
 
-	/** Un document et ce que la cliente en a fait. */
+	/** Un document et ce que la cliente en a fait ; luLe (CU-711) : date de la case cochée, vide si non lu. */
 	public record EtatDocument(Document code, String titre, String version, String contenu, boolean ouvert,
-			boolean lu) {
+			boolean lu, OffsetDateTime luLe) {
 	}
 
 	public record Etat(Produit produit, List<EtatDocument> documents, boolean peutContinuer) {
@@ -132,13 +132,16 @@ public class DocumentsProduits {
 	}
 
 	private Etat etat(UUID customerId, Produit produit) {
-		List<EtatDocument> documents = DOCUMENTS.get(produit).stream().map(d -> new EtatDocument(d.code(), d.titre(),
-				d.version(), contenu(produit, d),
-				consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndServieLeIsNullOrderByIdDesc(
-						customerId, produit, d.code(), d.version()).isPresent(),
-				consultations.existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNull(
-						customerId, produit, d.code(), d.version())))
-				.toList();
+		List<EtatDocument> documents = DOCUMENTS.get(produit).stream().map(d -> {
+			OffsetDateTime luLe = consultations
+					.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNullOrderByCocheLeDesc(
+							customerId, produit, d.code(), d.version())
+					.map(ConsultationDocument::getCocheLe).orElse(null);
+			return new EtatDocument(d.code(), d.titre(), d.version(), contenu(produit, d),
+					consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndServieLeIsNullOrderByIdDesc(
+							customerId, produit, d.code(), d.version()).isPresent(),
+					luLe != null, luLe);
+		}).toList();
 		return new Etat(produit, documents, documents.stream().allMatch(EtatDocument::lu));
 	}
 

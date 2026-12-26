@@ -28,6 +28,26 @@ function versement(modif: Partial<VersementLibre> = {}): VersementLibre {
   };
 }
 
+const CONTRATS = '/api/backend/gestion/contrats';
+const LIVRET = '/api/backend/livret-a/mon-livret';
+const PER = { produit: 'PER', numeroContrat: 'PER-1E093D88', ouvertLe: '2026-11-27T22:30:00Z', mode: 'LIBRE', profil: 'EQUILIBRE' };
+const AV = { produit: 'AV', numeroContrat: 'AV-1A2B3C4D', ouvertLe: '2026-11-27T22:30:00Z', mode: 'PILOTEE', profil: 'DYNAMIQUE' };
+
+/** CU-710 : « Verser » sans contrat. contrats 'panne' ou livret 'panne' : erreur 500 ; livret null : 404, pas de Livret A. */
+type Lectures = { contrats: object[] | 'panne'; livret: { numero: string; plafondAtteint: boolean } | null | 'panne' };
+function repondreAuChoix(http: HttpTestingController, { contrats, livret }: Lectures) {
+  const panne = { status: 500, statusText: 'Erreur' };
+  http.expectOne(LIVRET).flush(livret === 'panne' ? null : livret, livret === 'panne' ? panne : livret ? undefined : { status: 404, statusText: 'Not Found' });
+  http.expectOne(CONTRATS).flush(contrats === 'panne' ? null : contrats, contrats === 'panne' ? panne : undefined);
+}
+async function auChoix(lectures: Lectures) {
+  const ouverte = await ouvrir({});
+  repondreAuChoix(ouverte.http, lectures);
+  await ouverte.rafraichir();
+  const liens = () => [...ouverte.page.querySelectorAll('.contrats a')].map((a) => [a.textContent?.replace(/\s+/g, ' ').trim(), a.getAttribute('href')]);
+  return { ...ouverte, liens };
+}
+
 async function ouvrir(parametres: Record<string, string>) {
   TestBed.configureTestingModule({
     imports: [VersementLibrePage],
@@ -308,38 +328,76 @@ describe('VersementLibrePage', () => {
     expect(element(page, 'etape-montant')).toBeNull();
   });
 
-  it('Action rapide « Verser » (sans contrat) : choix parmi les contrats de la cliente ; aucun contrat : message', async () => {
-    const { page, http, rafraichir } = await ouvrir({});
-    http.expectOne('/api/backend/gestion/contrats').flush([
-      { produit: 'PER', numeroContrat: 'PER-1E093D88', ouvertLe: '2026-11-27T22:30:00Z', mode: 'LIBRE', profil: 'EQUILIBRE' },
-      { produit: 'AV', numeroContrat: 'AV-1A2B3C4D', ouvertLe: '2026-11-27T22:30:00Z', mode: 'PILOTEE', profil: 'DYNAMIQUE' },
-    ]);
+  const LIEN_PER = ['PER · PER-1E093D88, ouvert le 27/11/2026', '/versement-libre?contrat=PER-1E093D88'];
+  const LIEN_AV = ['Assurance vie · AV-1A2B3C4D, ouverte le 27/11/2026', '/versement-libre?contrat=AV-1A2B3C4D'];
+
+  it('CU-710 : « Où voulez-vous verser ? », Livret A puis tous les contrats, chacun avec son lien', async () => {
+    const { page, liens } = await auChoix({ contrats: [PER, AV], livret: { numero: 'LA-1', plafondAtteint: false } });
+    expect(page.querySelector('h1')?.textContent).toBe('Verser');
+    expect(page.querySelector('#choix')?.textContent).toBe('Où voulez-vous verser ?');
+    expect(liens()).toEqual([['Livret A · LA-1', '/mon-livret-a'], LIEN_PER, LIEN_AV]);
+    expect(page.querySelector('[role="alert"]')).toBeNull();
+    expect(element(page, 'reessayer')).toBeNull();
+  });
+
+  it('CU-710 : pas de Livret A (404) : seulement les contrats, sans message d’erreur', async () => {
+    const { page, liens } = await auChoix({ contrats: [PER], livret: null });
+    expect(liens()).toEqual([LIEN_PER]);
+    expect(page.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('CU-710 : Livret A seul, plafond atteint : visible avec « Plafond atteint », le lien ouvre toujours Mon Livret A', async () => {
+    const { page, liens } = await auChoix({ contrats: [], livret: { numero: 'LA-1', plafondAtteint: true } });
+    expect(liens()).toEqual([['Livret A · LA-1 · Plafond atteint', '/mon-livret-a']]);
+    expect(element(page, 'aucun-produit')).toBeNull();
+  });
+
+  it('CU-710 : aucun produit d’épargne : message et lien vers les produits à souscrire', async () => {
+    const { page } = await auChoix({ contrats: [], livret: null });
+    expect(texte(page, 'aucun-produit')).toBe("Vous n'avez pas encore de produit d'épargne.");
+    const lien = page.querySelector('[data-test="choix-contrat"] a');
+    expect(lien?.textContent).toBe('Voir les produits à souscrire');
+    expect(lien?.getAttribute('href')).toBe('/espace#epargne');
+    expect(page.textContent).not.toContain("Vous n'avez pas encore de PER ni d'assurance vie.");
+  });
+
+  it('CU-710 : Livret A illisible : contrats proposés, message ; « Réessayer » relit les deux et garde le focus', async () => {
+    const { page, http, liens, rafraichir } = await auChoix({ contrats: [PER], livret: 'panne' });
+    document.body.appendChild(page);
+    expect(texte(page, 'livret-indisponible')).toBe('Les informations du Livret A sont momentanément indisponibles.');
+    expect(element(page, 'contrats-indisponibles')).toBeNull();
+    expect(liens()).toEqual([LIEN_PER]);
+    element(page, 'reessayer')!.click();
+    repondreAuChoix(http, { contrats: [PER], livret: { numero: 'LA-1', plafondAtteint: false } });
     await rafraichir();
-    const liens = [...page.querySelectorAll('[data-test="choix-contrat"] a')];
-    expect(liens.map((a) => a.textContent?.trim())).toEqual(['PER · PER-1E093D88, ouvert le 27/11/2026', 'Assurance vie · AV-1A2B3C4D, ouverte le 27/11/2026']);
-    expect(liens[1].getAttribute('href')).toBe('/versement-libre?contrat=AV-1A2B3C4D');
+    await new Promise((r) => setTimeout(r));
+    expect(liens()).toEqual([['Livret A · LA-1', '/mon-livret-a'], LIEN_PER]);
+    expect(element(page, 'livret-indisponible')).toBeNull();
+    expect(document.activeElement?.id).toBe('choix');
+    page.remove();
+  });
+
+  it('CU-710 : contrats illisibles : Livret A proposé, message et « Réessayer » ; les deux illisibles : jamais « aucun produit »', async () => {
+    const { page, liens } = await auChoix({ contrats: 'panne', livret: { numero: 'LA-1', plafondAtteint: false } });
+    expect(texte(page, 'contrats-indisponibles')).toBe('Vos contrats sont momentanément indisponibles.');
+    expect(liens()).toEqual([['Livret A · LA-1', '/mon-livret-a']]);
+    expect(element(page, 'reessayer')).not.toBeNull();
     TestBed.resetTestingModule();
 
-    const vide = await ouvrir({});
-    vide.http.expectOne('/api/backend/gestion/contrats').flush([]);
-    await vide.rafraichir();
-    expect(texte(vide.page, 'aucun-contrat')).toBe('Vous n\'avez pas encore de PER ni d\'assurance vie.');
-    TestBed.resetTestingModule();
+    for (const lectures of [{ contrats: 'panne', livret: 'panne' }, { contrats: 'panne', livret: null }, { contrats: [], livret: 'panne' }] as Lectures[]) {
+      const autre = await auChoix(lectures);
+      expect(element(autre.page, 'aucun-produit')).toBeNull();
+      expect(element(autre.page, 'reessayer')).not.toBeNull();
+      expect(autre.page.querySelectorAll('[role="alert"]')).toHaveLength(lectures.contrats === 'panne' && lectures.livret === 'panne' ? 2 : 1);
+      TestBed.resetTestingModule();
+    }
+  });
 
-    const erreur = await ouvrir({});
-    erreur.http.expectOne('/api/backend/gestion/contrats').flush(null, { status: 500, statusText: 'Erreur' });
-    await erreur.rafraichir();
-    expect(texte(erreur.page, 'erreur-page')).toBe('Votre demande n’a pas pu être enregistrée. Réessayez.');
-    // Recette PO du 04/12/2026 : jamais « Vous n'avez pas encore de PER ni d'assurance vie » après une erreur.
-    expect(element(erreur.page, 'aucun-contrat')).toBeNull();
-    expect(element(erreur.page, 'choix-contrat')).toBeNull();
-    element(erreur.page, 'reessayer')!.click();
-    erreur.http.expectOne('/api/backend/gestion/contrats').flush([
-      { produit: 'PER', numeroContrat: 'PER-1E093D88', ouvertLe: '2026-11-27T22:30:00Z', mode: 'LIBRE', profil: 'EQUILIBRE' },
-    ]);
-    await erreur.rafraichir();
-    expect(element(erreur.page, 'erreur-page')).toBeNull();
-    expect(erreur.page.querySelectorAll('[data-test="choix-contrat"] a')).toHaveLength(1);
+  it('CU-710 règle 7 : avec un contrat, titre inchangé et Livret A jamais lu', async () => {
+    const { page, http } = await surContrat();
+    expect(page.querySelector('h1')?.textContent).toBe('Verser sur mon contrat');
+    http.expectNone(LIVRET);
+    http.expectNone(CONTRATS);
   });
 
   it('Recette PO 04/12 (critère 10) : erreur au chargement du contrat → message et « Réessayer » seulement, puis page chargée', async () => {

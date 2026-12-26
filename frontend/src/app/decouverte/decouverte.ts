@@ -13,6 +13,8 @@ export interface EtatDocument {
   contenu: string;
   ouvert: boolean;
   lu: boolean;
+  /** CU-711 : date de la case cochée ; null tant que le document n'est pas lu. */
+  luLe: string | null;
 }
 
 export interface EtatDecouverte {

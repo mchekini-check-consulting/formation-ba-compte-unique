@@ -16,6 +16,7 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.example.compteunique.arbitrage.Arbitrages;
@@ -147,11 +148,22 @@ public class SuiviEpargne {
 	/** Valeur de chaque contrat de la cliente connectée. */
 	public List<Valorisation> valorisations(String jetonSession) {
 		LocalDate jour = dateMetier.aujourdhui();
-		return gestion.contrats(jetonSession).stream().map(c -> {
-			List<LigneSupport> lignes = lignes(c.numeroContrat(), jour);
-			return new Valorisation(c.numeroContrat(), c.produit(), DateMetier.heureDeParis(c.ouvertLe()), total(lignes),
-					dateValorisation(lignes, jour));
-		}).toList();
+		return gestion.contrats(jetonSession).stream().map(c -> valoriser(c, jour)).toList();
+	}
+
+	/**
+	 * CU-709 : valeur d'un seul contrat, déjà lu parmi ceux de la cliente ({@link ModeDeGestion#contratsDe}). Toujours dans
+	 * sa propre transaction : son erreur ne touche pas la lecture des autres contrats.
+	 */
+	@Transactional(readOnly = true, propagation = Propagation.REQUIRES_NEW)
+	public Valorisation valorisation(LigneContrat contrat) {
+		return valoriser(contrat, dateMetier.aujourdhui());
+	}
+
+	private Valorisation valoriser(LigneContrat c, LocalDate jour) {
+		List<LigneSupport> lignes = lignes(c.numeroContrat(), jour);
+		return new Valorisation(c.numeroContrat(), c.produit(), DateMetier.heureDeParis(c.ouvertLe()), total(lignes),
+				dateValorisation(lignes, jour));
 	}
 
 	/** Détail d'un contrat de la cliente connectée ; refus pour un autre contrat. */

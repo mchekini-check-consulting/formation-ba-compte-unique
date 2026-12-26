@@ -58,7 +58,7 @@ export const PAGES_DE_TEST: { parcours: string; note?: string; pages: PageDeTest
   {
     parcours: 'Mon patrimoine',
     pages: [
-      { lien: '/test/scenarios', ancre: 'panne-patrimoine', libelle: 'Source indisponible (compte, Livret A, placements, crédits) pour une cliente' },
+      { lien: '/test/scenarios', ancre: 'panne-patrimoine', libelle: 'Source (compte, Livret A, placements, crédits) ou contrat indisponible pour une cliente' },
     ],
   },
   {

@@ -227,6 +227,10 @@ class PatrimoineTest {
 			pannes.choisir(CLIENTE, source, false);
 		}
 		assertThat(patrimoine.lire(JETON).totaux()).isNotNull();
+
+		// CU-709 : un seul contrat en panne rend toute la rubrique indisponible, comme une vraie erreur.
+		pannes.choisirContrat(CLIENTE, "PER-0001", true);
+		assertThat(rubrique(patrimoine.lire(JETON), Categorie.PLACEMENTS).disponible()).isFalse();
 	}
 
 	@Test
