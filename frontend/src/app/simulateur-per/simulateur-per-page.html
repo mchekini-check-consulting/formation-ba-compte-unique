@@ -305,7 +305,7 @@
             <h2>Hypothèses utilisées</h2>
             <ul>
               <li>Projection par année civile, de ce mois-ci au départ à la retraite ; votre âge augmente d’un an au 1er janvier de chaque année simulée. Versements en début de mois.</li>
-              <li>Rendements par an, avant frais : fonds en euros {{ tauxSaisis.rendementFondsEurosPct() }} %{{ h.dateTauxFondsEuros ? ' (taux de l’année)' : '' }}, unités de compte {{ tauxSaisis.rendementUcPct() }} % ({{ libelleGestion() }}).</li>
+              <li>Rendements par an, avant frais : fonds en euros {{ tauxSaisis.rendementFondsEurosPct() }} %{{ tauxDeLAnnee() ? ' (taux de l’année)' : '' }}, unités de compte {{ tauxSaisis.rendementUcPct() }} % ({{ libelleGestion() }}).</li>
               <li>« Avec vos valeurs » : frais de gestion par an, prélevés sur toute l’épargne, de {{ tauxSaisis.fraisFondsEurosPct() }} % (fonds en euros) et {{ tauxSaisis.fraisUcPct() }} % (unités de compte), frais sur versement de {{ tauxSaisis.fraisVersementPct() }} %.</li>
               <li data-test="nos-frais">« Avec les frais de Hi-Tech Bank » : frais de gestion par an de {{ taux(h.fraisFondsEurosPct) }} (fonds en euros) et {{ taux(gestion()!.fraisUcPct) }} (unités de compte), frais sur versement de {{ taux(h.fraisVersementPct) }}.</li>
               @if (mode() === 'LIBRE') {

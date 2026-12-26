@@ -124,7 +124,7 @@ export { lireMontant };
                 <h2>Votre simulation</h2>
                 @if (estimation(); as e) {
                   <p>Capital estimé {{ s.echeance }} : <strong>{{ euros(e.capital) }}</strong>, avec {{ s.versements }}. Ce capital est recalculé avec les frais et les hypothèses de
-                    Hi-Tech Bank, en gestion pilotée, profil {{ libelleProfil(e.profil).toLowerCase() }}. Les frais et rendements saisis dans le simulateur ne sont pas repris.</p>
+                    Hi-Tech Bank@if (e.age !== null) { et votre âge ({{ e.age }} ans)}, en gestion pilotée, profil {{ libelleProfil(e.profil).toLowerCase() }}. Les frais et rendements saisis dans le simulateur ne sont pas repris.</p>
                 } @else {
                   <p>Vous avez simulé {{ s.versements }}, {{ s.duree }}.@if (estimation() === null) { Le capital estimé n’a pas pu être recalculé.}</p>
                 }
@@ -137,7 +137,7 @@ export { lireMontant };
               <h2>{{ textes.versement }}</h2>
               <p>Prélevé sur votre compte courant Hi-Tech Bank à la signature{{ textes.compartiment }}.</p>
               <label>Montant (€)
-                <input id="montant" data-test="montant" inputmode="decimal" [value]="montant()" (input)="montant.set(valeur($event))"
+                <input id="montant" data-test="montant" inputmode="decimal" [value]="montant()" (input)="saisirMontant($event)"
                   [attr.aria-invalid]="sousLeMinimum()" [attr.aria-describedby]="sousLeMinimum() ? 'montant-erreur' : null" />
               </label>
               @if (sousLeMinimum()) {
@@ -357,6 +357,8 @@ export class SouscriptionPage {
   /** Lot 7 : où afficher le refus du serveur : à côté du formulaire du versement, du code SMS, ou en haut. */
   protected readonly zoneErreur = signal<ZoneErreur>('page');
   protected readonly montant = signal('');
+  /** CU-708 : montant repris de la simulation et jamais modifié ; ce n'est pas une saisie à garder. */
+  private readonly montantSimule = signal(false);
   protected readonly origineFonds = signal<OrigineFonds | null>(null);
   protected readonly precision = signal('');
   /** CU-343 : clause bénéficiaire, saisie par le composant partagé avec la page du contrat signé. */
@@ -420,7 +422,7 @@ export class SouscriptionPage {
   constructor() {
     effect(() => {
       if (!this.abandonnee() && (this.donnees()?.etape === 'VERSEMENT' || this.ouverte() === 'versement')) {
-        this.brouillons.garder(this.cliente, this.produit, { montant: this.montant(), origineFonds: this.origineFonds(), precision: this.precision(), typeClause: this.clause.type(), lignes: this.clause.lignes() });
+        this.brouillons.garder(this.cliente, this.produit, { montant: this.montantSimule() ? '' : this.montant(), origineFonds: this.origineFonds(), precision: this.precision(), typeClause: this.clause.type(), lignes: this.clause.lignes() });
       }
     });
     effect(() => {
@@ -471,6 +473,11 @@ export class SouscriptionPage {
         this.service.estimer(this.produit, simulation).subscribe({ next: (e) => this.estimation.set(e), error: () => this.estimation.set(null) });
       }
     }
+  }
+
+  protected saisirMontant(event: Event): void {
+    this.montantSimule.set(false);
+    this.montant.set(this.valeur(event));
   }
 
   /** CU-705 : nouveau contrat (documents à relire) ou souscription non signée reprise. */
@@ -647,6 +654,7 @@ export class SouscriptionPage {
   private afficher(donnees: EtatSouscription): void {
     this.donnees.set(donnees);
     this.ouverte.set(null);
+    this.montantSimule.set(false);
     this.afficherGestion(donnees);
     this.clause.standard.set(donnees.clauseStandard ?? null);
     const brouillon = this.brouillons.lire(this.cliente, this.produit);
@@ -667,6 +675,7 @@ export class SouscriptionPage {
     if (donnees.etape === 'VERSEMENT' && donnees.montant === null && !this.montant().trim() && initialSimule > 0) {
       // CU-548 / CU-555 : versement initial simulé, modifiable ; une saisie déjà faite (brouillon) reste prioritaire.
       this.montant.set(String(initialSimule).replace('.', ','));
+      this.montantSimule.set(true);
     }
     if (donnees.etape === 'SIGNEE') {
       this.brouillons.oublier(this.produit);

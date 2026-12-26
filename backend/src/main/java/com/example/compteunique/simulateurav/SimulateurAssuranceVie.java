@@ -103,8 +103,10 @@ public class SimulateurAssuranceVie {
 	/**
 	 * AV-19 : rachat total à la fin de la durée. abattement : vide avant l'ancienneté de référence ; anneesRestantes et
 	 * economieImpot : vides à partir de cette ancienneté (impôt des mêmes gains si la sortie attendait jusque-là).
+	 * CU-708 : fraisVersement, déduits des gains ; gainsSoumis, base des prélèvements sociaux à la sortie.
 	 */
-	public record Sortie(int ancienneteAns, BigDecimal gainsFondsEuros, BigDecimal gainsUc, BigDecimal abattement,
+	public record Sortie(int ancienneteAns, BigDecimal gainsFondsEuros, BigDecimal gainsUc, BigDecimal fraisVersement,
+			BigDecimal gainsSoumis, BigDecimal abattement,
 			BigDecimal impot, BigDecimal prelevementsSociaux, BigDecimal capitalNet, Integer anneesRestantes,
 			BigDecimal economieImpot) {
 	}
@@ -212,13 +214,14 @@ public class SimulateurAssuranceVie {
 		BigDecimal impot = arrondi(f.impot(gains, projection.verse(), dureeAns, couple));
 		// Prélèvements sociaux des gains du contrat moins les intérêts du fonds en euros (nets), déjà soumis chaque année.
 		// Sans frais sur versement : les gains en unités de compte, jamais plus que les gains du contrat.
-		BigDecimal prelevements = arrondi(
-				f.prelevementsSociaux(gains - Math.max(0, projection.gainsFondsEuros())));
+		double gainsSoumis = Math.max(0, gains - Math.max(0, projection.gainsFondsEuros()));
+		BigDecimal prelevements = arrondi(f.prelevementsSociaux(gainsSoumis));
 		boolean avantReference = dureeAns < f.ancienneteAns();
 		BigDecimal economie = avantReference
 				? impot.subtract(arrondi(f.impot(gains, projection.verse(), f.ancienneteAns(), couple)))
 				: null;
 		return new Sortie(dureeAns, arrondi(projection.gainsFondsEuros()), arrondi(projection.gainsUc()),
+				arrondi(projection.verse()).subtract(arrondi(projection.investi())), arrondi(gainsSoumis),
 				avantReference ? null : f.abattement(couple), impot, prelevements,
 				arrondi(projection.capital()).subtract(impot).subtract(prelevements),
 				avantReference ? f.ancienneteAns() - dureeAns : null, economie);

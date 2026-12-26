@@ -34,6 +34,8 @@ export const ORIGINES: { code: OrigineFonds; libelle: string }[] = [
 export interface EstimationSimulation {
   capital: number;
   profil: ProfilGestion;
+  /** Âge réel utilisé pour le PER ; vide pour l'assurance vie. */
+  age: number | null;
 }
 
 /** Montant ou pourcentage saisi (virgule ou point, espaces acceptés) ; NaN si la saisie n'est pas un nombre. */

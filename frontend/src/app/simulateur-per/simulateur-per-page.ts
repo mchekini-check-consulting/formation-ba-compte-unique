@@ -186,7 +186,9 @@ export class SimulateurPerPage extends PageSimulateur<HypothesesPer, DemandePer,
       { cle: 'frais', libelle: 'Frais estimés (gestion et versement)', vous: vous.fraisEstimes, nous: nous.fraisEstimes },
     ];
     if (vous.sortie.capital && nous.sortie.capital) {
-      lignes.push({ cle: 'capital-net', libelle: 'Capital net après impôt', vous: vous.sortie.capital.capitalNet, nous: nous.sortie.capital.capitalNet });
+      const part = this.demande()?.partCapitalPct;
+      const libelle = `Capital net après impôt${typeof part === 'number' ? ` (partie en capital, ${texte(part)}\u00a0%)` : ''}`;
+      lignes.push({ cle: 'capital-net', libelle, vous: vous.sortie.capital.capitalNet, nous: nous.sortie.capital.capitalNet });
     }
     if (vous.sortie.rente && nous.sortie.rente) {
       lignes.push({ cle: 'rente-nette', libelle: 'Rente nette par mois', vous: vous.sortie.rente.renteNetteMensuelle, nous: nous.sortie.rente.renteNetteMensuelle });

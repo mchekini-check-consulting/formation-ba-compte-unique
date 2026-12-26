@@ -125,6 +125,10 @@
               <dl>
                 <dt>Gains du fonds en euros</dt><dd>{{ euros(r.sortie.gainsFondsEuros) }} <span class="aide">(prélèvements sociaux déjà retirés chaque année)</span></dd>
                 <dt>Gains des unités de compte</dt><dd>{{ euros(r.sortie.gainsUc) }}</dd>
+                @if (r.sortie.fraisVersement > 0) {
+                  <dt>Frais sur versement déduits</dt><dd data-test="frais-deduits">{{ euros(r.sortie.fraisVersement) }}</dd>
+                  <dt>Gains soumis aux prélèvements sociaux à la sortie</dt><dd data-test="gains-soumis">{{ euros(r.sortie.gainsSoumis) }}</dd>
+                }
                 @if (r.sortie.abattement !== null) {
                   <dt>Abattement sur l’impôt</dt><dd data-test="abattement">{{ euros(r.sortie.abattement) }} de gains non imposés</dd>
                 }
@@ -144,14 +148,14 @@
             <h2>Hypothèses utilisées</h2>
             <ul>
               <li>Répartition : {{ taux(partFondsEuros()) }} en fonds en euros, {{ taux(100 - partFondsEuros()) }} en unités de compte ({{ libelleGestion() }}).</li>
-              <li>Rendements par an, avant frais : fonds en euros {{ tauxSaisis.rendementFondsEurosPct() }} %{{ h.dateTauxFondsEuros ? ' (taux de l’année)' : '' }}, unités de compte {{ tauxSaisis.rendementUcPct() }} %.</li>
+              <li>Rendements par an, avant frais : fonds en euros {{ tauxSaisis.rendementFondsEurosPct() }} %{{ tauxDeLAnnee() ? ' (taux de l’année)' : '' }}, unités de compte {{ tauxSaisis.rendementUcPct() }} %.</li>
               <li>« Avec vos valeurs » : frais de gestion par an, prélevés sur toute l’épargne, de {{ tauxSaisis.fraisFondsEurosPct() }} % (fonds en euros) et {{ tauxSaisis.fraisUcPct() }} % (unités de compte), frais sur versement de {{ tauxSaisis.fraisVersementPct() }} %.</li>
               <li data-test="nos-frais">« Avec les frais de Hi-Tech Bank » : frais de gestion par an de {{ taux(h.fraisFondsEurosPct) }} (fonds en euros) et {{ taux(gestion()!.fraisUcPct) }} (unités de compte), frais sur versement de {{ taux(h.fraisVersementPct) }}.</li>
               <li>Versements en début de mois ; {{ taux(h.fiscalite.tauxPrelevementsSociauxPct) }} de prélèvements sociaux retirés chaque année des intérêts du fonds en euros.</li>
               <li>Sortie : impôt de {{ taux(h.fiscalite.tauxForfaitairePct) }} sur les gains avant {{ h.fiscalite.ancienneteAns }} ans ; ensuite abattement de
                 {{ euros(h.fiscalite.abattementSeul) }} ({{ euros(h.fiscalite.abattementCouple) }} pour un couple marié ou pacsé), puis {{ taux(h.fiscalite.tauxReduitPct) }}
                 jusqu’à {{ euros(h.fiscalite.seuilVersements) }} de versements et {{ taux(h.fiscalite.tauxForfaitairePct) }} au-delà ;
-                {{ taux(h.fiscalite.tauxPrelevementsSociauxPct) }} de prélèvements sociaux sur les gains des unités de compte.</li>
+                {{ taux(h.fiscalite.tauxPrelevementsSociauxPct) }} de prélèvements sociaux sur les gains des unités de compte{{ avecFraisVersement() ? ', moins les frais sur versement' : '' }}.</li>
             </ul>
             @for (m of h.mentions; track m) {
               <p class="mentions" data-test="mention">{{ m }}</p>

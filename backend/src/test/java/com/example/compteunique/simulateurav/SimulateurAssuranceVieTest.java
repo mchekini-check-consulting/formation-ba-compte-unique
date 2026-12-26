@@ -286,6 +286,8 @@ class SimulateurAssuranceVieTest {
 		assertThat(c.avecNosFrais().capital()).isEqualByComparingTo("22800");
 		assertThat(c.avecNosFrais().fraisEstimes()).isEqualByComparingTo("1026");
 		assertThat(c.avecNosFrais().sortie().gainsUc()).isEqualByComparingTo("2039");
+		assertThat(c.avecNosFrais().sortie().gainsSoumis()).isEqualByComparingTo("2039");
+		assertThat(c.avecNosFrais().sortie().fraisVersement()).isEqualByComparingTo("0");
 		assertThat(c.avecNosFrais().sortie().prelevementsSociaux()).isEqualByComparingTo("351");
 	}
 
@@ -302,7 +304,8 @@ class SimulateurAssuranceVieTest {
 		assertThat(r.montantInvesti()).isEqualByComparingTo("19012");
 		assertThat(r.gains()).isEqualByComparingTo("996");
 		assertThat(r.fraisEstimes()).as("gestion et versement").isEqualByComparingTo("3230");
-		assertThat(r.gains().subtract(r.sortie().gainsFondsEuros())).isEqualByComparingTo("586");
+		assertThat(r.sortie().fraisVersement()).as("déduits des gains").isEqualByComparingTo("588");
+		assertThat(r.sortie().gainsSoumis()).isEqualByComparingTo("586");
 		assertThat(r.sortie().prelevementsSociaux()).isEqualByComparingTo("101");
 	}
 

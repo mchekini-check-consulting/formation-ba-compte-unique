@@ -91,7 +91,7 @@ class SouscriptionControllerTest {
 	@DisplayName("CU-708 : estimation de la simulation ; saisie hors limites : 400")
 	void estimation() {
 		var demande = new EstimationSimulation.Demande(BigDecimal.TEN, null, null, 8, null, null, null);
-		var estimation = new EstimationSimulation.Estimation(new BigDecimal("22800"), null);
+		var estimation = new EstimationSimulation.Estimation(new BigDecimal("22800"), null, null);
 		when(simulation.estimer("j", Produit.AV, demande)).thenReturn(estimation);
 
 		assertThat(routes.estimation("j", "av", demande)).isSameAs(estimation);

@@ -83,6 +83,10 @@ export interface ResultatAv {
     ancienneteAns: number;
     gainsFondsEuros: number;
     gainsUc: number;
+    /** Frais sur versement, déduits des gains. */
+    fraisVersement: number;
+    /** Base des prélèvements sociaux à la sortie. */
+    gainsSoumis: number;
     /** Vide avant l'ancienneté de référence (8 ans). */
     abattement: number | null;
     impot: number;

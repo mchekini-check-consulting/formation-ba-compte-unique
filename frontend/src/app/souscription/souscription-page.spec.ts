@@ -490,7 +490,7 @@ describe('SouscriptionPage : simulation d’assurance vie gardée dans le naviga
     const estimation = http.expectOne(`${base}/estimation`);
     // CU-708 : ni frais, ni rendement, ni capital envoyés.
     expect(estimation.request.body).toEqual({ versementInitial: 10000, versementProgramme: 100, frequence: 'MENSUELLE', dureeAns: 8 });
-    estimation.flush({ capital: 22800, profil: 'EQUILIBRE' });
+    estimation.flush({ capital: 22800, profil: 'EQUILIBRE', age: null });
     await rafraichir();
 
     const encadre = page.querySelector('[data-test="votre-simulation"]')!.textContent!.replace(/\s+/g, ' ');
@@ -544,11 +544,11 @@ describe('SouscriptionPage : simulation PER gardée dans le navigateur (CU-555)'
   it('PER : encadré « Votre simulation », versement initial pré-rempli, versement mensuel rappelé', async () => {
     garderSimulationPer({ versementInitial: 5000, versementMensuel: 100, versementAnnuel: 1000, ageDepart: 64 });
     const { page, http, rafraichir, base } = await ouvrirPage(etat());
-    http.expectOne(`${base}/estimation`).flush({ capital: 52300, profil: 'PRUDENT' });
+    http.expectOne(`${base}/estimation`).flush({ capital: 52300, profil: 'PRUDENT', age: 47 });
     await rafraichir();
 
     const encadre = page.querySelector('[data-test="votre-simulation"]')!.textContent!.replace(/\s+/g, ' ');
-    expect(encadre).toContain('Capital estimé à 64 ans : 52 300 €, avec un versement initial de 5 000 €, 100 € par mois et 1 000 € par an. Ce capital est recalculé');
+    expect(encadre).toContain('Capital estimé à 64 ans : 52 300 €, avec un versement initial de 5 000 €, 100 € par mois et 1 000 € par an. Ce capital est recalculé avec les frais et les hypothèses de Hi-Tech Bank et votre âge (47 ans), en gestion pilotée, profil prudent.');
     expect(page.querySelector('[data-test="programme-indisponible"]')).not.toBeNull();
     expect(champ(page, 'montant').value).toBe('5000');
   });
@@ -590,6 +590,30 @@ describe('SouscriptionPage : saisie en cours liée à la cliente (CU-571)', () =
     ouverte.page.querySelector<HTMLInputElement>('input[value="REVENUS"]')!.click();
     await ouverte.rafraichir();
   }
+
+  it.each<Produit>(['PER', 'AV'])('CU-708, %s : montant simulé non modifié → la simulation suivante le remplace ; montant tapé → gardé', async (produit) => {
+    const simuler = (versementInitial: number) => produit === 'AV'
+      ? garderSimulation({ versementInitial, versementProgramme: 0, frequence: 'AUCUNE', dureeAns: 8 })
+      : garderSimulationPer({ versementInitial, versementMensuel: 0, versementAnnuel: 0, ageDepart: 64 });
+    simuler(5000);
+    const ouverte = await ouvrirPage(etat({ produit }), produit, 'CLIENTE1');
+    expect(champ(ouverte.page, 'montant').value).toBe('5000');
+    ouverte.page.querySelector<HTMLInputElement>('input[value="REVENUS"]')!.click();
+    await ouverte.rafraichir();
+
+    simuler(3000);
+    let page = await rouvrir(etat({ produit }));
+    expect(champ(page, 'montant').value).toBe('3000');
+    expect(page.querySelector<HTMLInputElement>('input[name="origine"]:checked')?.value).toBe('REVENUS');
+
+    saisir(champ(page, 'montant'), '777');
+    TestBed.tick();
+    simuler(4000);
+    page = await rouvrir(etat({ produit }));
+    expect(champ(page, 'montant').value).toBe('777');
+    effacerSimulation();
+    effacerSimulationPer();
+  });
 
   it.each<Produit>(['PER', 'AV'])('%s : retour en arrière, la même cliente retrouve sa saisie ; une autre, rien', async (produit) => {
     await saisirEnTantQue('CLIENTE1', produit);

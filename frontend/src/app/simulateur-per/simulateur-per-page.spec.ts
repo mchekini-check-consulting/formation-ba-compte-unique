@@ -360,6 +360,9 @@ describe('Simulateur PER', () => {
     const { cliquer, saisir, calculer, texte, page, el } = await ouvrir();
     await cliquer(`sortie-${type}`);
     await saisir('frais-versement', '5');
+    if (type === 'MIXTE') {
+      await saisir('part-capital', '35');
+    }
     const avec = (capital: number, net: number) => ({
       ...RESULTAT, capital, sortie: {
         type, partCapitalPct: 40, bilan: BILAN,
@@ -372,12 +375,24 @@ describe('Simulateur PER', () => {
 
     expect([texte('vous-capital'), texte('nous-capital')]).toEqual(['5 200 €', '5 700 €']);
     expect(texte('offre-nous')).toContain('Capital estimé à 64 ans');
+    if (type !== 'RENTE') {
+      expect(texte('offre-vous')).toContain(type === 'MIXTE' ? 'Capital net après impôt (partie en capital, 35 %)4 500 €' : 'Capital net après impôt4 500 €');
+    }
     expect(texte('ecart')).toBe('Écart entre les deux résultats : 500 €.');
     for (const net of ['capital-net', 'rente-nette']) {
       expect(page.querySelectorAll(`[data-test="vous-${net}"], [data-test="nous-${net}"]`)).toHaveLength(nets.includes(net) ? 2 : 0);
     }
     expect(page.querySelectorAll('[data-test="economies"]')).toHaveLength(1);
     expect(document.activeElement).toBe(el('titre-resultat'));
+  });
+
+  it('CU-708 : « (taux de l’année) » seulement avec le rendement par défaut du fonds en euros', async () => {
+    const { texte, saisir, cliquer } = await ouvrir();
+    expect(texte('hypotheses')).toContain('(taux de l’année)');
+    await saisir('rendement-euros', '3,5');
+    expect(texte('hypotheses')).not.toContain('(taux de l’année)');
+    await cliquer('valeurs-par-defaut');
+    expect(texte('hypotheses')).toContain('(taux de l’année)');
   });
 
   it('CU-708 : chaque champ changé retire le résultat et le dit ; aucun calcul sans clic', async () => {

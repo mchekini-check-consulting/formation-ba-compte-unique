@@ -25,7 +25,7 @@ const HYPOTHESES: HypothesesAv = {
   mentions: MENTIONS,
 };
 const sortie = (anciennete: number, avant: boolean): ResultatAv['sortie'] => ({
-  ancienneteAns: anciennete, gainsFondsEuros: 900, gainsUc: 1100, abattement: avant ? null : 4600, impot: avant ? 256 : 0,
+  ancienneteAns: anciennete, gainsFondsEuros: 900, gainsUc: 1100, fraisVersement: 0, gainsSoumis: 1100, abattement: avant ? null : 4600, impot: avant ? 256 : 0,
   prelevementsSociaux: 189, capitalNet: 21555, anneesRestantes: avant ? 8 - anciennete : null, economieImpot: avant ? 256 : null,
 });
 const RESULTAT: ResultatAv = {
@@ -328,6 +328,28 @@ describe('Simulateur d’assurance vie', () => {
     expect(texte('ecart')).toBe('Écart entre les deux résultats : 2 204 €.');
     expect(document.activeElement).toBe(el('titre-resultat'));
     expect(page.querySelectorAll('[data-test="mention"]')).toHaveLength(3);
+  });
+
+  it('CU-708 : frais sur versement → frais déduits et gains soumis affichés, hypothèse adaptée ; à 0 %, rien de plus', async () => {
+    const { el, texte, saisir, calculer } = await ouvrir();
+    await calculer();
+    expect(el('frais-deduits')).toBeNull();
+    expect(el('gains-soumis')).toBeNull();
+    expect(texte('hypotheses')).toContain('de prélèvements sociaux sur les gains des unités de compte.');
+
+    await saisir('frais-versement', '3');
+    await calculer({ ...RESULTAT, sortie: { ...sortie(8, false), gainsUc: 1174, fraisVersement: 588, gainsSoumis: 586, prelevementsSociaux: 101 } });
+    expect(texte('sortie')).toContain('Frais sur versement déduits588 €Gains soumis aux prélèvements sociaux à la sortie586 €');
+    expect(texte('prelevements')).toBe('101 €');
+    expect(texte('hypotheses')).toContain('de prélèvements sociaux sur les gains des unités de compte, moins les frais sur versement.');
+  });
+
+  it('CU-708 : « (taux de l’année) » seulement avec le rendement par défaut du fonds en euros', async () => {
+    const { texte, saisir, cliquer } = await ouvrir();
+    await saisir('rendement-euros', '3,5');
+    expect(texte('hypotheses')).toContain('fonds en euros 3,5 %, unités de compte');
+    await cliquer('valeurs-par-defaut');
+    expect(texte('hypotheses')).toContain('fonds en euros 2,9 % (taux de l’année)');
   });
 
   it('CU-708 : chaque champ changé retire le résultat et le dit ; aucun calcul sans clic', async () => {

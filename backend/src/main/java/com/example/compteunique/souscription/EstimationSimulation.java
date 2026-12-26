@@ -60,7 +60,8 @@ public class EstimationSimulation {
 			Integer dureeAns, BigDecimal versementMensuel, BigDecimal versementAnnuel, Integer ageDepart) {
 	}
 
-	public record Estimation(BigDecimal capital, ProfilGestion profil) {
+	/** age : âge réel utilisé pour le PER ; vide pour l'assurance vie. */
+	public record Estimation(BigDecimal capital, ProfilGestion profil, Integer age) {
 	}
 
 	@Transactional // la lecture du profil peut enregistrer « à revalider » (CU-415)
@@ -71,13 +72,13 @@ public class EstimationSimulation {
 				.orElseThrow(() -> new DemandeRefusee(HttpStatus.CONFLICT, PROFIL_REQUIS));
 		if (produit == Produit.AV) {
 			return new Estimation(assuranceVie.estimer(d.versementInitial(), d.versementProgramme(), d.frequence(),
-					d.dureeAns(), profil), profil);
+					d.dureeAns(), profil), profil, null);
 		}
 		LocalDate naissance = dossiers.findById(compte.getDossierId()).map(Dossier::getDateNaissance)
 				.orElseThrow(CompteInaccessibleException::new);
 		int age = Period.between(naissance, dateMetier.aujourdhui()).getYears();
 		return new Estimation(per.estimer(age, d.ageDepart(), d.versementInitial(), d.versementMensuel(),
-				d.versementAnnuel(), profil), profil);
+				d.versementAnnuel(), profil), profil, age);
 	}
 
 }

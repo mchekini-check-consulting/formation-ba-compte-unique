@@ -71,6 +71,20 @@ async function preparer(page: Page, cas: Cas, connectee: boolean) {
   return demandes;
 }
 
+/** Souscription sans saisie, et capital recalculé par le serveur ; renvoie les demandes d'estimation reçues. */
+async function preparerSouscription(page: Page, cas: Cas) {
+  await page.route(`**/api/backend/souscriptions/${cas.produit}`, (route) => route.fulfill({ status: 200, json: {
+    produit: cas.produit.toUpperCase(), profil: 'VALIDE', etape: 'VERSEMENT', minimum: 100, montant: null, origineFonds: null, originePrecision: null, beneficiaires: [], codeEnvoyeLe: null,
+    bloqueeJusquAu: null, numeroContrat: null, documentsLus: true, profilGestionParDefaut: 'EQUILIBRE', frais: [{ type: 'UNITES_DE_COMPTE', tauxPct: 0.65 }], versionConditions: 'V1', gestion: null,
+  } }));
+  const estimations: unknown[] = [];
+  await page.route(`**/api/backend/souscriptions/${cas.produit}/estimation`, (route) => {
+    estimations.push(route.request().postDataJSON());
+    return route.fulfill({ status: 200, json: { capital: 12_180, profil: 'EQUILIBRE', age: cas.produit === 'per' ? 47 : null } });
+  });
+  return estimations;
+}
+
 /** Remplit au clavier puis lance avec la touche Entrée. */
 async function simulerAuClavier(page: Page, cas: Cas) {
   for (const [champ, valeur] of [...cas.champs, ['frais-versement', '4']]) {
@@ -90,6 +104,13 @@ for (const cas of CAS) {
         await page.goto(cas.adresse);
         await expect(el(page, 'simuler')).toBeEnabled({ timeout: 30_000 }); // 1er chargement
         await expect(page.locator('.erreur-champ')).toHaveCount(0);
+
+        if (cas.produit === 'av') {
+          const fond = (nom: string) => el(page, nom).evaluate((e) => getComputedStyle(e).backgroundColor);
+          await expect(el(page, 'versement-programme')).toBeDisabled();
+          expect(await fond('versement-programme')).toBe('rgb(226, 231, 239)');
+          expect(await fond('versement-initial')).toBe('rgb(255, 255, 255)');
+        }
 
         // Rien de saisi : focus et message sur le premier champ.
         await el(page, 'simuler').focus();
@@ -162,17 +183,8 @@ for (const cas of CAS) {
   });
 
   test(`${cas.produit} : 4 % de frais simulés, connexion puis souscription → nos frais, aucun frais simulé gardé ni envoyé`, async ({ page }) => {
-    const produit = cas.produit.toUpperCase();
     await preparer(page, cas, false);
-    await page.route(`**/api/backend/souscriptions/${cas.produit}`, (route) => route.fulfill({ status: 200, json: {
-      produit, profil: 'VALIDE', etape: 'VERSEMENT', minimum: 100, montant: null, origineFonds: null, originePrecision: null, beneficiaires: [], codeEnvoyeLe: null,
-      bloqueeJusquAu: null, numeroContrat: null, documentsLus: true, profilGestionParDefaut: 'EQUILIBRE', frais: [{ type: 'UNITES_DE_COMPTE', tauxPct: 0.65 }], versionConditions: 'V1', gestion: null,
-    } }));
-    let estimation: unknown;
-    await page.route(`**/api/backend/souscriptions/${cas.produit}/estimation`, (route) => {
-      estimation = route.request().postDataJSON();
-      return route.fulfill({ status: 200, json: { capital: 12_180, profil: 'EQUILIBRE' } });
-    });
+    const estimations = await preparerSouscription(page, cas);
     await page.goto(cas.adresse);
     await expect(el(page, 'simuler')).toBeEnabled({ timeout: 30_000 });
     await simulerAuClavier(page, cas);
@@ -189,6 +201,28 @@ for (const cas of CAS) {
     await expect(el(page, 'votre-simulation')).toContainText('recalculé avec les frais et les hypothèses de Hi-Tech Bank');
     await expect(el(page, 'votre-simulation')).not.toContainText('10 700');
     await expect(el(page, 'montant')).toHaveValue('10000');
-    expect(estimation).toEqual(cas.garde);
+    expect(estimations).toEqual([cas.garde]);
+    await expect(el(page, 'votre-simulation').getByText('et votre âge (47 ans)')).toHaveCount(cas.produit === 'per' ? 1 : 0);
+  });
+
+  test(`${cas.produit} : nouvelle simulation après un montant repris mais non modifié → le nouveau montant ; montant tapé gardé`, async ({ page }) => {
+    await preparer(page, cas, true);
+    await preparerSouscription(page, cas);
+    await page.goto(cas.adresse);
+    await expect(el(page, 'simuler')).toBeEnabled({ timeout: 30_000 });
+    const simulerPuisOuvrir = async (montant: string) => {
+      await simulerAuClavier(page, { ...cas, champs: cas.champs.map(([c, v]) => [c, c === 'versement-initial' ? montant : v]) });
+      await el(page, 'ouvrir').click();
+      await expect(el(page, 'montant')).toBeVisible();
+    };
+    await simulerPuisOuvrir('5000');
+    await expect(el(page, 'montant')).toHaveValue('5000');
+    await page.goBack();
+    await simulerPuisOuvrir('3000');
+    await expect(el(page, 'montant')).toHaveValue('3000');
+    await el(page, 'montant').fill('777');
+    await page.goBack();
+    await simulerPuisOuvrir('4000');
+    await expect(el(page, 'montant')).toHaveValue('777');
   });
 }

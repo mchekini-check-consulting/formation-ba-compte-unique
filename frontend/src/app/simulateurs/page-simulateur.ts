@@ -28,6 +28,7 @@ export type CleTaux = 'rendementFondsEurosPct' | 'rendementUcPct' | 'fraisFondsE
 
 interface Hypotheses {
   rendementFondsEurosPct: number;
+  dateTauxFondsEuros: string | null;
   fraisFondsEurosPct: number;
   fraisVersementPct: number;
   profils: GestionAv[];
@@ -113,6 +114,13 @@ export abstract class PageSimulateur<H extends Hypotheses, D, R> {
       { cle: 'fraisVersementPct', test: 'frais-versement', libelle: 'Frais sur versement (%)', aide: 'Retirés de chaque versement avant son investissement. ', max: l.fraisVersementMaxPct },
     ];
   });
+
+  /** « (taux de l’année) » : seulement si le rendement du fonds en euros est celui par défaut. */
+  protected readonly tauxDeLAnnee = computed(() => {
+    const h = this.hypotheses();
+    return !!h?.dateTauxFondsEuros && lireMontant(this.tauxSaisis.rendementFondsEurosPct()) === h.rendementFondsEurosPct;
+  });
+  protected readonly avecFraisVersement = computed(() => lireMontant(this.tauxSaisis.fraisVersementPct()) > 0);
 
   constructor() {
     effect(() => {
@@ -285,7 +293,8 @@ export abstract class PageSimulateur<H extends Hypotheses, D, R> {
 
 /** Styles propres à ces deux simulateurs, ajoutés à STYLE_SIMULATEUR (partagé avec les crédits, inchangé). */
 export const STYLE_COMPARAISON = `
-  input:disabled { background: #eef1f6; color: #5d6887; cursor: not-allowed; }
+  /* Identifiant : l'emporte sur le fond blanc des champs de l'espace (espace.scss). */
+  #versementProgramme:disabled { background: #e2e7ef; color: #5d6887; cursor: not-allowed; }
   .titre-resultat { scroll-margin-top: 90px; }
   .etat { margin: 0; padding: 10px 14px; border-radius: 12px; background: #eef6ff; font-weight: 700; }
   .etat:empty { display: none; }

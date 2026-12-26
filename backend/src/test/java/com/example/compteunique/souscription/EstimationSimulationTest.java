@@ -72,16 +72,16 @@ class EstimationSimulationTest {
 		when(assuranceVie.estimer(INITIAL, CENT, Frequence.MENSUELLE, 8, ProfilGestion.PRUDENT)).thenReturn(CAPITAL);
 
 		assertThat(service.estimer("j", Produit.AV, new Demande(INITIAL, CENT, Frequence.MENSUELLE, 8, null, null, null)))
-				.isEqualTo(new Estimation(CAPITAL, ProfilGestion.PRUDENT));
+				.isEqualTo(new Estimation(CAPITAL, ProfilGestion.PRUDENT, null));
 	}
 
 	@Test
-	@DisplayName("PER : âge réel (45 ans la veille de l'anniversaire), versement annuel compris")
+	@DisplayName("PER : âge réel (45 ans la veille de l'anniversaire) utilisé et renvoyé, versement annuel compris")
 	void per() {
 		when(per.estimer(45, 64, INITIAL, CENT, BigDecimal.TEN, ProfilGestion.PRUDENT)).thenReturn(CAPITAL);
 
 		assertThat(service.estimer("j", Produit.PER, new Demande(INITIAL, null, null, null, CENT, BigDecimal.TEN, 64)))
-				.isEqualTo(new Estimation(CAPITAL, ProfilGestion.PRUDENT));
+				.isEqualTo(new Estimation(CAPITAL, ProfilGestion.PRUDENT, 45));
 	}
 
 	@Test
