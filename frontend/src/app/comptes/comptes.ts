@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
+import type { TypeProduit } from '../patrimoine/patrimoine';
 
 export interface Compte {
   id: number;
@@ -10,6 +11,28 @@ export interface Compte {
   soldeCentimes: number | null;
   soldeMisAJourLe: string | null;
   premierVersementAttendu: boolean;
+}
+
+/** CU-709 : une carte de « Mes comptes » (montants en euros) ; montant null : illisible. */
+export interface CarteMesComptes {
+  type: TypeProduit;
+  id: string;
+  reference: string;
+  montant: number | null;
+  /** Compte courant seulement. */
+  statut: string | null;
+  /** Compte courant et Livret A. */
+  misAJourLe: string | null;
+  /** Assurance vie et PER. */
+  dateValeur: string | null;
+  enCoursInvestissement: number | null;
+  ouvertLe: string | null;
+}
+
+export interface VueMesComptes {
+  cartes: CarteMesComptes[];
+  livretAIndisponible: boolean;
+  contratsIndisponibles: boolean;
 }
 
 const LIBELLES_STATUT: Record<string, string> = { ACTIF: 'Actif', CLOTURE: 'Clôturé' };
@@ -87,6 +110,11 @@ export class ComptesService {
 
   mesComptes(): Observable<Compte[]> {
     return this.http.get<Compte[]>(this.url, { withCredentials: true });
+  }
+
+  /** CU-709 : GET /mes-comptes, comptes et contrats de la cliente connectée. */
+  comptesEtContrats(): Observable<VueMesComptes> {
+    return this.http.get<VueMesComptes>(`${apiBase('backend')}/mes-comptes`, { withCredentials: true });
   }
 
   consulter(id: string): Observable<Compte> {

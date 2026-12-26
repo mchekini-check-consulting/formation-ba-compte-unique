@@ -85,17 +85,20 @@ export const DECOUVERTES: Record<Categorie, { libelle: string; lien: string; que
 export const MESSAGE_INDISPONIBLE = 'Montant momentanément indisponible';
 export const TOTAL_INDISPONIBLE = 'Total momentanément indisponible';
 
-/** Ancre du produit dans /patrimoine : « ← Retour » de sa page y ramène (CU-359 règle 2). */
-export function ancre(p: ProduitPatrimoine): string {
+/** Ancre du produit dans /patrimoine ou /comptes : « ← Retour » de sa page y ramène (CU-359 règle 2, CU-709). */
+export function ancre(p: Pick<ProduitPatrimoine, 'type' | 'id'>): string {
   return `produit-${p.type}-${p.id}`.replace(/[^A-Za-z0-9_-]/g, '-');
 }
 
 /**
- * CU-359 : page de détail du produit, avec ?patrimoine=<ancre> pour le retour. Crédit : aucune page tant que
+ * CU-359 : page de détail du produit, avec ?patrimoine=<ancre> (ou ?comptes=<ancre>, CU-709) pour le retour. Crédit : aucune page tant que
  * l'échéancier (CU-372) n'existe pas (BA, 18/12/2026) : null.
  */
-export function lienDetail(p: ProduitPatrimoine): { lien: string[]; queryParams: Record<string, string> } | null {
-  const retour = { patrimoine: ancre(p) };
+export function lienDetail(
+  p: Pick<ProduitPatrimoine, 'type' | 'id'>,
+  liste: 'patrimoine' | 'comptes' = 'patrimoine',
+): { lien: string[]; queryParams: Record<string, string> } | null {
+  const retour: Record<string, string> = { [liste]: ancre(p) };
   switch (p.type) {
     case 'COMPTE_COURANT':
       return { lien: ['/comptes', p.id], queryParams: retour };
@@ -107,6 +110,13 @@ export function lienDetail(p: ProduitPatrimoine): { lien: string[]; queryParams:
     default:
       return null;
   }
+}
+
+/** Retour d'une page de produit : la liste affichée revient sur ce produit, qui reçoit le focus. */
+export function revenirAuProduit(document: Document, fragment: string | null): void {
+  const produit = fragment ? document.getElementById(fragment) : null;
+  produit?.scrollIntoView?.({ block: 'center' });
+  produit?.querySelector<HTMLElement>('a')?.focus({ preventScroll: true });
 }
 
 export function libelleLien(p: ProduitPatrimoine): string {

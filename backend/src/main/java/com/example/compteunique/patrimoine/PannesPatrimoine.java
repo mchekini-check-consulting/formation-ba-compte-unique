@@ -14,8 +14,8 @@ import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.recette.JournalRecette;
 
 /**
- * CU-354 (outil de recette) : rend une source de Mon patrimoine indisponible pour une cliente (compte courant, Livret A,
- * placements, crédits), pour recetter « Montant momentanément indisponible » et « Total momentanément indisponible ».
+ * CU-354 (outil de recette) : rend une source de Mon patrimoine et de Mes comptes indisponible pour une cliente (compte
+ * courant, Livret A, placements, crédits) ou, CU-709, un seul de ses contrats, pour recetter « Montant momentanément indisponible » et « Total momentanément indisponible ».
  * Local, dev et qualif seulement (PANNES_SIMULEES) ; gardée en mémoire jusqu'à son annulation ou au redémarrage du
  * serveur, rien en base. Chaque changement est écrit au journal de recette.
  */
@@ -30,12 +30,13 @@ public class PannesPatrimoine {
 
 		private static final long serialVersionUID = 1L;
 
-		SourceIndisponible(Categorie source) {
+		SourceIndisponible(Object source) {
 			super("source " + source + " indisponible (panne simulée)");
 		}
 	}
 
 	private final Map<UUID, Set<Categorie>> pannes = new ConcurrentHashMap<>();
+	private final Map<UUID, Set<String>> contratsEnPanne = new ConcurrentHashMap<>();
 	private final CompteService comptes;
 	private final JournalRecette journal;
 	private final boolean active;
@@ -73,6 +74,30 @@ public class PannesPatrimoine {
 	void verifier(UUID customerId, Categorie source) {
 		if (sources(customerId).contains(source)) {
 			throw new SourceIndisponible(source);
+		}
+	}
+
+	/** CU-709 : contrats en panne pour la cliente. */
+	public Set<String> contrats(UUID customerId) {
+		return active ? Set.copyOf(contratsEnPanne.getOrDefault(customerId, Set.of())) : Set.of();
+	}
+
+	/** CU-709, page de test : met en panne ou rétablit un contrat de la cliente (journal de recette). */
+	public void choisirContrat(UUID customerId, String numeroContrat, boolean enPanne) {
+		if (!active) {
+			return;
+		}
+		Set<String> avant = contratsEnPanne.computeIfAbsent(customerId, c -> ConcurrentHashMap.newKeySet());
+		if (enPanne ? avant.add(numeroContrat) : avant.remove(numeroContrat)) {
+			journal.enregistrer(PAGE, "Contrat " + numeroContrat + " de la cliente "
+					+ comptes.identifiantMasque(customerId), etat(!enPanne), etat(enPanne));
+		}
+	}
+
+	/** Lecture d'un contrat : erreur s'il est en panne pour la cliente. */
+	void verifierContrat(UUID customerId, String numeroContrat) {
+		if (contrats(customerId).contains(numeroContrat)) {
+			throw new SourceIndisponible("CONTRAT");
 		}
 	}
 

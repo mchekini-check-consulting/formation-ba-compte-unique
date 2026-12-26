@@ -20,11 +20,14 @@ import com.example.compteunique.credit.CreditsCliente.StatutCredit;
 import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.fonctionnalites.Fonctionnalites;
 import com.example.compteunique.livreta.MonLivretAService;
+import com.example.compteunique.livreta.MonLivretAService.MonLivretA;
 import com.example.compteunique.logging.Loggable;
 import com.example.compteunique.ordres.OrdresService;
+import com.example.compteunique.ordres.OrdresService.VersementEnCours;
 import com.example.compteunique.patrimoine.CalculPatrimoine.Part;
 import com.example.compteunique.patrimoine.CalculPatrimoine.Totaux;
 import com.example.compteunique.suivi.SuiviEpargne;
+import com.example.compteunique.suivi.SuiviEpargne.Valorisation;
 
 /**
  * CU-356, CU-358, CU-364 : Mon patrimoine de la cliente connectée, aux valeurs du moment (aucun calcul de nuit, rien en
@@ -94,7 +97,7 @@ public class Patrimoine {
 		List<Rubrique> rubriques = List.of(
 				rubrique(Categorie.COMPTE_COURANT, cliente, () -> mesComptes.stream().map(Patrimoine::compte).toList()),
 				rubrique(Categorie.EPARGNE, cliente, () -> livretA(jetonSession)),
-				rubrique(Categorie.PLACEMENTS, cliente, () -> placements(jetonSession)),
+				rubrique(Categorie.PLACEMENTS, cliente, () -> placements(jetonSession, cliente)),
 				rubrique(Categorie.CREDITS, cliente, () -> credits(cliente)));
 		return new Vue(rubriques, CalculPatrimoine.totaux(rubriques), CalculPatrimoine.repartition(rubriques));
 	}
@@ -116,25 +119,34 @@ public class Patrimoine {
 	}
 
 	/** Solde affiché par la page du compte ; un solde que la page refuse d'afficher rend la rubrique indisponible. */
-	private static Produit compte(Compte c) {
+	static Produit compte(Compte c) {
 		long centimes = c.getSoldeAffichable().orElseThrow(() -> new IllegalStateException("solde non affichable"));
 		return Produit.simple(TypeProduit.COMPTE_COURANT, String.valueOf(c.getId()), c.getIbanMasque(),
 				BigDecimal.valueOf(centimes, 2));
 	}
 
 	private List<Produit> livretA(String jetonSession) {
-		return livret.lire(jetonSession).map(l -> Produit.simple(TypeProduit.LIVRET_A, l.numero(), l.numero(),
-				BigDecimal.valueOf(l.soldeCentimes(), 2))).stream().toList();
+		return livret.lire(jetonSession).map(Patrimoine::livretA).stream().toList();
 	}
 
-	private List<Produit> placements(String jetonSession) {
+	static Produit livretA(MonLivretA l) {
+		return Produit.simple(TypeProduit.LIVRET_A, l.numero(), l.numero(), BigDecimal.valueOf(l.soldeCentimes(), 2));
+	}
+
+	private List<Produit> placements(String jetonSession, UUID cliente) {
 		return suivi.valorisations(jetonSession).stream().map(v -> {
-			BigDecimal enCours = Arrondi.euros(ordres.versementsEnCours(v.numeroContrat()).stream()
-					.map(OrdresService.VersementEnCours::montant).reduce(BigDecimal.ZERO, BigDecimal::add));
-			return new Produit(TypeProduit.valueOf(v.produit().name()), v.numeroContrat(), v.numeroContrat(),
-					v.total(), v.dateValorisation(), enCours.signum() == 0 ? null : enCours, null, null, null, null,
-					v.ouvertLe().toLocalDate());
+			pannes.verifierContrat(cliente, v.numeroContrat());
+			return placement(v, ordres.versementsEnCours(v.numeroContrat()));
 		}).toList();
+	}
+
+	/** Contrat à la valeur de /suivi, avec ses versements débités pas encore exécutés (aussi pour Mes comptes, CU-709). */
+	static Produit placement(Valorisation v, List<VersementEnCours> versements) {
+		BigDecimal enCours = Arrondi
+				.euros(versements.stream().map(VersementEnCours::montant).reduce(BigDecimal.ZERO, BigDecimal::add));
+		return new Produit(TypeProduit.valueOf(v.produit().name()), v.numeroContrat(), v.numeroContrat(), v.total(),
+				v.dateValorisation(), enCours.signum() == 0 ? null : enCours, null, null, null, null,
+				v.ouvertLe().toLocalDate());
 	}
 
 	private List<Produit> credits(UUID cliente) {

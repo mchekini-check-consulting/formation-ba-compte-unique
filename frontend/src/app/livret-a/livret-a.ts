@@ -98,6 +98,8 @@ export interface VirementLivretA {
 
 /** CU-37 : erreur de lecture, aucune valeur affichée. */
 export const SOLDE_INDISPONIBLE = 'Votre solde est momentanément indisponible';
+/** CU-709, CU-710 : Livret A illisible ; on ne sait pas si la cliente en a un. */
+export const LIVRET_A_INDISPONIBLE = 'Les informations du Livret A sont momentanément indisponibles.';
 
 /** CU-297 : point d'entrée de l'ouverture (espace client ou site public). */
 export type CanalOuverture = 'ESPACE_CLIENT' | 'SITE';

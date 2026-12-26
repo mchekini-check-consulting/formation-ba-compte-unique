@@ -100,7 +100,7 @@ export const GROUPES: { parcours: string; ancre: string; groupes: Groupe[] }[] =
       <app-scenario-societe />
       <h2 id="panne-versement">Erreur inattendue au prochain versement libre (CU-543)</h2>
       <app-panne-versement />
-      <h2 id="panne-patrimoine">Source indisponible dans Mon patrimoine (CU-354)</h2>
+      <h2 id="panne-patrimoine">Source ou contrat indisponible dans Mon patrimoine et Mes comptes (CU-354, CU-709)</h2>
       <app-panne-patrimoine />
       <h2 id="antivirus-documents">Antivirus des documents du prêt immobilier (CU-619)</h2>
       <app-antivirus-documents />

@@ -1,5 +1,5 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
-import { ActivatedRoute, ActivatedRouteSnapshot, NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ActivatedRoute, ActivatedRouteSnapshot, NavigationEnd, ParamMap, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { filter, skip } from 'rxjs';
 import { BoutonFonctionnalite } from '../fonctionnalites/bouton-fonctionnalite';
@@ -67,13 +67,19 @@ export const MENU: RubriqueMenu[] = [
   },
 ];
 
+/** Listes de produits où « ← Retour » ramène, par paramètre d'adresse. */
+const LISTES: Record<string, EntreeMenu> = {
+  patrimoine: { libelle: 'Mon patrimoine', lien: '/patrimoine' },
+  comptes: { libelle: 'Mes comptes', lien: '/comptes' },
+};
+
 /**
- * CU-359 règle 2 : page d'un produit ouverte depuis Mon patrimoine (?patrimoine=<ancre du produit>) : « ← Retour » et
- * le fil d'Ariane ramènent à /patrimoine, sur ce produit.
+ * CU-359 règle 2, CU-709 : page d'un produit ouverte depuis Mon patrimoine (?patrimoine=<ancre du produit>) ou Mes
+ * comptes (?comptes=<ancre>) : « ← Retour » et le fil d'Ariane ramènent à cette liste, sur ce produit.
  */
-export function depuisPatrimoine(ariane: Ariane | null, ancre: string | null): Ariane | null {
-  const patrimoine = { libelle: 'Mon patrimoine', lien: '/patrimoine' };
-  return ariane && ancre ? { ...ariane, parent: patrimoine, retour: { ...patrimoine, fragment: ancre } } : ariane;
+export function depuisListe(ariane: Ariane | null, parametres: ParamMap | undefined): Ariane | null {
+  const liste = Object.keys(LISTES).find((l) => parametres?.get(l));
+  return ariane && liste ? { ...ariane, parent: LISTES[liste], retour: { ...LISTES[liste], fragment: parametres!.get(liste)! } } : ariane;
 }
 
 /** CU-354 : avec FONCTIONNALITE_PATRIMOINE, « Mon patrimoine » mène à la page /patrimoine (sinon : rubrique de l'accueil). */
@@ -248,7 +254,7 @@ export class GabaritEspace {
     while (page?.firstChild) {
       page = page.firstChild;
     }
-    this.ariane.set(depuisPatrimoine((page?.data['ariane'] as Ariane | undefined) ?? null, page?.queryParamMap.get('patrimoine') ?? null));
+    this.ariane.set(depuisListe((page?.data['ariane'] as Ariane | undefined) ?? null, page?.queryParamMap));
     this.chemin.set('/' + (page?.pathFromRoot ?? []).flatMap((r) => r.url.map((s) => s.path)).join('/'));
     this.produit.set(page?.queryParamMap.get('produit') ?? null);
   }

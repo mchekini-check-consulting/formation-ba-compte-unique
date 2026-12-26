@@ -221,6 +221,12 @@ export interface VersementReparti {
   repartition: { codeIsin: string; montant: number }[];
 }
 
+/** CU-354, CU-709 : sources et contrats en panne pour une cliente. */
+export interface PannesPatrimoine {
+  sources: string[];
+  contrats: { produit: 'PER' | 'AV'; numeroContrat: string; enPanne: boolean }[];
+}
+
 @Injectable({ providedIn: 'root' })
 export class RecetteService {
   private readonly http = inject(HttpClient);
@@ -326,12 +332,17 @@ export class RecetteService {
   }
 
   /** CU-354 : sources de Mon patrimoine en panne pour la cliente (local, dev, qualif). */
-  pannesPatrimoine(identifiant: string): Observable<{ sources: string[] }> {
-    return this.http.get<{ sources: string[] }>(`${this.base}/panne-patrimoine`, { params: { identifiant } });
+  pannesPatrimoine(identifiant: string): Observable<PannesPatrimoine> {
+    return this.http.get<PannesPatrimoine>(`${this.base}/panne-patrimoine`, { params: { identifiant } });
   }
 
-  choisirPannePatrimoine(identifiant: string, source: string, enPanne: boolean): Observable<{ sources: string[] }> {
-    return this.http.put<{ sources: string[] }>(`${this.base}/panne-patrimoine`, { identifiant, source, enPanne });
+  choisirPannePatrimoine(identifiant: string, source: string, enPanne: boolean): Observable<PannesPatrimoine> {
+    return this.http.put<PannesPatrimoine>(`${this.base}/panne-patrimoine`, { identifiant, source, enPanne });
+  }
+
+  /** CU-709 : un seul contrat de la cliente en panne. */
+  choisirPanneContrat(identifiant: string, numeroContrat: string, enPanne: boolean): Observable<PannesPatrimoine> {
+    return this.http.put<PannesPatrimoine>(`${this.base}/panne-patrimoine/contrat`, { identifiant, numeroContrat, enPanne });
   }
 
   /** CU-619 : appels avec la session (PO, 24/12/2026). */

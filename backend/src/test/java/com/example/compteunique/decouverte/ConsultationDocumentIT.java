@@ -29,6 +29,9 @@ class ConsultationDocumentIT {
 	@Autowired
 	private ConsultationDocumentRepository consultations;
 
+	@Autowired
+	private DocumentsProduits documents;
+
 	@Test
 	void lesOuverturesEtLaCaseCocheeSontConserveesEnBase() {
 		UUID cliente = UUID.randomUUID();
@@ -37,8 +40,8 @@ class ConsultationDocumentIT {
 		ConsultationDocument derniere = consultations
 				.save(new ConsultationDocument(cliente, Produit.PER, Document.DIC, "DIC-PER-2026-11", le.plusMinutes(1)));
 
-		assertThat(consultations.existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNull(cliente,
-				Produit.PER, Document.DIC, "DIC-PER-2026-11")).isFalse();
+		assertThat(consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNullOrderByCocheLeDesc(cliente,
+				Produit.PER, Document.DIC, "DIC-PER-2026-11")).isEmpty();
 
 		derniere.cocher(le.plusMinutes(2));
 		consultations.save(derniere);
@@ -48,11 +51,22 @@ class ConsultationDocumentIT {
 					assertThat(c.getOuvertLe().toInstant()).isEqualTo(le.plusMinutes(1).toInstant());
 					assertThat(c.getCocheLe().toInstant()).isEqualTo(le.plusMinutes(2).toInstant());
 				});
-		assertThat(consultations.existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNull(cliente,
-				Produit.PER, Document.DIC, "DIC-PER-2026-11")).isTrue();
+		assertThat(consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNullOrderByCocheLeDesc(cliente,
+				Produit.PER, Document.DIC, "DIC-PER-2026-11")).get().satisfies(
+						c -> assertThat(c.getCocheLe().toInstant()).isEqualTo(le.plusMinutes(2).toInstant()));
+		// CU-711 : case enregistrée deux fois, la date la plus récente ; lecture servie à un contrat (CU-705) : à relire.
+		ConsultationDocument autre = new ConsultationDocument(cliente, Produit.PER, Document.DIC, "DIC-PER-2026-11", le);
+		autre.cocher(le.plusDays(1));
+		consultations.save(autre);
+		assertThat(consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNullOrderByCocheLeDesc(cliente,
+				Produit.PER, Document.DIC, "DIC-PER-2026-11")).get().satisfies(
+						c -> assertThat(c.getCocheLe().toInstant()).isEqualTo(le.plusDays(1).toInstant()));
+		documents.servir(cliente, Produit.PER, 1L);
+		assertThat(consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNullOrderByCocheLeDesc(cliente,
+				Produit.PER, Document.DIC, "DIC-PER-2026-11")).isEmpty();
 		// Une autre version du document n'est pas lue.
-		assertThat(consultations.existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNull(cliente,
-				Produit.PER, Document.DIC, "DIC-PER-2027-01")).isFalse();
+		assertThat(consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNullOrderByCocheLeDesc(cliente,
+				Produit.PER, Document.DIC, "DIC-PER-2027-01")).isEmpty();
 	}
 
 }

@@ -119,10 +119,15 @@ export const PRESENTATIONS: Record<Produit, Presentation> = {
                   data-test="case"
                   [checked]="d.lu"
                   [disabled]="!d.ouvert || d.lu || envoi()"
+                  [attr.aria-describedby]="d.luLe ? 'lu-' + d.code : null"
                   (change)="cocher(d.code, $event)"
                 />
                 J'ai pris connaissance {{ d.code === 'DIC' ? 'du document d’informations clés' : 'de la fiche produit' }}
               </label>
+              @if (d.luLe) {
+                <!-- CU-711 : la case a été cochée par la cliente, ce jour-là (heure de Paris). -->
+                <p class="lu" [id]="'lu-' + d.code" data-test="lu-le">Lu le {{ jourDeParis(d.luLe) }}</p>
+              }
               }
             </section>
           }
@@ -150,6 +155,7 @@ export const PRESENTATIONS: Record<Produit, Presentation> = {
     .contenu { margin: 0; padding: 12px; border-radius: 10px; background: #f4f6fa; }
     .case { display: flex; gap: 8px; align-items: center; font-weight: 700; }
     .case.inactive { color: #98a2b3; }
+    .lu { margin: 0; font-size: 14px; color: #5d6887; }
   `,
 })
 export class DecouvertePage {
@@ -173,6 +179,10 @@ export class DecouvertePage {
   protected readonly envoi = signal(false);
   /** PO 28/11 : souscription refusée par le serveur faute de documents lus : le message suit la cliente ici. */
   protected readonly erreur = signal<string>((typeof history !== 'undefined' && history.state?.refus) || '');
+
+  protected jourDeParis(iso: string): string {
+    return new Date(iso).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris' });
+  }
 
   constructor() {
     if (this.lecture) {

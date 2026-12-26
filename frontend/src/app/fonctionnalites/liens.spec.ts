@@ -8,14 +8,15 @@ import { PAGES_PUBLIQUES, routes } from '../app.routes';
 import { FONCTIONNALITES, Fonctionnalite } from './fonctionnalites';
 
 // Lot 3 (PO, 27/11/2026) : test automatique des liens, dans la chaîne d'intégration (un échec bloque la fusion).
-// Il échoue si un bouton « Disponible » ne mène à aucune page (renvoi par défaut vers l'accueil), si une page de la
+// Il échoue si un bouton « Disponible » ne mène à aucune page (« Cette page n'existe pas », CU-711), si une page de la
 // cliente n'est reliée à aucun bouton du menu, ou si un bouton reste « Bientôt » alors que sa fonctionnalité est livrée.
 
 const ESPACE = routes.find((r) => r.children)!;
-const PAGES_CLIENTE = ESPACE.children!.map((r) => r.path!);
-const DEFINIES = [...PAGES_PUBLIQUES, ...ESPACE.children!].map((r: Route) => r.path!);
+// CU-711 : « ** » est l'adresse inconnue, pas une page.
+const PAGES_CLIENTE = ESPACE.children!.map((r) => r.path!).filter((p) => p !== '**');
+const DEFINIES = [...PAGES_PUBLIQUES.map((r: Route) => r.path!), ...PAGES_CLIENTE];
 
-/** Une adresse mène à une page définie (et non au renvoi par défaut « ** »). */
+/** Une adresse mène à une page définie (et non à « Cette page n'existe pas »). */
 function pageDefinie(adresse: string): boolean {
   const chemin = adresse.split(/[?#]/)[0].replace(/^\//, '');
   return DEFINIES.some((p) => p === chemin || new RegExp(`^${p.replace(/:[^/]+/g, '[^/]+')}$`).test(chemin));

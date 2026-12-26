@@ -44,6 +44,7 @@ describe('CU-579 : « Verser », la page suit le contrat de l’adresse', () => 
   async function auChoix() {
     const o = await ouvrir('versement-libre', '/versement-libre');
     const listeContrats = async () => {
+      o.http.expectOne('/api/backend/livret-a/mon-livret').flush(null, { status: 404, statusText: 'Not Found' });
       o.http.expectOne('/api/backend/gestion/contrats').flush(CONTRATS);
       await o.rafraichir();
     };

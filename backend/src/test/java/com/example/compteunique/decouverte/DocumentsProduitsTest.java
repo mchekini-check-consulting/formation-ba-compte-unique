@@ -60,8 +60,11 @@ class DocumentsProduitsTest {
 		});
 		when(consultations.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndServieLeIsNullOrderByIdDesc(any(), any(),
 				any(), any())).thenAnswer(appel -> lignes(appel.getArguments()).reduce((a, b) -> b));
-		when(consultations.existsByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNull(any(), any(),
-				any(), any())).thenAnswer(appel -> lignes(appel.getArguments()).anyMatch(c -> c.getCocheLe() != null));
+		when(consultations
+				.findFirstByCustomerIdAndProduitAndDocumentAndVersionDocumentAndCocheLeIsNotNullAndServieLeIsNullOrderByCocheLeDesc(
+						any(), any(), any(), any())).thenAnswer(appel -> lignes(appel.getArguments())
+								.filter(c -> c.getCocheLe() != null)
+								.max(java.util.Comparator.comparing(ConsultationDocument::getCocheLe)));
 	}
 
 	private Stream<ConsultationDocument> lignes(Object[] critere) {
@@ -104,6 +107,7 @@ class DocumentsProduitsTest {
 				assertThat(d.contenu()).isNotBlank();
 				assertThat(d.ouvert()).isFalse();
 				assertThat(d.lu()).isFalse();
+				assertThat(d.luLe()).isNull();
 			});
 			assertThat(etat.peutContinuer()).isFalse();
 		}
@@ -165,6 +169,9 @@ class DocumentsProduitsTest {
 		Etat etat = ouvrir(Produit.PER, Document.DIC);
 
 		assertThat(document(etat, Document.DIC).lu()).isTrue();
+		assertThat(document(etat, Document.DIC).luLe()).as("CU-711 : date de la case cochée")
+				.isEqualTo(LE.toOffsetDateTime());
+		assertThat(document(etat, Document.FICHE_PRODUIT).luLe()).isNull();
 		assertThat(base).hasSize(2);
 		assertThat(base.get(1).getCocheLe()).isNull();
 	}

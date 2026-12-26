@@ -538,6 +538,8 @@ class SuiviEpargneTest {
 		versement(UC, "10", "100.00", "1000.00", VEILLE);
 		ordres.vl(UC, JOUR, "110.00");
 
+		assertThat(suivi.valorisation(gestion.contrats("jeton").get(0))).as("CU-709 : même valeur lue seule")
+				.isEqualTo(suivi.valorisations("jeton").get(0));
 		assertThat(suivi.valorisations("jeton")).singleElement().satisfies(v -> {
 			assertThat(v.numeroContrat()).isEqualTo(CONTRAT);
 			assertThat(v.produit()).isEqualTo(Produit.AV);
