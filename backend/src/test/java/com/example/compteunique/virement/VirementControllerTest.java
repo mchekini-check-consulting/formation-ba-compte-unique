@@ -21,7 +21,8 @@ import com.example.compteunique.virement.VirementService.Recapitulatif;
 class VirementControllerTest {
 
 	private final VirementService service = mock(VirementService.class);
-	private final VirementController controller = new VirementController(service);
+	private final DemandesVirement demandes = mock(DemandesVirement.class);
+	private final VirementController controller = new VirementController(service, demandes);
 	private final RefusBanqueTestController bouchon = new RefusBanqueTestController(service, mock(CompteService.class),
 			mock(JournalRecette.class));
 
@@ -56,6 +57,32 @@ class VirementControllerTest {
 		assertEquals(new Refus("Code expiré", true), reponse.getBody());
 		assertEquals(HttpStatus.UNAUTHORIZED, controller.nonConnectee().getStatusCode());
 		assertEquals(new Refus(VirementController.SANS_COMPTE, true), controller.sansCompte().getBody());
+	}
+
+	@Test
+	void unSeuilAtteintDitSiUneDemandeEstPossible() {
+		SeuilAtteint atteint = new SeuilAtteint(HttpStatus.UNPROCESSABLE_CONTENT, SeuilAtteint.Seuil.JOUR, 1_800_000,
+				1_000_000, false);
+		when(demandes.depotPossible()).thenReturn(true, false);
+
+		assertEquals(new VirementController.RefusSeuil(atteint.getMessage(), false, SeuilAtteint.Seuil.JOUR, 1_800_000,
+				1_000_000, true, null, false), controller.seuil(atteint).getBody());
+		assertEquals(JustificatifsVirement.DEPOT_IMPOSSIBLE, controller.seuil(atteint).getBody().messageDepot());
+	}
+
+	@Test
+	void lesDemandesSontTransmisesAuService() {
+		DemandesVirement.Vue vue = mock(DemandesVirement.Vue.class);
+		when(demandes.lister("jeton")).thenReturn(java.util.List.of(vue));
+		when(demandes.creer("jeton", "cle", 8L, "22900", "Voiture", "Achat", null)).thenReturn(vue);
+		when(demandes.annuler("jeton", 3L, DemandeVirement.Statut.BLOQUE)).thenReturn(vue);
+
+		assertEquals(java.util.List.of(vue), controller.demandes("jeton"));
+		assertEquals(vue, controller.demander("jeton", "cle", 8L, "22900", "Voiture", "Achat", null));
+		assertEquals(vue, controller.annuler("jeton", 3L,
+				new VirementController.Annulation(DemandeVirement.Statut.BLOQUE)));
+		controller.envoyerCode("jeton", 3L);
+		verify(demandes).envoyerCode("jeton", 3L);
 	}
 
 	@Test

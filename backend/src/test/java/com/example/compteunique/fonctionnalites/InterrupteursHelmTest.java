@@ -47,7 +47,9 @@ class InterrupteursHelmTest {
 			// AV-14 (CU-343) / PER-33 (CU-620) : page /beneficiaires-deces (PO, 23/12/2026), activée en dev seulement.
 			"FONCTIONNALITE_BENEFICIAIRES_DECES",
 			// CU-600 : page /dossier-pret-immobilier (PO, 24/12/2026), activée en dev seulement.
-			"FONCTIONNALITE_DEMANDE_CREDIT_IMMO");
+			"FONCTIONNALITE_DEMANDE_CREDIT_IMMO",
+				// CU-707 : gros virements, page /virement (PO, 26/12/2026), activé en dev et qualif.
+				"FONCTIONNALITE_GROS_VIREMENTS");
 
 	private static final Pattern INTERRUPTEUR = Pattern
 			.compile("- key: (FONCTIONNALITE_[A-Z_]+)\\s*\\n\\s*value: ([^\\n]+)");
@@ -63,11 +65,11 @@ class InterrupteursHelmTest {
 	}
 
 	@Test
-	@DisplayName("helm.yaml : 31 interrupteurs ; seuls ceux des fonctionnalités livrées peuvent être activés")
+	@DisplayName("helm.yaml : 32 interrupteurs ; seuls ceux des fonctionnalités livrées peuvent être activés")
 	void aucunBoutonBientotActive() throws IOException {
 		Map<String, String> valeurs = interrupteurs();
 
-		assertThat(valeurs).hasSize(31);
+		assertThat(valeurs).hasSize(32);
 		valeurs.forEach((cle, valeur) -> {
 			if (!LIVREES.contains(cle)) {
 				assertThat(valeur).as(cle + " : fonctionnalité sans page, interrupteur à laisser à \"false\"")
@@ -105,6 +107,15 @@ class InterrupteursHelmTest {
 				.isEqualTo("{dev: \"true\", qualif: \"false\", preprod: \"false\", prod: \"false\"}");
 		assertThat(Files.readString(Path.of("src", "main", "resources", "application.yaml")))
 				.contains("demande-credit-immo: ${FONCTIONNALITE_DEMANDE_CREDIT_IMMO:false}");
+	}
+
+	@Test
+	@DisplayName("CU-707 : gros virements activés en dev et qualif, désactivés en preprod et prod et par défaut dans l'application")
+	void grosVirementsHorsPreprodEtProd() throws IOException {
+		assertThat(interrupteurs().get("FONCTIONNALITE_GROS_VIREMENTS"))
+				.isEqualTo("{dev: \"true\", qualif: \"true\", preprod: \"false\", prod: \"false\"}");
+		assertThat(Files.readString(Path.of("src", "main", "resources", "application.yaml")))
+				.contains("gros-virements: ${FONCTIONNALITE_GROS_VIREMENTS:false}");
 	}
 
 	@Test

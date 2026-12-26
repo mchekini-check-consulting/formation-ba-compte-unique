@@ -27,7 +27,7 @@ public class ProtectionFonctionsDeTest implements EnvironmentPostProcessor {
 			"app.test.catalogue-simule",
 			"app.test.evenements-simules", "app.test.ordres-simules", "app.test.execution-simulee",
 			"app.test.registre-simule", "app.test.pannes-simulees", "app.messages.capture",
-			"app.fonctionnalites.outils-test");
+			"app.fonctionnalites.outils-test", "app.fonctionnalites.gros-virements");
 
 	private static final Pattern AUTORISES = Pattern.compile("(^|-)(local|dev|qualif|test)$");
 

@@ -150,6 +150,9 @@
 						<ANTIVIRUS_SIMULE>true</ANTIVIRUS_SIMULE>
 						<DOCUMENTS_CLE_TEST>cle-de-test-publique-documents-fictifs-seulement</DOCUMENTS_CLE_TEST>
 						<DOCUMENTS_LIMITE_TOTALE_MO>500</DOCUMENTS_LIMITE_TOTALE_MO>
+						<!-- CU-707 : justificatifs des gros virements -->
+						<DOCUMENTS_LIMITE_VIREMENTS_MO>100</DOCUMENTS_LIMITE_VIREMENTS_MO>
+						<FONCTIONNALITE_GROS_VIREMENTS>true</FONCTIONNALITE_GROS_VIREMENTS>
 					</environmentVariables>
 				</configuration>
 			</plugin>

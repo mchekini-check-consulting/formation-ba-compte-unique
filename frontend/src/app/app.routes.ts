@@ -71,6 +71,8 @@ export const PAGES_PUBLIQUES: Routes = ([
   { path: 'test/contrats', loadComponent: () => import('./outils-test/contrats-test').then((m) => m.ContratsTest) },
   // D4 : choix des bouchons et simulations sortis des parcours de la cliente (ouverture de compte, Livret A, virements).
   { path: 'test/scenarios', loadComponent: () => import('./outils-test/scenarios-test').then((m) => m.ScenariosTest) },
+  // CU-707 : réponse du conseiller aux gros virements ; absente en preprod et prod (404 du backend).
+  { path: 'test/virements-a-valider', loadComponent: () => import('./outils-test/virements-a-valider-test').then((m) => m.VirementsAValiderTest) },
   { path: 'test/livret-a', loadComponent: () => import('./outils-test/livret-a-test').then((m) => m.LivretATest) },
   { path: 'test/virements', loadComponent: () => import('./outils-test/virements-test-page').then((m) => m.VirementsTestPage) },
   // Lot 3 : état des interrupteurs de fonctionnalités et accès aux outils de test.

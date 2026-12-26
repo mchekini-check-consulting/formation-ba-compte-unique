@@ -68,7 +68,31 @@ public class Virement {
 	@Column(name = "codes_faux", nullable = false)
 	private int codesFaux;
 
+	/** CU-707 : demande autorisée par le conseiller, sinon vide. */
+	@Column(name = "demande_id", updatable = false)
+	private Long demandeId;
+
+	/** CU-707 : virement passé ajouté par un outil de recette, sans mouvement ni effet sur le solde. */
+	@Column(nullable = false, updatable = false)
+	private boolean fictif;
+
 	protected Virement() {
+	}
+
+	/** CU-707 : virement autorisé, avec le bénéficiaire, le montant et le libellé de la demande. */
+	static Virement autorise(DemandeVirement demande, Long compteId, Beneficiaire beneficiaire, String codeHache,
+			OffsetDateTime creeLe) {
+		Virement virement = new Virement(compteId, beneficiaire, demande.getMontantCentimes(), demande.getLibelle(), codeHache,
+				creeLe);
+		virement.demandeId = demande.getId();
+		return virement;
+	}
+
+	static Virement fictif(Long compteId, Beneficiaire beneficiaire, long montantCentimes, OffsetDateTime le) {
+		Virement virement = new Virement(compteId, beneficiaire, montantCentimes, "Virement fictif", "fictif", le);
+		virement.fictif = true;
+		virement.executer(le);
+		return virement;
 	}
 
 	Virement(Long compteId, Beneficiaire beneficiaire, long montantCentimes, String libelle, String codeHache,
@@ -162,6 +186,14 @@ public class Virement {
 
 	public OffsetDateTime getCodeEnvoyeLe() {
 		return codeEnvoyeLe;
+	}
+
+	public Long getDemandeId() {
+		return demandeId;
+	}
+
+	public boolean isFictif() {
+		return fictif;
 	}
 
 	public int getCodesFaux() {

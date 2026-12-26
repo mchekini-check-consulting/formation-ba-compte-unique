@@ -4,8 +4,11 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,13 +27,14 @@ import com.example.compteunique.compte.CompteRepository;
 import com.example.compteunique.compte.CompteService;
 import com.example.compteunique.compte.Mouvement;
 import com.example.compteunique.compte.MouvementRepository;
+import com.example.compteunique.datemetier.DateMetier;
 import com.example.compteunique.dossier.DossierRepository;
 import com.example.compteunique.logging.Activite;
 import com.example.compteunique.logging.LogMetier;
 import com.example.compteunique.logging.Loggable;
 
 // CU-147 (US-21) : virement depuis le compte courant de la cliente vers un de ses bénéficiaires actifs (CU-146).
-// 1. preparer : contrôles (compte clôturé, bénéficiaire, montant, libellé, plafond, premier virement, solde), puis
+// 1. preparer : contrôles (compte clôturé, bénéficiaire, montant, libellé, premier virement, solde, seuils CU-707), puis
 //    code SMS ; rien n'est débité.
 // 2. signer : avec le bon code dans les 5 minutes, compte verrouillé, solde contrôlé à nouveau (deux virements
 //    simultanés : un seul passe), débit, mouvement du jour et statut « exécuté ».
@@ -38,6 +42,8 @@ import com.example.compteunique.logging.Loggable;
 // CU-250 : bénéficiaire dont l'IBAN est un compte de la banque (virement interne) : à la signature, dans la même
 //    transaction, son compte est crédité avec un mouvement « virement reçu » au nom de l'émettrice ; compte
 //    clôturé : virement refusé (AC04), émettrice recréditée, compte du bénéficiaire inchangé.
+// CU-707 : un seuil atteint à la préparation ou à la signature arrête le virement ; la cliente envoie une demande à son
+//    conseiller (DemandesVirement). Une fois autorisé, le virement se signe comme les autres, une seule fois.
 // Pas de découvert : le solde ne devient jamais négatif. Jamais d'IBAN, de nom, de libellé ni de code dans les logs.
 @Service
 @Loggable
@@ -51,14 +57,19 @@ public class VirementService {
 	static final String IBAN_DE_TEST = "Ce compte n’a pas pu être trouvé. Vérifiez l’IBAN.";
 	static final String MONTANT_INVALIDE = "Montant invalide";
 	static final String LIBELLE_TROP_LONG = "Libellé trop long";
-	static final String PLAFOND_DEPASSE = "Montant supérieur au plafond de virement";
 	static final String PREMIER_VIREMENT = "Premier virement vers ce bénéficiaire : montant limité à 500 €";
 	static final String SOLDE_INSUFFISANT = "Solde insuffisant";
 	static final String CODE_ENVOYE = "Un code à 6 chiffres vous a été envoyé par SMS. Il est valable 5 minutes.";
 	static final String CODE_INCORRECT = "Code incorrect";
 	static final String VIREMENT_ANNULE = "Code incorrect. Après trois codes incorrects, le virement est annulé.";
 	static final String TROIS_CODES_FAUX = "Trois codes incorrects";
+	static final String SEUIL_ATTEINT = "Accord du conseiller nécessaire";
 	static final String CODE_EXPIRE = "Code expiré";
+	/** CU-707 : l'autorisation du conseiller reste valable. */
+	static final Duration ATTENTE_CODES_FAUX = Duration.ofMinutes(30);
+	static final String CODES_BLOQUES = "Trois codes incorrects : votre virement n'est pas parti. L'accord de votre conseiller "
+			+ "reste valable. Vous pourrez demander un nouveau code dans 30 minutes.";
+	static final String DEMANDE_NON_AUTORISEE = "Cette demande n'est plus autorisée. Rechargez la page.";
 	static final String VIREMENT_EXECUTE = "Virement exécuté : votre solde a été mis à jour.";
 	static final String LIBELLE_PAR_DEFAUT = "Virement";
 	static final String NON_EXECUTE = "Seul un virement exécuté peut être refusé par la banque destinataire";
@@ -68,13 +79,16 @@ public class VirementService {
 	static final String REFUSE_BENEFICIAIRE_CLOTURE = "Virement refusé : le compte du bénéficiaire est clôturé (AC04). "
 			+ "Le montant a été recrédité.";
 
+	private static final DateTimeFormatter HEURE = DateTimeFormatter.ofPattern("HH 'h' mm", Locale.FRANCE);
+
 	/** CU-543 (PO 09/12/2026) : code lisible de chaque refus, pour le champ motif de la ligne « virement refusé ». */
 	private static final Map<String, String> MOTIFS = Map.ofEntries(Map.entry(COMPTE_CLOTURE, "COMPTE_CLOTURE"),
 			Map.entry(IBAN_DE_TEST, "IBAN_INTROUVABLE"), Map.entry(MONTANT_INVALIDE, "MONTANT_INVALIDE"),
-			Map.entry(LIBELLE_TROP_LONG, "LIBELLE_TROP_LONG"), Map.entry(PLAFOND_DEPASSE, "PLAFOND_DEPASSE"),
+			Map.entry(LIBELLE_TROP_LONG, "LIBELLE_TROP_LONG"),
 			Map.entry(PREMIER_VIREMENT, "PREMIER_VIREMENT_LIMITE"), Map.entry(SOLDE_INSUFFISANT, "SOLDE_INSUFFISANT"),
 			Map.entry(CODE_INCORRECT, "CODE_SMS_FAUX"), Map.entry(VIREMENT_ANNULE, "TROIS_CODES_FAUX"),
-			Map.entry(CODE_EXPIRE, "CODE_EXPIRE"));
+			Map.entry(CODE_EXPIRE, "CODE_EXPIRE"),
+			Map.entry(CODES_BLOQUES, "TROIS_CODES_FAUX"), Map.entry(DEMANDE_NON_AUTORISEE, "DEMANDE_NON_AUTORISEE"));
 
 	private final CompteService compteService;
 	private final CompteRepository comptes;
@@ -84,12 +98,17 @@ public class VirementService {
 	private final BeneficiaireService beneficiaires;
 	private final CodesSms codes;
 	private final boolean ibanDeTestAcceptes;
-	private final long plafondCentimes;
+	private final SeuilsVirement seuils;
+	private final DemandeVirementRepository demandes;
 	private final Clock horloge;
 
 	/** Récapitulatif affiché avant la saisie du code (critère 9) : jamais l'IBAN complet. */
 	public record Recapitulatif(Long virementId, String beneficiaire, String nomBeneficiaire, String ibanMasque,
 			long montantCentimes, String libelle, String message) {
+	}
+
+	/** Saisie contrôlée, avant les seuils. */
+	record Saisie(Compte compte, Beneficiaire beneficiaire, long centimes, String libelle) {
 	}
 
 	/** Résultat d'un virement exécuté ou recrédité, avec le nouveau solde. */
@@ -100,14 +119,15 @@ public class VirementService {
 	public VirementService(CompteService compteService, CompteRepository comptes, DossierRepository dossiers,
 			MouvementRepository mouvements, VirementRepository virements, BeneficiaireService beneficiaires,
 			CodesSms codes, @Value("${app.test.virements-simules}") boolean ibanDeTestAcceptes,
-			@Value("${app.virements.plafond-centimes:0}") long plafondCentimes) {
+			SeuilsVirement seuils, DemandeVirementRepository demandes) {
 		this(compteService, comptes, dossiers, mouvements, virements, beneficiaires, codes, ibanDeTestAcceptes,
-				plafondCentimes, Clock.systemDefaultZone());
+				seuils, demandes, Clock.systemDefaultZone());
 	}
 
 	VirementService(CompteService compteService, CompteRepository comptes, DossierRepository dossiers,
 			MouvementRepository mouvements, VirementRepository virements, BeneficiaireService beneficiaires,
-			CodesSms codes, boolean ibanDeTestAcceptes, long plafondCentimes, Clock horloge) {
+			CodesSms codes, boolean ibanDeTestAcceptes, SeuilsVirement seuils,
+			DemandeVirementRepository demandes, Clock horloge) {
 		this.compteService = compteService;
 		this.comptes = comptes;
 		this.dossiers = dossiers;
@@ -116,7 +136,8 @@ public class VirementService {
 		this.beneficiaires = beneficiaires;
 		this.codes = codes;
 		this.ibanDeTestAcceptes = ibanDeTestAcceptes;
-		this.plafondCentimes = plafondCentimes;
+		this.seuils = seuils;
+		this.demandes = demandes;
 		this.horloge = horloge;
 	}
 
@@ -128,23 +149,27 @@ public class VirementService {
 		// (plafond, solde, montant...) a sa ligne warn avec son motif.
 		Activite.sansLigne();
 		try {
-			return preparerControle(jetonSession, beneficiaireId, montant, libelle);
+			OffsetDateTime maintenant = maintenant();
+			Saisie saisie = controler(jetonSession, beneficiaireId, montant, libelle, maintenant);
+			Compte compte = saisie.compte();
+			seuils.atteint(compte.getId(), saisie.centimes(), maintenant, HttpStatus.UNPROCESSABLE_CONTENT, false)
+					.ifPresent(atteint -> {
+						throw atteint;
+					});
+			return envoyerCode(saisie, code -> new Virement(compte.getId(), saisie.beneficiaire(), saisie.centimes(),
+					saisie.libelle(), code, maintenant));
 		} catch (RuntimeException refus) {
 			Activite.motifSiAbsent(motif(refus));
 			throw refus;
 		}
 	}
 
-	private Recapitulatif preparerControle(String jetonSession, Long beneficiaireId, String montant, String libelle) {
+	/** Critères 3 à 8 et 17, partagés avec la demande au conseiller (CU-707). */
+	Saisie controler(String jetonSession, Long beneficiaireId, String montant, String libelle,
+			OffsetDateTime maintenant) {
 		Compte compte = compteService.compteCourant(jetonSession);
 		Activite.cliente(compte.getCustomerId());
-		if (!compte.isActif()) {
-			throw new DemandeRefusee(HttpStatus.CONFLICT, COMPTE_CLOTURE);
-		}
-		Beneficiaire beneficiaire = beneficiaires.actif(compte.getCustomerId(), beneficiaireId);
-		if (!ibanDeTestAcceptes && IbanBeneficiaire.estDeTest(beneficiaire.getIban())) {
-			throw new DemandeRefusee(HttpStatus.UNPROCESSABLE_CONTENT, IBAN_DE_TEST);
-		}
+		Beneficiaire beneficiaire = beneficiaireDe(compte, beneficiaireId);
 		Long centimes = enCentimes(montant);
 		if (centimes == null) {
 			throw new DemandeRefusee(HttpStatus.BAD_REQUEST, MONTANT_INVALIDE);
@@ -153,23 +178,60 @@ public class VirementService {
 		if (libelleSaisi.length() > Virement.LIBELLE_MAX) {
 			throw new DemandeRefusee(HttpStatus.BAD_REQUEST, LIBELLE_TROP_LONG);
 		}
-		if (plafondCentimes > 0 && centimes > plafondCentimes) {
-			throw new DemandeRefusee(HttpStatus.UNPROCESSABLE_CONTENT, PLAFOND_DEPASSE);
-		}
-		OffsetDateTime maintenant = maintenant();
 		if (centimes > PREMIER_VIREMENT_MAX_CENTIMES && premierVirementRecent(beneficiaire, maintenant)) {
 			throw new DemandeRefusee(HttpStatus.UNPROCESSABLE_CONTENT, PREMIER_VIREMENT);
 		}
+		exigerSolde(compte, centimes);
+		return new Saisie(compte, beneficiaire, centimes, libelleSaisi.isEmpty() ? LIBELLE_PAR_DEFAUT : libelleSaisi);
+	}
+
+	/** CU-707 : code SMS d'un virement autorisé ; compte, bénéficiaire et solde sont contrôlés de nouveau. */
+	Recapitulatif preparerAutorise(Compte compte, DemandeVirement demande) {
+		OffsetDateTime maintenant = maintenant();
+		if (demande.getStatut() != DemandeVirement.Statut.AUTORISE) {
+			throw new DemandeRefusee(HttpStatus.CONFLICT, DEMANDE_NON_AUTORISEE, true);
+		}
+		if (demande.codesBloques(maintenant)) {
+			throw new DemandeRefusee(HttpStatus.CONFLICT, "Trois codes incorrects : vous pourrez demander un nouveau code à "
+					+ HEURE.format(demande.getCodesBloquesJusquAu().atZoneSameInstant(DateMetier.PARIS)) + ".");
+		}
+		Beneficiaire beneficiaire = beneficiaireDe(compte, demande.getBeneficiaireId());
+		exigerSolde(compte, demande.getMontantCentimes());
+		// Un seul code valable à la fois.
+		annulerEnAttente(demande);
+		return envoyerCode(new Saisie(compte, beneficiaire, demande.getMontantCentimes(), demande.getLibelle()),
+				code -> Virement.autorise(demande, compte.getId(), beneficiaire, code, maintenant));
+	}
+
+	/** CU-707 : le code déjà envoyé pour cette demande ne sert plus. */
+	void annulerEnAttente(DemandeVirement demande) {
+		virements.findByDemandeIdAndStatut(demande.getId(), Virement.EN_ATTENTE_SIGNATURE).forEach(v -> v.annuler(CODE_EXPIRE));
+	}
+
+	private Recapitulatif envoyerCode(Saisie saisie, Function<String, Virement> creer) {
+		String codeHache = codes.envoyer(saisie.compte(), code -> "Hi-Tech Bank : votre code pour valider le virement de "
+				+ euros(saisie.centimes()) + " est " + code + ". Il est valable 5 minutes. Ne le communiquez à personne.");
+		Virement virement = virements.save(creer.apply(codeHache));
+		Beneficiaire beneficiaire = saisie.beneficiaire();
+		return new Recapitulatif(virement.getId(), beneficiaire.getLibelle(), beneficiaire.getNomVerifie(),
+				IbanBeneficiaire.masquer(beneficiaire.getIban()), saisie.centimes(), saisie.libelle(), CODE_ENVOYE);
+	}
+
+	private Beneficiaire beneficiaireDe(Compte compte, Long beneficiaireId) {
+		if (!compte.isActif()) {
+			throw new DemandeRefusee(HttpStatus.CONFLICT, COMPTE_CLOTURE);
+		}
+		Beneficiaire beneficiaire = beneficiaires.actif(compte.getCustomerId(), beneficiaireId);
+		if (!ibanDeTestAcceptes && IbanBeneficiaire.estDeTest(beneficiaire.getIban())) {
+			throw new DemandeRefusee(HttpStatus.UNPROCESSABLE_CONTENT, IBAN_DE_TEST);
+		}
+		return beneficiaire;
+	}
+
+	private static void exigerSolde(Compte compte, long centimes) {
 		if (centimes > compte.getSoldeCentimes()) {
 			throw new DemandeRefusee(HttpStatus.UNPROCESSABLE_CONTENT, SOLDE_INSUFFISANT);
 		}
-		String codeHache = codes.envoyer(compte, code -> "Hi-Tech Bank : votre code pour valider le virement de "
-				+ euros(centimes) + " est " + code + ". Il est valable 5 minutes. Ne le communiquez à personne.");
-		String libelleRetenu = libelleSaisi.isEmpty() ? LIBELLE_PAR_DEFAUT : libelleSaisi;
-		Virement virement = virements
-				.save(new Virement(compte.getId(), beneficiaire, centimes, libelleRetenu, codeHache, maintenant));
-		return new Recapitulatif(virement.getId(), beneficiaire.getLibelle(), beneficiaire.getNomVerifie(),
-				IbanBeneficiaire.masquer(beneficiaire.getIban()), centimes, libelleRetenu, CODE_ENVOYE);
 	}
 
 	/** Critères 10 à 13 : exécution avec le bon code saisi dans les 5 minutes. */
@@ -192,28 +254,40 @@ public class VirementService {
 		if (!(refus instanceof DemandeRefusee demande)) {
 			return null;
 		}
+		if (refus instanceof SeuilAtteint atteint) {
+			return "SEUIL_" + atteint.getSeuil();
+		}
 		return MOTIFS.getOrDefault(demande.getMessage(), "AUTRE");
 	}
 
 	private Execution signerControle(String jetonSession, Long virementId, String code) {
 		Long compteId = compteService.compteCourantId(jetonSession);
+		// La demande d'abord, puis le virement, puis les comptes : même ordre que l'annulation par la cliente.
+		DemandeVirement demande = virements.demandeDe(virementId, compteId).flatMap(demandes::verrouiller).orElse(null);
 		Virement virement = virements.verrouiller(virementId, compteId)
 				.filter(Virement::isEnAttenteDeSignature)
 				.orElseThrow(() -> new DemandeRefusee(HttpStatus.GONE, CODE_EXPIRE, true));
 		OffsetDateTime maintenant = maintenant();
-		switch (CodesSms.controler(virement.getCodeHache(), virement.getCodeEnvoyeLe(), virement.getCodesFaux(),
-				code, maintenant)) {
+		switch (CodesSms.controler(virement.getCodeHache(), virement.getCodeEnvoyeLe(),
+				demande == null ? virement.getCodesFaux() : demande.getCodesFaux(), code, maintenant)) {
 			case EXPIRE -> {
 				virement.annuler(CODE_EXPIRE);
 				throw new DemandeRefusee(HttpStatus.GONE, CODE_EXPIRE, true);
 			}
 			case INCORRECT -> {
 				virement.codeFaux();
+				if (demande != null) {
+					demande.codeFaux();
+				}
 				throw new DemandeRefusee(HttpStatus.BAD_REQUEST, CODE_INCORRECT);
 			}
 			case INCORRECT_DERNIER -> {
 				virement.codeFaux();
 				virement.annuler(TROIS_CODES_FAUX);
+				if (demande != null) {
+					demande.bloquerCodes(maintenant.plus(ATTENTE_CODES_FAUX));
+					throw new DemandeRefusee(HttpStatus.BAD_REQUEST, CODES_BLOQUES, true);
+				}
 				throw new DemandeRefusee(HttpStatus.BAD_REQUEST, VIREMENT_ANNULE, true);
 			}
 			case CORRECT -> {
@@ -230,7 +304,11 @@ public class VirementService {
 		}
 		Compte compte = verrouiller(compteId);
 		Activite.cliente(compte.getCustomerId());
-		Activite.montantCentimes(virement.getMontantCentimes());
+		SeuilAtteint atteint = demande != null ? null
+				: seuils.atteint(compteId, virement.getMontantCentimes(), maintenant, HttpStatus.CONFLICT, true).orElse(null);
+		if (atteint == null) {
+			Activite.montantCentimes(virement.getMontantCentimes());
+		}
 		if (interneId.isPresent() && destinataire == null) {
 			destinataire = interneId.get().equals(compteId) ? compte : verrouiller(interneId.get());
 		}
@@ -242,6 +320,13 @@ public class VirementService {
 			virement.annuler(SOLDE_INSUFFISANT);
 			throw new DemandeRefusee(HttpStatus.CONFLICT, SOLDE_INSUFFISANT, true);
 		}
+		if (atteint != null) {
+			virement.annuler(SEUIL_ATTEINT);
+			throw atteint;
+		}
+		if (demande != null) {
+			utiliser(demande, compte, virement);
+		}
 		compte.debiter(virement.getMontantCentimes(), maintenant);
 		mouvements.save(Mouvement.virementSortant(compteId, virement.getMontantCentimes(), virement.getLibelle(),
 				virement.getNomBeneficiaire(), virement.getIbanBeneficiaire(), false, maintenant)
@@ -251,6 +336,21 @@ public class VirementService {
 			return verserEnInterne(virement, compte, destinataire, maintenant);
 		}
 		return new Execution(VIREMENT_EXECUTE, compte.getSoldeCentimes());
+	}
+
+	/** CU-707 : l'autorisation sert une seule fois, même si la banque du bénéficiaire refuse ensuite le virement. */
+	private void utiliser(DemandeVirement demande, Compte compte, Virement virement) {
+		if (demande.getStatut() != DemandeVirement.Statut.AUTORISE) {
+			virement.annuler(DEMANDE_NON_AUTORISEE);
+			throw new DemandeRefusee(HttpStatus.CONFLICT, DEMANDE_NON_AUTORISEE, true);
+		}
+		try {
+			beneficiaireDe(compte, demande.getBeneficiaireId());
+		} catch (DemandeRefusee refus) {
+			virement.annuler(refus.getMessage());
+			throw new DemandeRefusee(refus.getStatut(), refus.getMessage(), true);
+		}
+		demande.executer();
 	}
 
 	/**
@@ -296,6 +396,7 @@ public class VirementService {
 	@Transactional
 	public Execution refuserParBanque(Long virementId, String motif) {
 		Virement virement = virements.verrouiller(virementId).filter(Virement::isExecute)
+				.filter(v -> !v.isFictif())
 				.orElseThrow(() -> new DemandeRefusee(HttpStatus.CONFLICT, NON_EXECUTE));
 		Compte compte = comptes.verrouiller(virement.getCompteId()).orElseThrow(CompteInaccessibleException::new);
 		OffsetDateTime maintenant = maintenant();

@@ -267,6 +267,10 @@ applications:
       # CU-354 (vue 360, lot V1) : page /patrimoine et résumé « Mon patrimoine » de l'espace, en dev et qualif.
       - key: FONCTIONNALITE_PATRIMOINE
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
+      # CU-707 : gros virements bloqués jusqu'à l'accord du conseiller. Forcé à « false » en preprod et prod tant que les
+      # conseillers n'ont pas leur outil (ProtectionFonctionsDeTest).
+      - key: FONCTIONNALITE_GROS_VIREMENTS
+        value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
       # D4 : entrée « Outils de test » et pages /test/... en dev et qualif seulement.
       - key: FONCTIONNALITE_OUTILS_TEST
         value: {dev: "true", qualif: "true", preprod: "false", prod: "false"}
@@ -289,6 +293,9 @@ applications:
       # Place maximum de tous les documents en base, en Mo. Preprod et prod : à fixer avec la plateforme.
       - key: DOCUMENTS_LIMITE_TOTALE_MO
         value: {dev: "500", qualif: "500", preprod: "", prod: ""}
+      # CU-707 : place maximum des justificatifs de virement, en Mo. Preprod et prod : à fixer avec la plateforme.
+      - key: DOCUMENTS_LIMITE_VIREMENTS_MO
+        value: {dev: "100", qualif: "100", preprod: "", prod: ""}
     # CU-604 : DOCUMENTS_CLES, créé par la plateforme hors du dépôt. Absent : le backend démarre, sans dépôt possible.
     envFrom:
       - secret: backend-documents

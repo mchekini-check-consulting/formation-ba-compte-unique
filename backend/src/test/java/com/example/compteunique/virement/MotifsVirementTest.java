@@ -22,7 +22,8 @@ class MotifsVirementTest {
 		assertThat(motif(VirementService.VIREMENT_ANNULE)).isEqualTo("TROIS_CODES_FAUX");
 		assertThat(motif(VirementService.CODE_EXPIRE)).isEqualTo("CODE_EXPIRE");
 		assertThat(motif(VirementService.SOLDE_INSUFFISANT)).isEqualTo("SOLDE_INSUFFISANT");
-		assertThat(motif(VirementService.PLAFOND_DEPASSE)).isEqualTo("PLAFOND_DEPASSE");
+		assertThat(VirementService.motif(new SeuilAtteint(HttpStatus.CONFLICT, SeuilAtteint.Seuil.SEMAINE, 2, 1, true)))
+				.isEqualTo("SEUIL_SEMAINE");
 		assertThat(motif(VirementService.COMPTE_CLOTURE)).isEqualTo("COMPTE_CLOTURE");
 	}
 

@@ -62,7 +62,9 @@ type Etat = { lu: false } | { lu: true; erreur: boolean; compte: Compte | null }
   `,
   styles: `
     .feature.versement { align-items: start; }
-    .colonne { min-width: 0; }
+    .colonne, app-carte-compte { min-width: 0; }
+    /* Un grand solde tient dans la carte dès 320 px ; 44 px, comme ailleurs, à partir de 467 px. */
+    app-carte-compte { --taille-solde: clamp(20px, 15vw - 26px, 44px); }
   `,
 })
 export class VersementPage {

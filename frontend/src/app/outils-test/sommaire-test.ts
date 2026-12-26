@@ -40,6 +40,8 @@ export const PAGES_DE_TEST: { parcours: string; note?: string; pages: PageDeTest
   {
     parcours: 'Virements et bénéficiaires',
     pages: [
+      // CU-707 : gros virements.
+      { lien: '/test/virements-a-valider', libelle: 'Conseiller : autoriser ou refuser un gros virement, délai dépassé, virements passés fictifs' },
       { lien: '/test/virements', libelle: 'Virement entrant simulé, refus de la banque' },
       { lien: '/test/verification-beneficiaire', libelle: 'Vérification du bénéficiaire (VoP)' },
     ],

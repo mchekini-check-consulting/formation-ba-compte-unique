@@ -79,6 +79,7 @@ app:
     cloture-assurance-vie: ${FONCTIONNALITE_CLOTURE_ASSURANCE_VIE:false}
     patrimoine: ${FONCTIONNALITE_PATRIMOINE:false}
     beneficiaires-deces: ${FONCTIONNALITE_BENEFICIAIRES_DECES:false}
+    gros-virements: ${FONCTIONNALITE_GROS_VIREMENTS:false}
     outils-test: ${FONCTIONNALITE_OUTILS_TEST:true}
   conseiller:
     # CU-9 critère 8 : coordonnées affichées quand une ouverture en ligne est annulée par contrôle.
@@ -230,8 +231,13 @@ app:
     gestion-libre: "${INFOBULLE_GESTION_LIBRE:En gestion libre, vous choisissez vous-même les supports sur lesquels votre épargne est investie.}"
     plafond-retraite: "${INFOBULLE_PLAFOND_RETRAITE:Le plafond épargne retraite est le montant de versements sur un PER que vous pouvez déduire de vos revenus, indiqué sur votre avis d'imposition.}"
   virements:
-    # CU-147 critère 5 : plafond d'un virement en centimes, à valider avec la conformité. 0 = pas de plafond.
-    plafond-centimes: ${VIREMENTS_PLAFOND_CENTIMES:0}
+    # CU-707 : à partir de ces montants (compris, en centimes), le conseiller doit donner son accord : total des virements du
+    # jour, de la semaine (lundi à dimanche) et du mois, heure de Paris. Remplace l'ancien plafond de CU-147.
+    seuil-jour-centimes: ${VIREMENTS_SEUIL_JOUR_CENTIMES:1000000}
+    seuil-semaine-centimes: ${VIREMENTS_SEUIL_SEMAINE_CENTIMES:5000000}
+    seuil-mois-centimes: ${VIREMENTS_SEUIL_MOIS_CENTIMES:20000000}
+    # Jours ouvrés laissés au conseiller avant de confier la demande à un autre.
+    delai-conseiller-jours: ${VIREMENTS_DELAI_CONSEILLER_JOURS:2}
   credit:
     # CU-374 : taux d'usure officiel du crédit à la consommation, en %. VALEUR PROVISOIRE (BA, 14/12/2026), à remplacer
     # par les taux publiés chaque trimestre par la Banque de France (un taux par tranche de montant).
@@ -257,6 +263,8 @@ app:
     antivirus-simule: ${ANTIVIRUS_SIMULE:false}
     # Place maximum de tous les documents en base, en Mo.
     limite-totale-mo: ${DOCUMENTS_LIMITE_TOTALE_MO:}
+    # CU-707 : place maximum des justificatifs de virement, à part, en Mo. Vide : aucun dépôt, donc aucun gros virement.
+    limite-virements-mo: ${DOCUMENTS_LIMITE_VIREMENTS_MO:}
 
 logging:
   level:
