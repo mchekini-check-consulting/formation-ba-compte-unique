@@ -93,6 +93,7 @@ for (const largeur of [320, 768, 1280]) {
     await expect(page).toHaveURL(/\/decouvrir\?produit=AV/);
     for (const code of ['DIC', 'FICHE_PRODUIT']) {
       const doc = el(`document-${code}`);
+      await expect(doc.locator('[data-test="ouvrir"]')).toBeEnabled(); // bloqué pendant l'enregistrement du document précédent
       await doc.locator('[data-test="ouvrir"]').focus();
       await page.keyboard.press('Enter');
       await expect(doc.locator('[data-test="case"]')).toBeEnabled();
