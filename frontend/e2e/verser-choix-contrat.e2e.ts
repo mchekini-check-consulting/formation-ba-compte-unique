@@ -17,7 +17,8 @@ test('« Verser » : choix de l’assurance vie, retour, puis PER avec un formul
   });
 
   await page.goto('/espace');
-  await page.locator('a[data-fonctionnalite="versement-libre"]').first().click({ timeout: 30_000 });
+  // L'action rapide, pas le lien « Verser » d'un contrat (?contrat=…), affiché selon l'ordre d'arrivée des réponses.
+  await page.locator('a.btn[data-fonctionnalite="versement-libre"]').click({ timeout: 30_000 });
   await expect(page.locator('[data-test="choix-contrat"]')).toBeVisible({ timeout: 30_000 });
   await page.evaluate(() => document.querySelectorAll('aside, main .top').forEach((e) => e.setAttribute('data-garde', 'oui')));
 
