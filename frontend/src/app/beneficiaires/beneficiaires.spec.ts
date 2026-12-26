@@ -46,5 +46,7 @@ describe('BeneficiairesService (CU-146)', () => {
       termine: false,
     });
     expect(refusDe(new HttpErrorResponse({ status: 0 }), 'défaut')).toEqual({ texte: 'défaut', termine: false });
+    // CU-707 : connexion coupée, le message technique du navigateur n'est jamais affiché.
+    expect(refusDe(new HttpErrorResponse({ status: 0, error: new TypeError('Failed to fetch') }), 'défaut')).toEqual({ texte: 'défaut', termine: false });
   });
 });

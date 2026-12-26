@@ -83,7 +83,7 @@ public class DemandesVirement {
 	record Suites(Messagerie messagerie, JournalSecurite securite, JournalRecette recette) {
 	}
 
-	/** Ce que la cliente voit de sa demande : jamais l'IBAN complet. */
+	/** Ce que la cliente voit de sa demande : jamais l'IBAN complet ; motifDecision seulement pour un refus. */
 	public record Vue(Long id, Statut statut, String nomBeneficiaire, String ibanMasque, long montantCentimes, String libelle,
 			String motif, OffsetDateTime creeLe, OffsetDateTime echeance, String motifDecision, OffsetDateTime codesBloquesJusquAu,
 			boolean justificatif) {
@@ -352,7 +352,8 @@ public class DemandesVirement {
 
 	private Vue vue(DemandeVirement d, boolean justificatif) {
 		return new Vue(d.getId(), d.getStatut(), d.getNomBeneficiaire(), IbanBeneficiaire.masquer(d.getIbanBeneficiaire()),
-				d.getMontantCentimes(), d.getLibelle(), d.getMotif(), d.getCreeLe(), d.getEcheance(), d.getMotifDecision(),
+				d.getMontantCentimes(), d.getLibelle(), d.getMotif(), d.getCreeLe(), d.getEcheance(),
+				d.getStatut() == Statut.REFUSE ? d.getMotifDecision() : null,
 				d.codesBloques(maintenant()) ? d.getCodesBloquesJusquAu() : null, justificatif);
 	}
 

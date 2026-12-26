@@ -18,6 +18,72 @@ const sansDebordement = async (page: Page, largeur: number, zone: string) => {
   expect(defilable).toBeLessThanOrEqual(largeur);
 };
 
+// Vraie coupure : le navigateur donne son message technique (« Failed to fetch »), jamais affiché à la cliente.
+test('connexion coupée : envoi, annulation, code et signature donnent un message clair ; « Retour » garde la saisie', async ({ page }) => {
+  let demandes: object[] = [];
+  await page.route('**/api/**', (r) => r.fulfill({ status: 404 }));
+  for (const adresse of ['**/api/backend/connexion/session', '**/api/backend/connexion/session/activite']) {
+    await page.route(adresse, (r) => r.fulfill({ status: 200, json: { identifiant: '12345678', expireDansSecondes: 600 } }));
+  }
+  await page.route('**/api/backend/comptes', (r) => r.fulfill({ status: 200, json: [{ id: 5, ibanMasque: 'FR76 •••• 105', statut: 'ACTIF', soldeCentimes: 30_000_000, soldeMisAJourLe: DEMANDE.creeLe, premierVersementAttendu: false }] }));
+  await page.route('**/api/backend/beneficiaires', (r) => r.fulfill({ status: 200, json: [BENEFICIAIRE] }));
+  await page.route('**/api/backend/virements', (r) => r.fulfill({ status: 422, json: SEUIL }));
+  await page.route('**/api/backend/virements/demandes', (r) => (r.request().method() === 'POST' ? r.abort() : r.fulfill({ status: 200, json: demandes })));
+  await page.route('**/api/backend/virements/demandes/31/*', (r) => r.abort());
+
+  await page.goto('/versement');
+  await page.locator('#vir-montant').fill('22900', { timeout: 30_000 });
+  await page.locator('#vir-libelle').fill('Voiture');
+  await page.getByRole('button', { name: 'Continuer' }).click();
+  await page.locator('#acc-motif').fill('Achat');
+  await page.locator('#acc-fichier').setInputFiles(PDF);
+  await page.getByRole('button', { name: 'Envoyer ma demande' }).click();
+  await expect(page.locator('#acc-fichier-erreur')).toHaveText('L’envoi a été interrompu. Réessayez : votre demande ne sera pas envoyée deux fois.');
+  await page.getByRole('button', { name: 'Retour', exact: true }).click();
+  await expect(page.locator('#vir-montant')).toHaveValue('22900');
+  await expect(page.locator('#vir-libelle')).toHaveValue('Voiture');
+
+  demandes = [{ ...DEMANDE, statut: 'AUTORISE' }];
+  await page.reload();
+  const message = page.locator('.demandes .message');
+  await page.getByRole('button', { name: 'Signer mon virement' }).click({ timeout: 30_000 });
+  await expect(message).toHaveText('Votre demande n’a pas pu aboutir. Réessayez dans un instant.');
+  await page.getByRole('button', { name: 'Annuler ma demande' }).click();
+  await page.getByRole('button', { name: 'Oui, annuler ma demande' }).click();
+  await expect(page.getByRole('button', { name: 'Oui, annuler ma demande' })).toHaveCount(0);
+  await expect(message).toHaveText('Votre demande n’a pas pu aboutir. Réessayez dans un instant.');
+
+  await page.route('**/api/backend/virements/demandes/31/code', (r) => r.fulfill({ status: 202, json: { virementId: 40, beneficiaire: 'Garage', nomBeneficiaire: 'Garage',
+    ibanMasque: '•••• 0202', montantCentimes: 2_290_000, libelle: '', message: 'Un code à 6 chiffres vous a été envoyé par SMS.' } }));
+  // Le serveur traite la signature, puis la réponse se perd.
+  let signatures = 0;
+  let relectures = 0;
+  const compte = (soldeCentimes: number) => ({ id: 5, ibanMasque: 'FR76 •••• 105', statut: 'ACTIF', soldeCentimes, soldeMisAJourLe: DEMANDE.creeLe, premierVersementAttendu: false });
+  await page.route('**/api/backend/virements/40/signature', (r) => {
+    signatures++;
+    demandes = [{ ...DEMANDE, statut: 'EXECUTE' }];
+    return r.abort();
+  });
+  await page.route('**/api/backend/comptes', (r) => r.fulfill({ status: 200, json: [compte(30_000_000 - signatures * 2_290_000)] }));
+  await page.route('**/api/backend/comptes/5/versements', (r) => {
+    relectures++;
+    return r.fulfill({ status: 200, json: { iban: null, mouvements: Array.from({ length: signatures }, () => ({ date: DEMANDE.creeLe, libelle: 'Virement', emetteur: null, beneficiaire: 'Garage', ibanMasque: '•••• 0202', montantCentimes: 2_290_000, sortant: true, simule: false, statut: null, recredit: false, motif: null })) } });
+  });
+  await page.getByRole('button', { name: 'Signer mon virement' }).click();
+  await page.locator('#vir-code').fill('123456');
+  await page.getByRole('button', { name: 'Valider le virement' }).click();
+  const coupee = page.locator('.virement .message');
+  await expect(coupee).toHaveText('La connexion a été coupée. Votre virement est peut-être déjà parti : vérifiez l’historique de vos mouvements avant de recommencer.');
+  await expect(coupee).toBeFocused();
+  await expect(page.locator('#vir-code')).toHaveCount(0);
+  await expect(page.locator('app-carte-compte .solde')).toHaveText(/277\s100,00/);
+  await expect(page.locator('app-rubrique-versements .mouvements li')).toHaveCount(1);
+  await expect(page.locator('[data-test="demande-31"]')).toContainText('Signé');
+  expect(relectures).toBeGreaterThan(0);
+  expect(signatures).toBe(1);
+  await expect(page.locator('body')).not.toContainText('Failed to fetch');
+});
+
 for (const largeur of [320, 768, 1280]) {
   test(`${largeur} px : demande au conseiller au clavier, annulation, puis signature du virement autorisé`, async ({ page }) => {
     await page.setViewportSize({ width: largeur, height: 900 });

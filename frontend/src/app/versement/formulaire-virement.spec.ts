@@ -255,6 +255,25 @@ describe('FormulaireVirement (CU-147)', () => {
     ecran.page.remove();
   });
 
+  it('CU-707 : « Retour » garde le bénéficiaire, le montant et le libellé ; le virement suivant repart vide', async () => {
+    virements.preparer.mockReturnValueOnce(refus(422, SEUIL)).mockReturnValueOnce(refus(422, { message: 'Solde insuffisant', termine: false }));
+    const ecran = await afficher();
+    const { page, saisir, envoyer, choisir } = ecran;
+    const champs = () => ['vir-beneficiaire', 'vir-montant', 'vir-libelle'].map((id) => page.querySelector<HTMLInputElement>(`#${id}`)!.value);
+    await choisir('6');
+    saisir('vir-montant', '22 900,50');
+    saisir('vir-libelle', 'Voiture');
+    await envoyer('form.saisie');
+    await cliquer(ecran, 'Retour');
+    expect(champs()).toEqual(['6', '22 900,50', 'Voiture']);
+    // Un refus sous le champ ne vide pas la saisie reprise.
+    await envoyer('form.saisie');
+    expect(champs()).toEqual(['6', '22 900,50', 'Voiture']);
+    await envoyer('form.saisie');
+    await cliquer(ecran, 'Annuler');
+    expect(champs()).toEqual(['6', '', '']);
+  });
+
   it('CU-707 : accord devenu inutile -> retour à la saisie avec le message ; 401 ne montre rien', async () => {
     const ecran = await atteindreSeuil();
     ecran.saisir('acc-motif', 'Voiture');
@@ -277,6 +296,26 @@ describe('FormulaireVirement (CU-147)', () => {
     expect(page.querySelector('[data-test="seuil"]')?.textContent).toBe(SEUIL.message);
     expect(page.querySelector('app-demande-accord .recap')?.textContent).toMatch(/9\s000,00/);
     expect(page.querySelector('#vir-code')).toBeNull();
+  });
+
+  it('CU-707 : connexion coupée à la signature -> saisie fermée, message en haut avec le focus, tout est relu, rien n’est renvoyé', async () => {
+    const { page, saisir, envoyer, execute } = await afficher();
+    document.body.appendChild(page);
+    saisir('vir-montant', '10');
+    await envoyer('form.saisie');
+    virements.demandes.mockReturnValue(refus(0, null));
+    virements.signer.mockReturnValue(refus(0, new TypeError('Failed to fetch')));
+    saisir('vir-code', '123456');
+    await envoyer('form.signature');
+    const message = page.querySelector('.virement > .message');
+    expect(message?.textContent).toBe('La connexion a été coupée. Votre virement est peut-être déjà parti : vérifiez l’historique de vos mouvements avant de recommencer.');
+    expect(document.activeElement).toBe(message);
+    expect(page.querySelector('#vir-code')).toBeNull();
+    expect(page.querySelector<HTMLInputElement>('#vir-montant')?.value).toBe('');
+    expect(execute).toHaveBeenCalledOnce();
+    expect(virements.demandes).toHaveBeenCalledTimes(2);
+    expect(virements.signer).toHaveBeenCalledOnce();
+    page.remove();
   });
 
   it('CU-707 : statuts de mes demandes ; signer un virement autorisé ; annuler après confirmation', async () => {

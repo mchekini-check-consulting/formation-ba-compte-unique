@@ -264,6 +264,20 @@ class DemandesVirementTest {
 	}
 
 	@Test
+	@DisplayName("La cliente reçoit le motif d'un refus, jamais la note du conseiller sur une autorisation, même annulée ou signée")
+	void noteDuConseiller() {
+		DemandeVirement autorisee = enBase();
+		autorisee.decider(true, "Note interne", MAINTENANT);
+		DemandeVirement refusee = enBase();
+		refusee.decider(false, "Facture illisible", MAINTENANT);
+		when(demandes.findByCustomerIdOrderByIdDesc(cliente)).thenReturn(List.of(autorisee, refusee));
+		assertThat(service.lister(JETON)).extracting(Vue::motifDecision).containsExactly(null, "Facture illisible");
+
+		enBase().decider(true, "Note interne", MAINTENANT);
+		assertThat(service.annuler(JETON, ID, Statut.AUTORISE).motifDecision()).isNull();
+	}
+
+	@Test
 	@DisplayName("Délai dépassé : autre conseiller, nouveau délai, justificatif à rouvrir, un e-mail ; rien si déjà traité ou décidé")
 	void retard() {
 		DemandeVirement demande = enBase();

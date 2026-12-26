@@ -14,6 +14,8 @@ type Message = { texte: string; erreur: boolean; champ?: string };
 type Liste = { lue: false } | { lue: true; erreur: boolean; beneficiaires: Beneficiaire[] };
 
 const INDISPONIBLE = 'Le virement est momentanément indisponible. Veuillez réessayer plus tard.';
+const CONNEXION_COUPEE =
+  'La connexion a été coupée. Votre virement est peut-être déjà parti : vérifiez l’historique de vos mouvements avant de recommencer.';
 const LIBELLE_MAX = 140;
 
 // CU-147 (US-21) : « Faire un virement » vers un de mes bénéficiaires (CU-146), sur la page Virement.
@@ -74,11 +76,11 @@ const LIBELLE_MAX = 140;
               <p class="verifie">{{ b.nomVerifie }} · {{ b.ibanMasque }}</p>
             }
             <label for="vir-montant">Montant (€)</label>
-            <input #montant id="vir-montant" name="montant" inputmode="decimal" autocomplete="off"
+            <input #montant id="vir-montant" name="montant" inputmode="decimal" autocomplete="off" [value]="reprise()?.montant ?? ''"
               [attr.aria-invalid]="!!erreurDe('vir-montant')" [attr.aria-describedby]="erreurDe('vir-montant') ? 'vir-montant-erreur' : null" />
             <app-erreur-champ pour="vir-montant" [message]="erreurDe('vir-montant')" />
             <label for="vir-libelle">Libellé</label>
-            <input #libelle id="vir-libelle" name="libelle" autocomplete="off"
+            <input #libelle id="vir-libelle" name="libelle" autocomplete="off" [value]="reprise()?.libelle ?? ''"
               [attr.aria-invalid]="!!erreurDe('vir-libelle')" [attr.aria-describedby]="erreurDe('vir-libelle') ? 'vir-libelle-erreur' : null" />
             <app-erreur-champ pour="vir-libelle" [message]="erreurDe('vir-libelle')" />
             <app-erreur-champ pour="vir-saisie" [message]="erreurDe('vir-saisie')" />
@@ -109,7 +111,7 @@ const LIBELLE_MAX = 140;
   `,
 })
 export class FormulaireVirement implements OnInit {
-  /** Virement exécuté : la page recharge le solde et les mouvements. */
+  /** Virement exécuté, ou peut-être exécuté (connexion coupée) : la page recharge le solde et les mouvements. */
   readonly execute = output<void>();
 
   private readonly beneficiaires = inject(BeneficiairesService);
@@ -120,6 +122,8 @@ export class FormulaireVirement implements OnInit {
   protected readonly recap = signal<Recapitulatif | null>(null);
   /** CU-707 : virement à soumettre au conseiller. */
   protected readonly accord = signal<{ demande: DemandeVirement; beneficiaire: Beneficiaire; seuil: SeuilAtteint } | null>(null);
+  /** Saisie remise dans le formulaire au retour de la demande au conseiller ; vidée dès que le virement avance. */
+  protected readonly reprise = signal<DemandeVirement | null>(null);
   protected readonly actualisation = signal(0);
   private derniere: { demande: DemandeVirement; beneficiaire: Beneficiaire } | null = null;
   private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -175,6 +179,7 @@ export class FormulaireVirement implements OnInit {
     this.virements.preparer(demande).subscribe({
       next: (recap) => {
         this.envoi.set(false);
+        this.reprise.set(null);
         this.recap.set(recap);
       },
       error: (erreur: HttpErrorResponse) => this.refus(erreur, 'vir-saisie'),
@@ -198,6 +203,16 @@ export class FormulaireVirement implements OnInit {
         this.execute.emit();
       },
       error: (erreur: HttpErrorResponse) => {
+        // Pas de réponse : le serveur a peut-être débité. La saisie se ferme et tout est relu, sans rien renvoyer.
+        if (erreur.status === 0) {
+          this.envoi.set(false);
+          this.recap.set(null);
+          this.message.set({ texte: CONNEXION_COUPEE, erreur: true });
+          this.focus('.message');
+          this.actualisation.update((n) => n + 1);
+          this.execute.emit();
+          return;
+        }
         if (this.refus(erreur, 'vir-code')?.termine) {
           this.recap.set(null);
           this.actualisation.update((n) => n + 1);
@@ -212,6 +227,7 @@ export class FormulaireVirement implements OnInit {
   }
 
   protected demandeEnvoyee(texte: string): void {
+    this.reprise.set(null);
     this.accord.set(null);
     this.actualisation.update((n) => n + 1);
     this.message.set({ texte, erreur: false });
@@ -220,6 +236,7 @@ export class FormulaireVirement implements OnInit {
 
   /** texte : raison donnée par le serveur (accord devenu inutile), vide si la cliente revient en arrière. */
   protected fermerAccord(texte: string): void {
+    this.reprise.set(this.accord()?.demande ?? null);
     this.accord.set(null);
     this.message.set(texte ? { texte, erreur: false } : null);
     this.focus(texte ? '.message' : '#vir-montant');
@@ -228,6 +245,7 @@ export class FormulaireVirement implements OnInit {
   /** Virement autorisé par le conseiller : le code vient d'être envoyé. */
   protected signerDemande(recap: Recapitulatif): void {
     this.derniere = null;
+    this.reprise.set(null);
     this.accord.set(null);
     this.message.set(null);
     this.recap.set(recap);

@@ -82,6 +82,16 @@ describe('VersementPage', () => {
     expect(page.querySelector('.solde')?.textContent).toContain('70,00');
   });
 
+  it('CU-707 : relecture du solde en échec -> solde indisponible, le formulaire et son message restent', async () => {
+    const page = await ouvrir([{ ...COMPTE, soldeCentimes: 10000, premierVersementAttendu: false }]);
+    const formulaire = page.querySelector('app-formulaire-virement');
+    (page.querySelector('.execute') as HTMLButtonElement).click();
+    http.expectOne(COMPTES).error(new ProgressEvent('error'));
+    await TestBed.inject(ApplicationRef).whenStable();
+    expect(page.querySelector('app-formulaire-virement')).toBe(formulaire);
+    expect(page.querySelector('.solde')?.textContent).toBe('Votre solde est momentanément indisponible');
+  });
+
   it('invite à ouvrir un compte quand la cliente n’en a pas', async () => {
     const page = await ouvrir([]);
     expect(page.querySelector('.noacct')?.textContent).toContain('Ouvrez votre compte courant');

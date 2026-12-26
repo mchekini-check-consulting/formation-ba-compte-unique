@@ -105,7 +105,9 @@ export class VersementPage {
       error: (erreur: HttpErrorResponse) => {
         // 401 : retour à la connexion par l'intercepteur sessionFermee (CU-169).
         if (erreur.status !== 401) {
-          this.etat.set({ lu: true, erreur: true, compte: null });
+          // Relecture en échec : la carte dit que le solde est indisponible ; le formulaire et son message restent.
+          const compte = this.compte();
+          this.etat.set(compte ? { lu: true, erreur: false, compte: { ...compte, soldeCentimes: null } } : { lu: true, erreur: true, compte: null });
         }
       },
     });

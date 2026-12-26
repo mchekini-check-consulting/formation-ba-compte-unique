@@ -252,6 +252,8 @@ class GrosVirementsIT {
 		assertThat(solde()).isEqualTo(SOLDE - 2_290_000);
 		assertThat(statut(id)).isEqualTo("EXECUTE");
 		assertThat(json("/virements/demandes/" + id + "/code", "").getStatus()).isEqualTo(409);
+		assertThat(appeler(get("/virements/demandes"), cliente).getContentAsString(StandardCharsets.UTF_8))
+				.contains("EXECUTE").doesNotContain("Facture vue");
 		executer("100");
 
 		// Refusé ensuite par la banque du bénéficiaire : recrédité, mais l'autorisation ne sert plus.
@@ -266,6 +268,17 @@ class GrosVirementsIT {
 		assertThat(journaux.getAll()).doesNotContain("DE8937", "Garage Martin", "Motif tres prive", "facture-secrete", "Facture vue");
 		// PO 09/12/2026 : « virement émis » garde son montant, même pour un virement autorisé.
 		assertThat(journaux.getAll().lines().filter(l -> l.contains("virement émis"))).anyMatch(l -> l.contains("22900.00"));
+	}
+
+	@Test
+	@DisplayName("Signature traitée mais réponse perdue, puis renvoyée : un seul débit et un seul mouvement")
+	void reponsePerdue() throws Exception {
+		int id = lire(preparer("9000"), "$.virementId");
+		String code = dernierCode();
+		signer(id, code);
+		assertThat(signer(id, code).getStatus()).isEqualTo(410);
+		assertThat(solde()).isEqualTo(SOLDE - 900_000);
+		assertThat(sql.queryForObject("select count(*) from mouvement where virement_id = ?", Integer.class, id)).isEqualTo(1);
 	}
 
 	@Test
