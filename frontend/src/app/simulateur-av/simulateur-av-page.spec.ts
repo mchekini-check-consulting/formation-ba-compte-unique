@@ -2,7 +2,8 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router, provideRouter } from '@angular/router';
-import { DELAI_RECALCUL_MS, SimulateurAvPage, taux } from './simulateur-av-page';
+import { taux } from '../simulateurs/page-simulateur';
+import { SimulateurAvPage } from './simulateur-av-page';
 import { HypothesesAv, ResultatAv, effacerSimulation, lireSimulation } from './simulateur-av';
 
 const URL = '/api/backend/simulateur-av';
@@ -16,7 +17,7 @@ const HYPOTHESES: HypothesesAv = {
   ],
   gestionLibre: { profil: null, partFondsEurosPct: null, rendementUcPct: 4, fraisUcPct: 0.65 },
   rendementsUcProvisoires: true, fraisVersementPct: 0,
-  limites: { versementInitialMin: 100, versementMax: 10000000, dureeMinAns: 1, dureeMaxAns: 30, rendementMaxPct: 8, fraisMaxPct: 3 },
+  limites: { versementInitialMin: 100, versementMax: 10000000, dureeMinAns: 1, dureeMaxAns: 30, rendementMaxPct: 8, fraisMaxPct: 5, fraisVersementMaxPct: 5 },
   fiscalite: {
     debutValidite: '2018-01-01', tauxForfaitairePct: 12.8, tauxReduitPct: 7.5, abattementSeul: 4600, abattementCouple: 9200,
     seuilVersements: 150000, tauxPrelevementsSociauxPct: 17.2, ancienneteAns: 8,
@@ -24,18 +25,16 @@ const HYPOTHESES: HypothesesAv = {
   mentions: MENTIONS,
 };
 const sortie = (anciennete: number, avant: boolean): ResultatAv['sortie'] => ({
-  ancienneteAns: anciennete, gainsFondsEuros: 900, gainsUc: 1100, abattement: avant ? null : 4600, impot: avant ? 256 : 0,
+  ancienneteAns: anciennete, gainsFondsEuros: 900, gainsUc: 1100, fraisVersement: 0, gainsSoumis: 1100, abattement: avant ? null : 4600, impot: avant ? 256 : 0,
   prelevementsSociaux: 189, capitalNet: 21555, anneesRestantes: avant ? 8 - anciennete : null, economieImpot: avant ? 256 : null,
 });
 const RESULTAT: ResultatAv = {
-  versementsCumules: 19600, capital: 22000, gains: 2400, fraisEstimes: 1250, partFondsEurosPct: 50,
+  versementsCumules: 19600, montantInvesti: 19600, capital: 22000, gains: 2400, fraisEstimes: 1250, partFondsEurosPct: 50,
   annees: Array.from({ length: 8 }, (_, i) => ({ annee: i + 1, verse: 11200 + i * 1200, gains: 100 * (i + 1), capital: 11300 + i * 1300 })),
   sortie: sortie(8, false),
 };
 
-const attendre = () => new Promise((fin) => setTimeout(fin, DELAI_RECALCUL_MS + 50));
-
-async function ouvrir(dansEspace = false, hypotheses: object | null = HYPOTHESES) {
+async function ouvrir(dansEspace = false, hypotheses: object | null = HYPOTHESES, rempli = true) {
   TestBed.configureTestingModule({
     imports: [SimulateurAvPage],
     providers: [
@@ -67,22 +66,43 @@ async function ouvrir(dansEspace = false, hypotheses: object | null = HYPOTHESES
   const saisir = async (test: string, valeur: string) => {
     const champ = el<HTMLInputElement>(test);
     champ.value = valeur;
-    champ.dispatchEvent(new Event('input'));
+    champ.dispatchEvent(new Event('input', { bubbles: true }));
+    champ.dispatchEvent(new Event('change', { bubbles: true }));
     await rafraichir();
   };
   const cliquer = async (test: string) => {
     el(test).click();
     await rafraichir();
   };
-  /** Attend le recalcul (délai), répond au calcul et renvoie la demande envoyée. */
-  const calculer = async (resultat: object = RESULTAT, statut = 200) => {
-    await attendre();
+  const simuler = async () => {
+    page.querySelector('[data-test="formulaire"]')!.dispatchEvent(new Event('submit'));
+    await rafraichir();
+  };
+  const choisirFrequence = async (code: string) => {
+    const frequence = el<HTMLSelectElement>('frequence');
+    frequence.value = code;
+    frequence.dispatchEvent(new Event('change', { bubbles: true }));
+    await rafraichir();
+  };
+  /** Scénario 1 d'AV-18 : 10 000 € puis 100 € par mois pendant 8 ans. */
+  const remplir = async () => {
+    await saisir('versement-initial', '10000');
+    await choisirFrequence('MENSUELLE');
+    await saisir('versement-programme', '100');
+    await saisir('duree', '8');
+  };
+  if (hypotheses && rempli) {
+    await remplir();
+  }
+  /** Clique sur « Simuler », répond au calcul et renvoie la demande envoyée ; nous : résultat avec les frais de la banque. */
+  const calculer = async (resultat: object = RESULTAT, statut = 200, nous: object = resultat, ecart = 0) => {
+    await simuler();
     const r = http.expectOne(`${URL}/simulations`);
-    r.flush(resultat, statut === 200 ? undefined : { status: statut, statusText: 'Refus' });
+    r.flush(statut === 200 ? { avecVosValeurs: resultat, avecNosFrais: nous, ecart } : resultat, statut === 200 ? undefined : { status: statut, statusText: 'Refus' });
     await rafraichir();
     return r.request.body;
   };
-  return { page, http, el, texte, saisir, cliquer, calculer, naviguer, rafraichir };
+  return { page, http, el, texte, saisir, cliquer, simuler, calculer, remplir, choisirFrequence, naviguer, rafraichir };
 }
 
 // CU-548 (AV-18) et CU-549 (AV-19) : simulateur d'assurance vie, scénarios Gherkin des deux stories.
@@ -96,13 +116,13 @@ describe('Simulateur d’assurance vie', () => {
 
     expect(demande).toEqual({
       versementInitial: 10000, versementProgramme: 100, frequence: 'MENSUELLE', dureeAns: 8, profil: 'EQUILIBRE', partFondsEurosPct: null,
-      rendementFondsEurosPct: 2.9, rendementUcPct: 4, fraisFondsEurosPct: 0.65, fraisUcPct: 0.85, couple: false,
+      rendementFondsEurosPct: 2.9, rendementUcPct: 4, fraisFondsEurosPct: 0.65, fraisUcPct: 0.85, fraisVersementPct: 0, couple: false,
     });
-    expect(texte('verse')).toBe('19 600 €');
-    expect(texte('capital')).toBe('22 000 €');
+    expect(texte('vous-verse')).toBe('19 600 €');
+    expect(texte('vous-capital')).toBe('22 000 €');
     expect(texte('gains')).toBe('2 400 €');
-    expect(texte('frais')).toBe('1 250 €');
-    expect(texte('frais-versement')).toBe('0 % de frais sur versement : chaque euro versé est investi.');
+    expect(texte('vous-frais')).toBe('1 250 €');
+    expect(texte('frais-versement-nous')).toBe('0 % de frais sur versement : chaque euro versé est investi.');
     expect(texte('hypotheses')).toContain('Répartition : 50 % en fonds en euros, 50 % en unités de compte (gestion pilotée, profil équilibré)');
     expect(texte('hypotheses')).toContain('fonds en euros 2,9 % (taux de l’année), unités de compte 4 %');
     expect(texte('hypotheses')).toContain('abattement de 4 600 € (9 200 € pour un couple marié ou pacsé)');
@@ -138,67 +158,49 @@ describe('Simulateur d’assurance vie', () => {
     expect(page.querySelector('label[for="fraisUcPct"]')!.textContent).toContain('gestion libre');
   });
 
-  it('AV-18 scénario 4 : 10 % de rendement → « maximum 8 % », aucun recalcul ; « Revenir aux valeurs par défaut » remet les 4 champs', async () => {
-    const { http, el, saisir, cliquer, calculer, page } = await ouvrir();
-    await calculer();
+  it('AV-18 scénario 4 : 10 % de rendement → limites rappelées, aucun calcul ; « Revenir aux valeurs par défaut » remet les 5 champs', async () => {
+    const { http, el, saisir, cliquer, simuler, calculer, page } = await ouvrir();
 
     await saisir('rendement-uc', '10');
     await saisir('frais-euros', '1');
-    await attendre();
+    await saisir('frais-versement', '3');
+    await simuler();
 
-    expect(page.querySelector('[data-erreur="rendementUcPct"]')!.textContent!.replace(/\s+/g, ' ')).toContain('Le rendement maximum est de 8 %.');
+    expect(page.querySelector('[data-erreur="rendementUcPct"]')!.textContent!.replace(/\s+/g, ' ')).toContain('Le rendement doit être compris entre 0 et 8 %.');
     expect(el('rendement-uc').getAttribute('aria-invalid')).toBe('true');
-    expect(el('rendement-uc').getAttribute('aria-describedby')).toBe('rendementUcPct-erreur');
-    expect(page.querySelector('[data-test="resultat"]')).toBeNull();
+    expect(el('rendement-uc').getAttribute('aria-describedby')).toBe('rendementUcPct-erreur aide-rendementUcPct');
+    expect(document.activeElement).toBe(el('rendement-uc'));
     http.expectNone(`${URL}/simulations`);
 
     await cliquer('valeurs-par-defaut');
-    expect(['rendement-euros', 'rendement-uc', 'frais-euros', 'frais-uc'].map((c) => el<HTMLInputElement>(c).value)).toEqual(['2,9', '4', '0,65', '0,85']);
-    expect(await calculer()).toMatchObject({ rendementFondsEurosPct: 2.9, rendementUcPct: 4, fraisFondsEurosPct: 0.65, fraisUcPct: 0.85 });
+    expect(['rendement-euros', 'rendement-uc', 'frais-euros', 'frais-uc', 'frais-versement'].map((c) => el<HTMLInputElement>(c).value)).toEqual(['2,9', '4', '0,65', '0,85', '0']);
+    expect(await calculer()).toMatchObject({ rendementFondsEurosPct: 2.9, rendementUcPct: 4, fraisFondsEurosPct: 0.65, fraisUcPct: 0.85, fraisVersementPct: 0 });
   });
 
   it('AV-18 scénario 5 : 35 ans ou 50 € → message de la limite, aucun résultat ; autres limites des champs', async () => {
-    const { http, saisir, el, page } = await ouvrir();
+    const { http, saisir, simuler, page } = await ouvrir();
     const erreur = (champ: string) => page.querySelector(`[data-erreur="${champ}"]`)?.textContent?.replace(/\s+/g, ' ').trim();
 
     await saisir('duree', '35');
     await saisir('versement-initial', '50');
     await saisir('versement-programme', '0');
-    await saisir('frais-uc', '3,5');
-    await saisir('rendement-euros', '-1');
-    await attendre();
+    await saisir('frais-uc', '5,01');
+    await saisir('frais-versement', '5,01');
+    await saisir('rendement-euros', '');
+    await simuler();
 
     expect(erreur('dureeAns')).toBe('La durée doit être comprise entre 1 et 30 ans.');
     expect(erreur('versementInitial')).toBe('Le versement initial doit être d’au moins 100 €.');
-    expect(erreur('versementProgramme')).toBe('Saisissez un versement programmé supérieur à 0 €, ou choisissez « Aucun ».');
-    expect(erreur('fraisUcPct')).toBe('Les frais maximum sont de 3 %.');
+    expect(erreur('versementProgramme')).toBe('Saisissez un versement programmé supérieur à 0 €, ou choisissez « Aucune ».');
+    expect(erreur('fraisUcPct')).toBe('Les frais doivent être compris entre 0 et 5 %.');
+    expect(erreur('fraisVersementPct')).toBe('Les frais doivent être compris entre 0 et 5 %.');
     expect(erreur('rendementFondsEurosPct')).toBe('Le rendement doit être compris entre 0 et 8 %.');
-    expect(el<HTMLButtonElement>('simuler').disabled).toBe(true);
-    expect(page.querySelector('[data-test="resultat"]')).toBeNull();
     http.expectNone(`${URL}/simulations`);
 
     await saisir('versement-initial', '20000000');
     expect(erreur('versementInitial')).toBe('Le versement initial ne doit pas dépasser 10 000 000 €.');
     await saisir('versement-programme', '20000000');
     expect(erreur('versementProgramme')).toBe('Le versement programmé ne doit pas dépasser 10 000 000 €.');
-    await saisir('duree', 'abc');
-    expect(erreur('dureeAns')).toBe('La durée doit être comprise entre 1 et 30 ans.');
-  });
-
-  it('Fréquence « Aucune » : pas de versement programmé envoyé ; bouton Simuler : calcul immédiat', async () => {
-    const { http, el, page, rafraichir, calculer } = await ouvrir();
-    await calculer();
-    const frequence = el<HTMLSelectElement>('frequence');
-    frequence.value = 'AUCUNE';
-    frequence.dispatchEvent(new Event('change'));
-    await rafraichir();
-    expect(el<HTMLInputElement>('versement-programme').disabled).toBe(true);
-
-    page.querySelector('[data-test="formulaire"]')!.dispatchEvent(new Event('submit'));
-    const immediat = http.expectOne(`${URL}/simulations`);
-    expect(immediat.request.body).toMatchObject({ frequence: 'AUCUNE', versementProgramme: 0 });
-    immediat.flush(RESULTAT);
-    await calculer();
   });
 
   it('AV-19 scénarios 2 et 3 : avant 8 ans, impôt et économie d’une sortie à 8 ans ; case couple envoyée', async () => {
@@ -233,7 +235,7 @@ describe('Simulateur d’assurance vie', () => {
     await cliquer('ouvrir');
 
     expect(naviguer).toHaveBeenCalledWith(`/connexion?suite=${encodeURIComponent('/souscrire?produit=AV')}`);
-    expect(lireSimulation()).toEqual({ versementInitial: 10000, versementProgramme: 100, frequence: 'MENSUELLE', dureeAns: 8, capital: 22000 });
+    expect(lireSimulation()).toEqual({ versementInitial: 10000, versementProgramme: 100, frequence: 'MENSUELLE', dureeAns: 8 });
   });
 
   it('Dans l’espace (cliente connectée) : gabarit de l’espace, « Ouvrir » mène directement à la souscription', async () => {
@@ -269,5 +271,132 @@ describe('Simulateur d’assurance vie', () => {
   it('Taux affichés : entier sans décimale, sinon deux décimales', () => {
     expect(taux(0)).toBe('0\u00a0%');
     expect(taux(2.9)).toBe('2,90\u00a0%');
+  });
+
+  // CU-708 : comparer avec l'offre d'une autre banque.
+  it('CU-708 : champs vides au départ avec un exemple, fréquence « Aucune », aucun message ni calcul avant une action', async () => {
+    const { http, el, page, texte } = await ouvrir(false, HYPOTHESES, false);
+
+    expect(['versement-initial', 'versement-programme', 'duree'].map((c) => el<HTMLInputElement>(c).value)).toEqual(['', '', '']);
+    expect(el<HTMLSelectElement>('frequence').value).toBe('AUCUNE');
+    expect(page.querySelector('#aide-versementInitial')!.textContent!.replace(/\s+/g, ' ')).toBe('Exemple : 10 000. De 100 € à 10 000 000 €.');
+    expect(page.querySelector('#aide-dureeAns')!.textContent).toBe('Exemple : 8. De 1 à 30 ans.');
+    expect(page.querySelector('#aide-fraisVersementPct')!.textContent!.replace(/\s+/g, ' ')).toBe('Retirés de chaque versement avant son investissement. Entre 0 et 5 %.');
+    expect(page.querySelector('#aide-rendementUcPct')!.textContent!.replace(/\s+/g, ' ')).toBe('Entre 0 et 8 %.');
+    expect(el<HTMLInputElement>('frais-versement').value).toBe('0');
+    expect(page.querySelectorAll('.erreur-champ')).toHaveLength(0);
+    expect(texte('etat')).toBe('Remplissez le formulaire, puis cliquez sur « Simuler ».');
+    http.expectNone(`${URL}/simulations`);
+  });
+
+  it('CU-708 : « Simuler » cliquable ; le premier champ à corriger reçoit le focus avec son message', async () => {
+    const { el, simuler, saisir, page } = await ouvrir(false, HYPOTHESES, false);
+    expect(el<HTMLButtonElement>('simuler').disabled).toBe(false);
+
+    await simuler();
+    expect(document.activeElement).toBe(el('versement-initial'));
+    expect(page.querySelector('[data-erreur="versementInitial"]')!.textContent).toContain('au moins');
+
+    await saisir('versement-initial', '10 000,50 €');
+    expect(el<HTMLInputElement>('versement-initial').value).toBe('10000,50');
+    await simuler();
+    expect(document.activeElement).toBe(el('duree'));
+  });
+
+  it('CU-708 : fréquence « Aucune » → montant grisé, non compté, sans erreur', async () => {
+    const { el, texte, page, choisirFrequence, calculer } = await ouvrir();
+    await choisirFrequence('AUCUNE');
+
+    expect(el<HTMLInputElement>('versement-programme').disabled).toBe(true);
+    expect(page.querySelector('#aide-versementProgramme')!.textContent).toBe('Choisissez une fréquence pour saisir un montant.');
+    expect(await calculer()).toMatchObject({ frequence: 'AUCUNE', versementProgramme: 0 });
+    expect(texte('titre-resultat')).toBe('Résultat de votre simulation');
+  });
+
+  it('CU-708 : deux résultats, écart sans jugement ; frais de 5 % acceptés ; le titre du résultat reçoit le focus', async () => {
+    const { el, saisir, calculer, texte, page } = await ouvrir();
+    await saisir('frais-uc', '5');
+    await saisir('frais-versement', '5');
+
+    const demande = await calculer({ ...RESULTAT, capital: 20596, montantInvesti: 19012, fraisEstimes: 3230 }, 200, { ...RESULTAT, capital: 22800 }, 2204);
+
+    expect(demande).toMatchObject({ fraisUcPct: 5, fraisVersementPct: 5 });
+    expect(texte('offre-vous')).toContain('Capital estimé dans 8 ans20 596 €');
+    expect(texte('vous-investi')).toBe('19 012 €');
+    expect(texte('nous-capital')).toBe('22 800 €');
+    expect(texte('offre-vous')).not.toContain('chaque euro versé est investi');
+    expect(texte('ecart')).toBe('Écart entre les deux résultats : 2 204 €.');
+    expect(document.activeElement).toBe(el('titre-resultat'));
+    expect(page.querySelectorAll('[data-test="mention"]')).toHaveLength(3);
+  });
+
+  it('CU-708 : frais sur versement → frais déduits et gains soumis affichés, hypothèse adaptée ; à 0 %, rien de plus', async () => {
+    const { el, texte, saisir, calculer } = await ouvrir();
+    await calculer();
+    expect(el('frais-deduits')).toBeNull();
+    expect(el('gains-soumis')).toBeNull();
+    expect(texte('hypotheses')).toContain('de prélèvements sociaux sur les gains des unités de compte.');
+
+    await saisir('frais-versement', '3');
+    await calculer({ ...RESULTAT, sortie: { ...sortie(8, false), gainsUc: 1174, fraisVersement: 588, gainsSoumis: 586, prelevementsSociaux: 101 } });
+    expect(texte('sortie')).toContain('Frais sur versement déduits588 €Gains soumis aux prélèvements sociaux à la sortie586 €');
+    expect(texte('prelevements')).toBe('101 €');
+    expect(texte('hypotheses')).toContain('de prélèvements sociaux sur les gains des unités de compte, moins les frais sur versement.');
+  });
+
+  it('CU-708 : « (taux de l’année) » seulement avec le rendement par défaut du fonds en euros', async () => {
+    const { texte, saisir, cliquer } = await ouvrir();
+    await saisir('rendement-euros', '3,5');
+    expect(texte('hypotheses')).toContain('fonds en euros 3,5 %, unités de compte');
+    await cliquer('valeurs-par-defaut');
+    expect(texte('hypotheses')).toContain('fonds en euros 2,9 % (taux de l’année)');
+  });
+
+  it('CU-708 : chaque champ changé retire le résultat et le dit ; aucun calcul sans clic', async () => {
+    const { http, el, saisir, cliquer, choisirFrequence, calculer, texte } = await ouvrir();
+    const changements: (() => Promise<void>)[] = [
+      ...['versement-initial', 'versement-programme', 'duree', 'rendement-euros', 'rendement-uc', 'frais-euros', 'frais-uc', 'frais-versement']
+        .map((c) => () => saisir(c, c === 'versement-initial' ? '2000' : '3')),
+      () => choisirFrequence('TRIMESTRIELLE'), () => cliquer('mode-PRUDENT'), () => cliquer('couple'), () => cliquer('valeurs-par-defaut'),
+      () => cliquer('mode-LIBRE'), () => saisir('part', '30'),
+    ];
+    for (const changer of changements) {
+      await calculer();
+      expect(el('resultat')).not.toBeNull();
+      await changer();
+      expect(el('resultat')).toBeNull();
+      expect(texte('etat')).toBe('Vous avez changé une valeur. Relancez la simulation.');
+    }
+    http.expectNone(`${URL}/simulations`);
+  });
+
+  it('CU-708 : une réponse lente à une ancienne demande ne réaffiche jamais de résultat', async () => {
+    const { http, el, saisir, simuler, rafraichir } = await ouvrir();
+    await simuler();
+    const lente = http.expectOne(`${URL}/simulations`);
+
+    await saisir('duree', '9');
+    expect(lente.cancelled).toBe(true);
+    expect(el('resultat')).toBeNull();
+
+    await simuler();
+    http.expectOne(`${URL}/simulations`).flush({ avecVosValeurs: RESULTAT, avecNosFrais: RESULTAT, ecart: 0 });
+    await rafraichir();
+    expect(el('resultat')).not.toBeNull();
+  });
+
+  it('CU-708 : taux saisis gardés au changement de profil, même égaux aux nôtres ; puis valeurs par défaut', async () => {
+    const { el, saisir, cliquer } = await ouvrir();
+    const val = (c: string) => el<HTMLInputElement>(c).value;
+    await saisir('frais-uc', '2');
+    await saisir('rendement-uc', '4');
+
+    await cliquer('mode-DYNAMIQUE');
+    expect([val('frais-uc'), val('rendement-uc')]).toEqual(['2', '4']);
+
+    await cliquer('valeurs-par-defaut');
+    expect([val('frais-uc'), val('rendement-uc')]).toEqual(['0,85', '5']);
+    await cliquer('mode-PRUDENT');
+    expect(val('rendement-uc')).toBe('3');
   });
 });

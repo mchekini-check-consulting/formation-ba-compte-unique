@@ -46,7 +46,7 @@ class ParametresSimulateurAvTest {
 		return new Valeurs(debut, rendementPrudent == null ? null : new BigDecimal(rendementPrudent),
 				V2026.rendementUcEquilibrePct(), V2026.rendementUcDynamiquePct(), V2026.rendementUcLibrePct(),
 				new BigDecimal(fraisDefaut), new BigDecimal(minimum), V2026.versementMax(), dureeMin, dureeMax,
-				V2026.rendementMaxPct(), V2026.fraisMaxPct(), valide);
+				V2026.rendementMaxPct(), V2026.fraisMaxPct(), V2026.fraisVersementMaxPct(), valide);
 	}
 
 	@Test
@@ -99,13 +99,17 @@ class ParametresSimulateurAvTest {
 		LocalDate d = LocalDate.of(2027, 1, 1);
 		List<Valeurs> invalides = List.of(avec(null, "3", "0.65", "100", 1, 30, false),
 				avec(d, null, "0.65", "100", 1, 30, false), avec(d, "9", "0.65", "100", 1, 30, false),
-				avec(d, "3", "3.5", "100", 1, 30, false), avec(d, "3", "0.65", "0", 1, 30, false),
+				avec(d, "3", "5.5", "100", 1, 30, false), avec(d, "3", "0.65", "0", 1, 30, false),
 				avec(d, "3", "0.65", "20000000", 1, 30, false), avec(d, "3", "0.65", "100", 0, 30, false),
 				avec(d, "3", "0.65", "100", 10, 5, false), avec(d, "3", "0.65", "100", 1, 100, false),
 				new Valeurs(d, V2026.rendementUcPrudentPct(), V2026.rendementUcEquilibrePct(),
 						V2026.rendementUcDynamiquePct(), V2026.rendementUcLibrePct(), V2026.fraisFondsEurosDefautPct(),
 						V2026.versementInitialMin(), V2026.versementMax(), 1, 30, new BigDecimal("101"),
-						V2026.fraisMaxPct(), false));
+						V2026.fraisMaxPct(), V2026.fraisVersementMaxPct(), false),
+				new Valeurs(d, V2026.rendementUcPrudentPct(), V2026.rendementUcEquilibrePct(),
+						V2026.rendementUcDynamiquePct(), V2026.rendementUcLibrePct(), V2026.fraisFondsEurosDefautPct(),
+						V2026.versementInitialMin(), V2026.versementMax(), 1, 30, V2026.rendementMaxPct(),
+						V2026.fraisMaxPct(), null, false));
 
 		assertThatThrownBy(() -> parametres.ajouter(null)).isInstanceOf(DemandeRefusee.class);
 		invalides.forEach(v -> assertThatThrownBy(() -> parametres.ajouter(v)).as(v.toString())

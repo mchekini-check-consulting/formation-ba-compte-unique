@@ -2,6 +2,8 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
+import type { SimulationGardee } from '../simulateur-av/simulateur-av';
+import type { SimulationPerGardee } from '../simulateur-per/simulateur-per';
 import type { Beneficiaire, ClauseStandard, TypeClause } from '../clause-deces/clause';
 import { EstimationFiscale } from '../fiscalite/fiscalite';
 import type { LigneContrat, ModeGestion, ProfilGestion } from '../gestion/gestion';
@@ -27,6 +29,14 @@ export const ORIGINES: { code: OrigineFonds; libelle: string }[] = [
   { code: 'VENTE_BIEN', libelle: 'Vente d’un bien' },
   { code: 'AUTRE', libelle: 'Autre (à préciser)' },
 ];
+
+/** CU-708 : encadré « Votre simulation ». */
+export interface EstimationSimulation {
+  capital: number;
+  profil: ProfilGestion;
+  /** Âge réel utilisé pour le PER ; vide pour l'assurance vie. */
+  age: number | null;
+}
 
 /** Montant ou pourcentage saisi (virgule ou point, espaces acceptés) ; NaN si la saisie n'est pas un nombre. */
 export function lireMontant(saisie: string): number {
@@ -148,6 +158,11 @@ export class SouscriptionService {
   /** CU-705 : souscription non signée abandonnée, rien n'est débité. */
   abandonner(produit: Produit, souscriptionId: number): Observable<EtatSouscription> {
     return this.http.post<EtatSouscription>(`${this.adresse(produit)}/abandon`, { souscriptionId }, { withCredentials: true });
+  }
+
+  /** CU-708 : capital de la simulation gardée, recalculé avec les frais et les hypothèses de la banque. */
+  estimer(produit: Produit, simulation: SimulationGardee | SimulationPerGardee): Observable<EstimationSimulation> {
+    return this.http.post<EstimationSimulation>(`${this.adresse(produit)}/estimation`, simulation, { withCredentials: true });
   }
 
   private adresse(produit: Produit): string {

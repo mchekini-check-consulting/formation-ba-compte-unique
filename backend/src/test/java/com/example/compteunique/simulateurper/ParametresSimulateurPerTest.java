@@ -46,7 +46,7 @@ class ParametresSimulateurPerTest {
 		return new Valeurs(debut, rendementPrudent == null ? null : new BigDecimal(rendementPrudent),
 				V2026.rendementUcEquilibrePct(), V2026.rendementUcDynamiquePct(), V2026.rendementUcLibrePct(), conversion,
 				18, 75, departMin, 75, departDefaut, V2026.versementMax(), V2026.rendementMaxPct(), V2026.fraisMaxPct(),
-				valide);
+				V2026.fraisVersementMaxPct(), valide);
 	}
 
 	@Test

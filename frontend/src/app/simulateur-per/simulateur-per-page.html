@@ -15,77 +15,77 @@
       <div class="colonnes">
         <section class="carte">
           <h2>Ma situation</h2>
-          <form (submit)="simulerMaintenant($event)" novalidate data-test="formulaire">
-            <div class="ligne">
-              <label for="ageActuel">Mon âge
-                <input id="ageActuel" inputmode="numeric" autocomplete="off" data-test="age-actuel" [value]="ageActuel()" (input)="ageActuel.set(valeur($event))"
-                  [attr.aria-invalid]="!!erreur('ageActuel')" [attr.aria-describedby]="erreur('ageActuel') ? id('ageActuel') : null" />
-              </label>
-              <label for="ageDepart">Âge de départ à la retraite
-                <input id="ageDepart" inputmode="numeric" autocomplete="off" data-test="age-depart" [value]="ageDepart()" (input)="ageDepart.set(valeur($event))"
-                  [attr.aria-invalid]="!!erreur('ageDepart')" [attr.aria-describedby]="erreur('ageDepart') ? id('ageDepart') : 'aide-depart'" />
-              </label>
-            </div>
-            <p class="aide" id="aide-depart">Âge de départ de {{ h.limites.ageDepartMin }} à {{ h.limites.ageDepartMax }} ans.</p>
+          <form (submit)="simulerMaintenant($event)" (change)="toucher($event)" novalidate data-test="formulaire">
+            <label for="ageActuel">Mon âge
+              <input id="ageActuel" appChiffres="entier" inputmode="numeric" autocomplete="off" data-test="age-actuel" [value]="ageActuel()" (input)="ageActuel.set(valeur($event))"
+                [attr.aria-invalid]="!!erreur('ageActuel')" [attr.aria-describedby]="decrit('ageActuel')" />
+            </label>
+            <p class="aide" id="aide-ageActuel">Exemple : 40. De {{ h.limites.ageActuelMin }} à {{ h.limites.ageActuelMax }} ans.</p>
             <app-erreur-champ pour="ageActuel" [message]="erreur('ageActuel')" />
+            <label for="ageDepart">Âge de départ à la retraite
+              <input id="ageDepart" appChiffres="entier" inputmode="numeric" autocomplete="off" data-test="age-depart" [value]="ageDepart()" (input)="ageDepart.set(valeur($event))"
+                [attr.aria-invalid]="!!erreur('ageDepart')" [attr.aria-describedby]="decrit('ageDepart')" />
+            </label>
+            <p class="aide" id="aide-ageDepart">De {{ h.limites.ageDepartMin }} à {{ h.limites.ageDepartMax }} ans.</p>
             <app-erreur-champ pour="ageDepart" [message]="erreur('ageDepart')" />
 
             <fieldset data-test="versements">
               <legend>Mes versements</legend>
               <label for="versementInitial">Versement initial (€)
-                <input id="versementInitial" inputmode="decimal" autocomplete="off" data-test="versement-initial" [value]="versementInitial()" (input)="versementInitial.set(valeur($event))"
-                  [attr.aria-invalid]="!!erreur('versementInitial')" [attr.aria-describedby]="erreur('versementInitial') ? id('versementInitial') : null" />
+                <input id="versementInitial" appChiffres="montant" inputmode="decimal" autocomplete="off" data-test="versement-initial" [value]="versementInitial()" (input)="versementInitial.set(valeur($event))"
+                  [attr.aria-invalid]="!!erreur('versementInitial')" [attr.aria-describedby]="decrit('versementInitial')" />
               </label>
+              <p class="aide" id="aide-versementInitial">Exemple : 5 000. Jusqu’à {{ euros(h.limites.versementMax) }}.</p>
               <app-erreur-champ pour="versementInitial" [message]="erreur('versementInitial')" />
-              <div class="ligne">
-                <label for="versementMensuel">Chaque mois (€)
-                  <input id="versementMensuel" inputmode="decimal" autocomplete="off" data-test="versement-mensuel" [value]="versementMensuel()" (input)="versementMensuel.set(valeur($event))"
-                    [attr.aria-invalid]="!!erreur('versementMensuel')" [attr.aria-describedby]="erreur('versementMensuel') ? id('versementMensuel') : null" />
-                </label>
-                <label for="versementAnnuel">En plus chaque année (€)
-                  <input id="versementAnnuel" inputmode="decimal" autocomplete="off" data-test="versement-annuel" [value]="versementAnnuel()" (input)="versementAnnuel.set(valeur($event))"
-                    [attr.aria-invalid]="!!erreur('versementAnnuel')" [attr.aria-describedby]="erreur('versementAnnuel') ? id('versementAnnuel') : 'aide-annuel'" />
-                </label>
-              </div>
-              <p class="aide" id="aide-annuel">Le versement annuel est fait en janvier (cette année : dès maintenant).</p>
+              <label for="versementMensuel">Chaque mois (€)
+                <input id="versementMensuel" appChiffres="montant" inputmode="decimal" autocomplete="off" data-test="versement-mensuel" [value]="versementMensuel()" (input)="versementMensuel.set(valeur($event))"
+                  [attr.aria-invalid]="!!erreur('versementMensuel')" [attr.aria-describedby]="decrit('versementMensuel')" />
+              </label>
+              <p class="aide" id="aide-versementMensuel">Exemple : 100. Jusqu’à {{ euros(h.limites.versementMax) }}.</p>
               <app-erreur-champ pour="versementMensuel" [message]="erreur('versementMensuel')" />
+              <label for="versementAnnuel">En plus chaque année (€)
+                <input id="versementAnnuel" appChiffres="montant" inputmode="decimal" autocomplete="off" data-test="versement-annuel" [value]="versementAnnuel()" (input)="versementAnnuel.set(valeur($event))"
+                  [attr.aria-invalid]="!!erreur('versementAnnuel')" [attr.aria-describedby]="decrit('versementAnnuel')" />
+              </label>
+              <p class="aide" id="aide-versementAnnuel">Exemple : 1 000. Jusqu’à {{ euros(h.limites.versementMax) }}. Versé en janvier (cette année : dès maintenant).</p>
               <app-erreur-champ pour="versementAnnuel" [message]="erreur('versementAnnuel')" />
             </fieldset>
 
             <fieldset data-test="impot">
               <legend>Mon impôt</legend>
               <label for="plafondAnnee">{{ plafondsDetailles() ? 'Plafond de déduction ' + h.anneeEnCours + ' (€)' : 'Plafond de déduction disponible cette année (€)' }}
-                <input id="plafondAnnee" inputmode="decimal" autocomplete="off" data-test="plafond" [value]="plafondAnnee()" (input)="plafondAnnee.set(valeur($event))"
-                  [attr.aria-invalid]="!!erreur('plafondAnnee')" [attr.aria-describedby]="erreur('plafondAnnee') ? id('plafondAnnee') : 'aide-plafond'" />
+                <input id="plafondAnnee" appChiffres="montant" inputmode="decimal" autocomplete="off" data-test="plafond" [value]="plafondAnnee()" (input)="plafondAnnee.set(valeur($event))"
+                  [attr.aria-invalid]="!!erreur('plafondAnnee')" [attr.aria-describedby]="decrit('plafondAnnee')" />
               </label>
-              <p class="aide" id="aide-plafond">
+              <p class="aide" id="aide-plafondAnnee">
                 @if (situationReprise()) {
                   <span data-test="situation-reprise">Repris de « Ma situation fiscale », modifiable. </span>
                 }
                 @if (situationNonReprise()) {
                   <span class="erreur" role="status" data-test="situation-non-reprise">Votre situation fiscale n’a pas pu être reprise : saisissez votre plafond. </span>
                 }
-                Minimum de l’année : {{ euros(h.plafondMinimum) }}. Le montant figure sur votre avis d’imposition.
+                Minimum de l’année : {{ euros(h.plafondMinimum) }}. Le montant figure sur votre avis d’imposition ; saisissez 0 € ou plus.
               </p>
               <app-erreur-champ pour="plafondAnnee" [message]="erreur('plafondAnnee')" />
               @if (plafondsDetailles()) {
                 <div class="ligne" data-test="reports">
                   @for (a of anneesReport(); track a) {
                     <label [for]="'report-' + a">Plafond {{ a }} non utilisé (€)
-                      <input [id]="'report-' + a" inputmode="decimal" autocomplete="off" [attr.data-test]="'report-' + a" [value]="reports()[a] ?? ''" (input)="changerReport(a, $event)" />
+                      <input [id]="'report-' + a" appChiffres="montant" [attr.aria-invalid]="!!erreur('reports')" aria-describedby="aide-reports" inputmode="decimal" autocomplete="off" [attr.data-test]="'report-' + a" [value]="reports()[a] ?? ''" (input)="changerReport(a, $event)" />
                     </label>
                   }
                 </div>
+                <p class="aide" id="aide-reports">0 € ou plus pour chaque année.</p>
                 <app-erreur-champ pour="reports" [message]="erreur('reports')" />
                 <button type="button" class="lien" data-test="ne-pas-detailler" (click)="plafondsDetailles.set(false)">Saisir un seul montant</button>
               } @else {
                 <button type="button" class="lien" data-test="detailler" (click)="detailler()">Détailler mes plafonds par année (voir mon avis d’imposition)</button>
               }
               <label for="revenuProfessionnel">Revenu professionnel annuel (€, facultatif)
-                <input id="revenuProfessionnel" inputmode="decimal" autocomplete="off" data-test="revenu-pro" [value]="revenuProfessionnel()" (input)="revenuProfessionnel.set(valeur($event))"
-                  [attr.aria-describedby]="erreur('revenuProfessionnel') ? id('revenuProfessionnel') : 'aide-revenu-pro'" />
+                <input id="revenuProfessionnel" appChiffres="montant" inputmode="decimal" autocomplete="off" data-test="revenu-pro" [value]="revenuProfessionnel()" (input)="revenuProfessionnel.set(valeur($event))"
+                  [attr.aria-invalid]="!!erreur('revenuProfessionnel')" [attr.aria-describedby]="decrit('revenuProfessionnel')" />
               </label>
-              <p class="aide" id="aide-revenu-pro">Sert à calculer vos plafonds des années suivantes ; sans revenu, le plafond minimum est retenu.</p>
+              <p class="aide" id="aide-revenuProfessionnel">Exemple : 40 000. Sert à calculer vos plafonds des années suivantes ; sans revenu, le plafond minimum est retenu.</p>
               <app-erreur-champ pour="revenuProfessionnel" [message]="erreur('revenuProfessionnel')" />
 
               <label class="choix">
@@ -95,15 +95,17 @@
               @if (conjoint()) {
                 <div class="ligne">
                   <label for="plafondConjoint">Plafond disponible du conjoint (€)
-                    <input id="plafondConjoint" inputmode="decimal" autocomplete="off" data-test="plafond-conjoint" [value]="plafondConjoint()" (input)="plafondConjoint.set(valeur($event))"
-                      [attr.aria-invalid]="!!erreur('plafondConjoint')" [attr.aria-describedby]="erreur('plafondConjoint') ? id('plafondConjoint') : null" />
+                    <input id="plafondConjoint" appChiffres="montant" inputmode="decimal" autocomplete="off" data-test="plafond-conjoint" [value]="plafondConjoint()" (input)="plafondConjoint.set(valeur($event))"
+                      [attr.aria-invalid]="!!erreur('plafondConjoint')" [attr.aria-describedby]="decrit('plafondConjoint')" />
                   </label>
                   <label for="ageConjoint">Âge du conjoint
-                    <input id="ageConjoint" inputmode="numeric" autocomplete="off" data-test="age-conjoint" [value]="ageConjoint()" (input)="ageConjoint.set(valeur($event))"
-                      [attr.aria-invalid]="!!erreur('ageConjoint')" [attr.aria-describedby]="erreur('ageConjoint') ? id('ageConjoint') : null" />
+                    <input id="ageConjoint" appChiffres="entier" inputmode="numeric" autocomplete="off" data-test="age-conjoint" [value]="ageConjoint()" (input)="ageConjoint.set(valeur($event))"
+                      [attr.aria-invalid]="!!erreur('ageConjoint')" [attr.aria-describedby]="decrit('ageConjoint')" />
                   </label>
                 </div>
+                <p class="aide" id="aide-plafondConjoint">Plafond du conjoint : 0 € ou plus.</p>
                 <app-erreur-champ pour="plafondConjoint" [message]="erreur('plafondConjoint')" />
+                <p class="aide" id="aide-ageConjoint">Âge du conjoint : De {{ h.limites.ageActuelMin }} à 120 ans.</p>
                 <app-erreur-champ pour="ageConjoint" [message]="erreur('ageConjoint')" />
               }
 
@@ -114,15 +116,17 @@
               @if (modePrecis()) {
                 <div class="ligne">
                   <label for="revenuImposable">Revenu net imposable du foyer (€)
-                    <input id="revenuImposable" inputmode="decimal" autocomplete="off" data-test="revenu-imposable" [value]="revenuImposable()" (input)="revenuImposable.set(valeur($event))"
-                      [attr.aria-invalid]="!!erreur('revenuImposable')" [attr.aria-describedby]="erreur('revenuImposable') ? id('revenuImposable') : null" />
+                    <input id="revenuImposable" appChiffres="montant" inputmode="decimal" autocomplete="off" data-test="revenu-imposable" [value]="revenuImposable()" (input)="revenuImposable.set(valeur($event))"
+                      [attr.aria-invalid]="!!erreur('revenuImposable')" [attr.aria-describedby]="decrit('revenuImposable')" />
                   </label>
                   <label for="parts">Nombre de parts
-                    <input id="parts" inputmode="decimal" autocomplete="off" data-test="parts" [value]="parts()" (input)="parts.set(valeur($event))"
-                      [attr.aria-invalid]="!!erreur('parts')" [attr.aria-describedby]="erreur('parts') ? id('parts') : null" />
+                    <input id="parts" appChiffres="montant" inputmode="decimal" autocomplete="off" data-test="parts" [value]="parts()" (input)="parts.set(valeur($event))"
+                      [attr.aria-invalid]="!!erreur('parts')" [attr.aria-describedby]="decrit('parts')" />
                   </label>
                 </div>
+                <p class="aide" id="aide-revenuImposable">Revenu : Exemple : 40 000. Plus de 0 €.</p>
                 <app-erreur-champ pour="revenuImposable" [message]="erreur('revenuImposable')" />
+                <p class="aide" id="aide-parts">Parts : Entre 1 et 20 parts.</p>
                 <app-erreur-champ pour="parts" [message]="erreur('parts')" />
               } @else {
                 <label for="tmi">Ma tranche marginale d’imposition (TMI) actuelle
@@ -157,28 +161,16 @@
             </fieldset>
 
             <fieldset data-test="taux">
-              <legend>Rendements et frais (par an)</legend>
-              <label for="rendementFondsEurosPct">Rendement du fonds en euros, brut de frais de gestion (%)
-                <input id="rendementFondsEurosPct" inputmode="decimal" data-test="rendement-euros" [value]="rendementFondsEuros()" (input)="rendementFondsEuros.set(valeur($event))"
-                  [attr.aria-invalid]="!!erreur('rendementFondsEurosPct')" [attr.aria-describedby]="erreur('rendementFondsEurosPct') ? id('rendementFondsEurosPct') : null" />
-              </label>
-              <app-erreur-champ pour="rendementFondsEurosPct" [message]="erreur('rendementFondsEurosPct')" />
-              <label for="rendementUcPct">Rendement des unités de compte, {{ libelleGestion() }} (%)
-                <input id="rendementUcPct" inputmode="decimal" data-test="rendement-uc" [value]="rendementUc()" (input)="rendementUc.set(valeur($event))"
-                  [attr.aria-invalid]="!!erreur('rendementUcPct')" [attr.aria-describedby]="erreur('rendementUcPct') ? id('rendementUcPct') : null" />
-              </label>
-              <app-erreur-champ pour="rendementUcPct" [message]="erreur('rendementUcPct')" />
-              <label for="fraisFondsEurosPct">Frais de gestion annuels du fonds en euros (%)
-                <input id="fraisFondsEurosPct" inputmode="decimal" data-test="frais-euros" [value]="fraisFondsEuros()" (input)="fraisFondsEuros.set(valeur($event))"
-                  [attr.aria-invalid]="!!erreur('fraisFondsEurosPct')" [attr.aria-describedby]="erreur('fraisFondsEurosPct') ? id('fraisFondsEurosPct') : null" />
-              </label>
-              <app-erreur-champ pour="fraisFondsEurosPct" [message]="erreur('fraisFondsEurosPct')" />
-              <label for="fraisUcPct">Frais de gestion annuels des unités de compte, {{ mode() === 'LIBRE' ? 'gestion libre' : 'gestion pilotée' }} (%)
-                <input id="fraisUcPct" inputmode="decimal" data-test="frais-uc" [value]="fraisUc()" (input)="fraisUc.set(valeur($event))"
-                  [attr.aria-invalid]="!!erreur('fraisUcPct')" [attr.aria-describedby]="erreur('fraisUcPct') ? id('fraisUcPct') : null" />
-              </label>
-              <app-erreur-champ pour="fraisUcPct" [message]="erreur('fraisUcPct')" />
-              <p class="aide">Rendements de 0 à {{ taux(h.limites.rendementMaxPct) }}, frais de 0 à {{ taux(h.limites.fraisMaxPct) }}.</p>
+              <legend>Rendements et frais</legend>
+              <p class="aide">Pour comparer, remplacez nos frais par ceux d’une autre banque ou d’un autre assureur.</p>
+              @for (c of champsTaux(); track c.cle) {
+                <label [for]="c.cle">{{ c.libelle }}
+                  <input [id]="c.cle" appChiffres="montant" inputmode="decimal" autocomplete="off" [attr.data-test]="c.test" [value]="tauxSaisis[c.cle]()" (input)="saisirTaux(c.cle, $event)"
+                    [attr.aria-invalid]="!!erreur(c.cle)" [attr.aria-describedby]="decrit(c.cle)" />
+                </label>
+                <p class="aide" [id]="'aide-' + c.cle">{{ c.aide }}Entre 0 et {{ taux(c.max) }}.</p>
+                <app-erreur-champ [pour]="c.cle" [message]="erreur(c.cle)" />
+              }
               <button type="button" class="lien" data-test="valeurs-par-defaut" (click)="valeursParDefaut()">Revenir aux valeurs par défaut</button>
             </fieldset>
 
@@ -192,9 +184,10 @@
               }
               @if (sortie() === 'MIXTE') {
                 <label for="partCapitalPct">Part en capital (%)
-                  <input id="partCapitalPct" inputmode="decimal" data-test="part-capital" [value]="partCapital()" (input)="partCapital.set(valeur($event))"
-                    [attr.aria-invalid]="!!erreur('partCapitalPct')" [attr.aria-describedby]="erreur('partCapitalPct') ? id('partCapitalPct') : null" />
+                  <input id="partCapitalPct" appChiffres="montant" inputmode="decimal" data-test="part-capital" [value]="partCapital()" (input)="partCapital.set(valeur($event))"
+                    [attr.aria-invalid]="!!erreur('partCapitalPct')" [attr.aria-describedby]="decrit('partCapitalPct')" />
                 </label>
+                <p class="aide" id="aide-partCapitalPct">Entre 0 et 100 %.</p>
                 <app-erreur-champ pour="partCapitalPct" [message]="erreur('partCapitalPct')" />
               }
               <label for="tmiRetraite">TMI estimée à la retraite
@@ -205,32 +198,32 @@
                 </select>
               </label>
             </fieldset>
-            <button class="btn p" type="submit" data-test="simuler" [disabled]="!demande()">Simuler</button>
+            <button class="btn p" type="submit" data-test="simuler">Simuler</button>
           </form>
         </section>
 
         <div class="simulateur">
           @if (erreurPage()) {
-            <p class="erreur" role="alert" data-test="erreur-page">{{ erreurPage() }}</p>
+            <p class="erreur" role="alert" tabindex="-1" data-test="erreur-page">{{ erreurPage() }}</p>
           }
+          <p class="etat" role="status" data-test="etat">{{ etat() }}</p>
           @if (resultat(); as r) {
             <section class="carte simulateur" data-test="resultat">
-              <h2>Mon capital estimé à {{ demande()?.ageDepart }} ans</h2>
-              <p class="capital" aria-live="polite" data-test="capital">{{ euros(r.capital) }}</p>
-              @if (h.fraisVersementPct !== null) {
-                <p class="atout" data-test="frais-versement"><strong>{{ taux(h.fraisVersementPct) }}</strong> de frais sur versement : chaque euro versé est investi.</p>
-              }
+              <h2 class="titre-resultat" tabindex="-1" aria-describedby="ecart" data-test="titre-resultat">Résultat de votre simulation</h2>
+              <app-comparaison-offres [lignes]="lignes()" [ecart]="comparaison()!.ecart" [fraisVersementPct]="h.fraisVersementPct" />
+              <p class="info">Économies d’impôt cumulées, identiques dans les deux cas : <strong data-test="economies">{{ euros(r.economiesImpot) }}</strong>.</p>
+            </section>
+
+            <section class="carte simulateur" data-test="detail">
+              <h2>Détail avec vos valeurs</h2>
               <dl>
-                <dt>Versements cumulés</dt><dd data-test="verse">{{ euros(r.versementsCumules) }}</dd>
-                <dt>dont versements déduits</dt><dd data-test="deduits">{{ euros(r.versementsDeduits) }}</dd>
-                <dt>dont versements non déduits</dt><dd data-test="non-deduits">{{ euros(r.versementsNonDeduits) }}</dd>
+                <dt>Versements déduits</dt><dd data-test="deduits">{{ euros(r.versementsDeduits) }}</dd>
+                <dt>Versements non déduits</dt><dd data-test="non-deduits">{{ euros(r.versementsNonDeduits) }}</dd>
                 <dt>Gains estimés</dt><dd data-test="gains">{{ euros(r.gains) }}</dd>
-                <dt>Frais de gestion estimés</dt><dd data-test="frais">{{ euros(r.fraisEstimes) }}</dd>
                 @if (r.impotPremiereAnnee; as i) {
                   <dt>Impôt avant versement ({{ i.annee }})</dt><dd data-test="impot-avant">{{ euros(i.impotAvant) }}</dd>
                   <dt>Impôt après versement ({{ i.annee }})</dt><dd data-test="impot-apres">{{ euros(i.impotApres) }}</dd>
                 }
-                <dt>Économies d’impôt cumulées</dt><dd data-test="economies">{{ euros(r.economiesImpot) }}</dd>
                 <dt>Effort d’épargne réel</dt><dd data-test="effort"><strong>{{ euros(r.effortReel) }}</strong><span class="aide"> (versements − économies d’impôt)</span></dd>
               </dl>
               @for (m of messages(); track m.texte) {
@@ -265,7 +258,7 @@
             </section>
 
             <section class="carte simulateur" data-test="sortie">
-              <h2>À la retraite</h2>
+              <h2>À la retraite, avec vos valeurs</h2>
               @if (r.sortie.capital; as c) {
                 <h3>{{ r.sortie.type === 'MIXTE' ? 'Partie en capital (' + r.sortie.partCapitalPct + ' %)' : 'Sortie en capital' }}</h3>
                 <dl data-test="sortie-capital">
@@ -306,16 +299,15 @@
               </dl>
               <button class="btn p" type="button" data-test="ouvrir" (click)="ouvrir()">Ouvrir mon PER</button>
             </section>
-          } @else if (calcul()) {
-            <p role="status">Calcul en cours…</p>
           }
 
           <section class="carte" data-test="hypotheses">
             <h2>Hypothèses utilisées</h2>
             <ul>
               <li>Projection par année civile, de ce mois-ci au départ à la retraite ; votre âge augmente d’un an au 1er janvier de chaque année simulée. Versements en début de mois.</li>
-              <li>Rendements par an, avant frais : fonds en euros {{ rendementFondsEuros() }} %{{ h.dateTauxFondsEuros ? ' (taux de l’année)' : '' }}, unités de compte {{ rendementUc() }} % ({{ libelleGestion() }}).
-                Frais de gestion par an, prélevés sur toute l’épargne : fonds en euros {{ fraisFondsEuros() }} %, unités de compte {{ fraisUc() }} %.</li>
+              <li>Rendements par an, avant frais : fonds en euros {{ tauxSaisis.rendementFondsEurosPct() }} %{{ tauxDeLAnnee() ? ' (taux de l’année)' : '' }}, unités de compte {{ tauxSaisis.rendementUcPct() }} % ({{ libelleGestion() }}).</li>
+              <li>« Avec vos valeurs » : frais de gestion par an, prélevés sur toute l’épargne, de {{ tauxSaisis.fraisFondsEurosPct() }} % (fonds en euros) et {{ tauxSaisis.fraisUcPct() }} % (unités de compte), frais sur versement de {{ tauxSaisis.fraisVersementPct() }} %.</li>
+              <li data-test="nos-frais">« Avec les frais de Hi-Tech Bank » : frais de gestion par an de {{ taux(h.fraisFondsEurosPct) }} (fonds en euros) et {{ taux(gestion()!.fraisUcPct) }} (unités de compte), frais sur versement de {{ taux(h.fraisVersementPct) }}.</li>
               @if (mode() === 'LIBRE') {
                 <li>Répartition : {{ taux(partLibre()) }} en fonds en euros, {{ taux(100 - partLibre()) }} en unités de compte, sans changement jusqu’à la retraite.</li>
               } @else {
@@ -335,7 +327,7 @@
               <li data-test="hypothese-plafonds">Plafonds : {{ plafondsDetailles() ? 'le plafond ' + h.anneeEnCours + ' non utilisé est reporté' : 'le plafond saisi en un seul montant (il contient les plafonds reportés) ne vaut que pour ' + h.anneeEnCours }} ;
                 les années suivantes, {{ taux(h.fiscalite.tauxPlafondPct) }} de votre revenu professionnel (limité à {{ h.fiscalite.passMax }} PASS) s’il est saisi, au moins {{ taux(h.fiscalite.tauxPlafondPct) }} du PASS (dernier PASS connu) ;
                 le plafond du conjoint ne compte que pour {{ h.anneeEnCours }}.</li>
-              <li>Sortie en capital : versements déduits imposés à votre TMI de retraite, versements non déduits exonérés, gains imposés à {{ taux(h.fiscalite.tauxForfaitairePct) }} plus {{ taux(h.fiscalite.tauxPrelevementsSociauxPct) }} de prélèvements sociaux.</li>
+              <li>Sortie en capital : versements déduits imposés à votre TMI de retraite (moins la part perdue si le capital est inférieur aux versements), versements non déduits exonérés, gains imposés à {{ taux(h.fiscalite.tauxForfaitairePct) }} plus {{ taux(h.fiscalite.tauxPrelevementsSociauxPct) }} de prélèvements sociaux.</li>
               <li>Sortie en rente : rente issue des versements déduits imposée après un abattement de {{ taux(h.fiscalite.abattementRentePct) }} ; rente issue des versements non déduits imposée sur une fraction selon l’âge ;
                 {{ taux(h.fiscalite.tauxPrelevementsSociauxPct) }} de prélèvements sociaux sur cette fraction. Taux de conversion selon l’âge de départ{{ h.provisoires ? ' (provisoires)' : '' }}.</li>
             </ul>

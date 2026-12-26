@@ -18,7 +18,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 
 import com.example.compteunique.beneficiaire.DemandeRefusee;
 import com.example.compteunique.fiscalite.FiscaliteAssuranceVie;
-import com.example.compteunique.simulateurav.SimulateurAssuranceVie.Resultat;
+import com.example.compteunique.simulateurav.SimulateurAssuranceVie.Comparaison;
 import com.example.compteunique.simulateurav.SimulateurAssuranceVie.SimulationRefusee;
 
 // CU-548 : routes du simulateur (limite par adresse IP, refus) et outils de recette de /test/parametres.
@@ -33,7 +33,7 @@ class SimulateurAvControllerTest {
 	void limiteParAdresse() {
 		MockHttpServletRequest requete = new MockHttpServletRequest();
 		requete.setRemoteAddr("203.0.113.7");
-		Resultat resultat = new Resultat(null, null, null, null, null, List.of(), null);
+		Comparaison resultat = new Comparaison(null, null, null);
 		when(simulateur.simuler(null)).thenReturn(resultat);
 		when(limite.autoriser(eq("203.0.113.7"), anyLong())).thenReturn(true);
 

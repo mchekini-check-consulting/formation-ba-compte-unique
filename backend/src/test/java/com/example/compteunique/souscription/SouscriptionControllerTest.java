@@ -27,7 +27,8 @@ class SouscriptionControllerTest {
 
 	private final SouscriptionService service = mock(SouscriptionService.class);
 	private final SouscriptionControlee controlee = mock(SouscriptionControlee.class);
-	private final SouscriptionController routes = new SouscriptionController(service, controlee);
+	private final EstimationSimulation simulation = mock(EstimationSimulation.class);
+	private final SouscriptionController routes = new SouscriptionController(service, controlee, simulation);
 	private final Etat etat = mock(Etat.class);
 
 	@Test
@@ -84,6 +85,21 @@ class SouscriptionControllerTest {
 				.isEqualTo(HttpStatus.UNPROCESSABLE_CONTENT);
 		assertThat(routes.nonConnectee().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
 		assertThat(routes.sansCompte().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+	}
+
+	@Test
+	@DisplayName("CU-708 : estimation de la simulation ; saisie hors limites : 400")
+	void estimation() {
+		var demande = new EstimationSimulation.Demande(BigDecimal.TEN, null, null, 8, null, null, null);
+		var estimation = new EstimationSimulation.Estimation(new BigDecimal("22800"), null, null);
+		when(simulation.estimer("j", Produit.AV, demande)).thenReturn(estimation);
+
+		assertThat(routes.estimation("j", "av", demande)).isSameAs(estimation);
+		routes.estimation("j", "per", null);
+		verify(simulation).estimer("j", Produit.PER,
+				new EstimationSimulation.Demande(null, null, null, null, null, null, null));
+		assertThat(routes.simulationRefusee(new IllegalArgumentException("Vérifiez")).getStatusCode())
+				.isEqualTo(HttpStatus.BAD_REQUEST);
 	}
 
 }

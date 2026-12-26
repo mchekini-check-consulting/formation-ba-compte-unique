@@ -43,6 +43,8 @@ class ParametreSimulateurAv {
 
 	private BigDecimal fraisMaxPct;
 
+	private BigDecimal fraisVersementMaxPct;
+
 	private boolean valideConformite;
 
 	private OffsetDateTime creeLe;
@@ -63,6 +65,7 @@ class ParametreSimulateurAv {
 		this.dureeMaxAns = (short) v.dureeMaxAns();
 		this.rendementMaxPct = v.rendementMaxPct();
 		this.fraisMaxPct = v.fraisMaxPct();
+		this.fraisVersementMaxPct = v.fraisVersementMaxPct();
 		this.valideConformite = v.valideConformite();
 		this.creeLe = creeLe;
 	}
@@ -70,7 +73,7 @@ class ParametreSimulateurAv {
 	ParametresSimulateurAv.Valeurs valeurs() {
 		return new ParametresSimulateurAv.Valeurs(debutValidite, rendementUcPrudentPct, rendementUcEquilibrePct,
 				rendementUcDynamiquePct, rendementUcLibrePct, fraisFondsEurosDefautPct, versementInitialMin, versementMax,
-				dureeMinAns, dureeMaxAns, rendementMaxPct, fraisMaxPct, valideConformite);
+				dureeMinAns, dureeMaxAns, rendementMaxPct, fraisMaxPct, fraisVersementMaxPct, valideConformite);
 	}
 
 	LocalDate getDebutValidite() {

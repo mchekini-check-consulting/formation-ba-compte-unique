@@ -22,7 +22,7 @@ import { SaisieEnCours, enPart } from '../clause-deces/clause';
 import { SaisieClause } from '../clause-deces/saisie-clause';
 import { AbandonSouscription, MessageAbandon } from './abandon-souscription';
 import { ChoixContrat, ChoixSouscription } from './choix-contrat';
-import { DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EtapeACorriger, EtatSouscription, FRAIS_MIS_A_JOUR, GESTION_CHANGEE, ORIGINES, OrigineFonds, Produit, SouscriptionService, lireMontant } from './souscription';
+import { DOCUMENTS_NON_LUS, ESTIMATION_CHANGEE, EstimationSimulation, EtapeACorriger, EtatSouscription, FRAIS_MIS_A_JOUR, GESTION_CHANGEE, ORIGINES, OrigineFonds, Produit, SouscriptionService, lireMontant } from './souscription';
 
 type ZoneErreur = 'page' | 'versement' | 'gestion' | 'code';
 /** Étapes du tunnel saisies sur cette page. */
@@ -117,25 +117,19 @@ export { lireMontant };
               }
             </section>
           } @else if (etapeTunnel() === 'versement') {
-            @if (reprise() ? null : simulation; as s) {
-              <!-- CU-548 scénario 6 : simulation gardée dans ce navigateur, versement initial pré-rempli. -->
+            @if (reprise() ? null : simulee; as s) {
+              <!-- CU-548, CU-555 : simulation gardée dans ce navigateur, versement initial pré-rempli. CU-708 : capital
+                   recalculé par le serveur ; l'encadré décrit la simulation, même si le montant est changé ensuite. -->
               <section class="info" data-test="votre-simulation">
                 <h2>Votre simulation</h2>
-                <p>Capital estimé dans {{ s.dureeAns }} ans : <strong>{{ euros(s.capital) }}</strong>, avec un versement initial de
-                  {{ euros(s.versementInitial) }}@if (s.frequence !== 'AUCUNE') {<span> et {{ euros(s.versementProgramme) }} par {{ s.frequence === 'MENSUELLE' ? 'mois' : 'trimestre' }}</span>}.</p>
-                @if (s.frequence !== 'AUCUNE') {
-                  <p data-test="programme-indisponible">Le versement programmé n’est pas encore disponible : le capital estimé suppose qu’il sera mis en place.</p>
+                @if (estimation(); as e) {
+                  <p>Capital estimé {{ s.echeance }} : <strong>{{ euros(e.capital) }}</strong>, avec {{ s.versements }}. Ce capital est recalculé avec les frais et les hypothèses de
+                    Hi-Tech Bank@if (e.age !== null) { et votre âge ({{ e.age }} ans)}, en gestion pilotée, profil {{ libelleProfil(e.profil).toLowerCase() }}. Les frais et rendements saisis dans le simulateur ne sont pas repris.</p>
+                } @else {
+                  <p>Vous avez simulé {{ s.versements }}, {{ s.duree }}.@if (estimation() === null) { Le capital estimé n’a pas pu être recalculé.}</p>
                 }
-              </section>
-            }
-            @if (reprise() ? null : simulationPer; as s) {
-              <!-- CU-555 : simulation PER gardée dans ce navigateur, versement initial pré-rempli (comme l'assurance vie). -->
-              <section class="info" data-test="votre-simulation">
-                <h2>Votre simulation</h2>
-                <p>Capital estimé à {{ s.ageDepart }} ans : <strong>{{ euros(s.capital) }}</strong>, avec un versement initial de
-                  {{ euros(s.versementInitial) }}@if (s.versementMensuel > 0) {<span> et {{ euros(s.versementMensuel) }} par mois</span>}.</p>
-                @if (s.versementMensuel > 0) {
-                  <p data-test="programme-indisponible">Le versement programmé n’est pas encore disponible : le capital estimé suppose qu’il sera mis en place.</p>
+                @if (s.programme) {
+                  <p data-test="programme-indisponible">Le versement programmé n’est pas encore disponible@if (estimation()) { : le capital estimé suppose qu’il sera mis en place}.</p>
                 }
               </section>
             }
@@ -143,7 +137,7 @@ export { lireMontant };
               <h2>{{ textes.versement }}</h2>
               <p>Prélevé sur votre compte courant Hi-Tech Bank à la signature{{ textes.compartiment }}.</p>
               <label>Montant (€)
-                <input id="montant" data-test="montant" inputmode="decimal" [value]="montant()" (input)="montant.set(valeur($event))"
+                <input id="montant" data-test="montant" inputmode="decimal" [value]="montant()" (input)="saisirMontant($event)"
                   [attr.aria-invalid]="sousLeMinimum()" [attr.aria-describedby]="sousLeMinimum() ? 'montant-erreur' : null" />
               </label>
               @if (sousLeMinimum()) {
@@ -317,9 +311,12 @@ export class SouscriptionPage {
   protected readonly euros = euros;
   protected readonly libellesFrais = LIBELLES_FRAIS;
   /** CU-548 : simulation d'assurance vie gardée dans ce navigateur (24 h) ; absente ou expirée : rien d'affiché. */
-  protected readonly simulation = this.produit === 'AV' ? lireSimulation() : null;
+  private readonly simulation = this.produit === 'AV' ? lireSimulation() : null;
   /** CU-555 : simulation PER gardée dans ce navigateur (24 h) ; absente ou expirée : rien d'affiché. */
-  protected readonly simulationPer = this.produit === 'PER' ? lireSimulationPer() : null;
+  private readonly simulationPer = this.produit === 'PER' ? lireSimulationPer() : null;
+  protected readonly simulee = this.decrireSimulation();
+  /** CU-708 : undefined : recalcul en cours ; null : impossible, l'encadré s'affiche sans capital. */
+  protected readonly estimation = signal<EstimationSimulation | null | undefined>(undefined);
 
   private readonly choixFait = inject(ChoixSouscription);
   /** CU-705 : la cliente a déjà un contrat de ce produit et n'a pas encore choisi. */
@@ -360,6 +357,8 @@ export class SouscriptionPage {
   /** Lot 7 : où afficher le refus du serveur : à côté du formulaire du versement, du code SMS, ou en haut. */
   protected readonly zoneErreur = signal<ZoneErreur>('page');
   protected readonly montant = signal('');
+  /** CU-708 : montant repris de la simulation et jamais modifié ; ce n'est pas une saisie à garder. */
+  private readonly montantSimule = signal(false);
   protected readonly origineFonds = signal<OrigineFonds | null>(null);
   protected readonly precision = signal('');
   /** CU-343 : clause bénéficiaire, saisie par le composant partagé avec la page du contrat signé. */
@@ -423,7 +422,7 @@ export class SouscriptionPage {
   constructor() {
     effect(() => {
       if (!this.abandonnee() && (this.donnees()?.etape === 'VERSEMENT' || this.ouverte() === 'versement')) {
-        this.brouillons.garder(this.cliente, this.produit, { montant: this.montant(), origineFonds: this.origineFonds(), precision: this.precision(), typeClause: this.clause.type(), lignes: this.clause.lignes() });
+        this.brouillons.garder(this.cliente, this.produit, { montant: this.montantSimule() ? '' : this.montant(), origineFonds: this.origineFonds(), precision: this.precision(), typeClause: this.clause.type(), lignes: this.clause.lignes() });
       }
     });
     effect(() => {
@@ -446,11 +445,39 @@ export class SouscriptionPage {
     });
   }
 
+  private decrireSimulation(): { echeance: string; duree: string; versements: string; programme: boolean } | null {
+    const av = this.simulation;
+    const per = this.simulationPer;
+    if (!av && !per) {
+      return null;
+    }
+    const reguliers: [number, string][] = av
+      ? [[av.frequence === 'AUCUNE' ? 0 : av.versementProgramme, av.frequence === 'MENSUELLE' ? 'mois' : 'trimestre']]
+      : [[per!.versementMensuel, 'mois'], [per!.versementAnnuel, 'an']];
+    const programmes = reguliers.filter(([montant]) => montant > 0).map(([montant, periode]) => `${euros(montant)} par ${periode}`);
+    const initial = (av ?? per!).versementInitial;
+    const versements = [...(initial > 0 ? [`un versement initial de ${euros(initial)}`] : []), ...programmes].join(', ').replace(/, (?=[^,]*$)/, ' et ');
+    const annees = av ? `${av.dureeAns} an${av.dureeAns > 1 ? 's' : ''}` : '';
+    return {
+      echeance: av ? `dans ${annees}` : `à ${per!.ageDepart} ans`, duree: av ? `pendant ${annees}` : `jusqu’à ${per!.ageDepart} ans`,
+      versements, programme: programmes.length > 0,
+    };
+  }
+
   private entrer(donnees: EtatSouscription): void {
     if (!this.etapeSautee(donnees)) {
       this.afficher(donnees);
       this.etat.set('affiche');
+      const simulation = this.simulation ?? this.simulationPer;
+      if (simulation && donnees.etape === 'VERSEMENT' && !this.reprise()) {
+        this.service.estimer(this.produit, simulation).subscribe({ next: (e) => this.estimation.set(e), error: () => this.estimation.set(null) });
+      }
     }
+  }
+
+  protected saisirMontant(event: Event): void {
+    this.montantSimule.set(false);
+    this.montant.set(this.valeur(event));
   }
 
   /** CU-705 : nouveau contrat (documents à relire) ou souscription non signée reprise. */
@@ -627,6 +654,7 @@ export class SouscriptionPage {
   private afficher(donnees: EtatSouscription): void {
     this.donnees.set(donnees);
     this.ouverte.set(null);
+    this.montantSimule.set(false);
     this.afficherGestion(donnees);
     this.clause.standard.set(donnees.clauseStandard ?? null);
     const brouillon = this.brouillons.lire(this.cliente, this.produit);
@@ -647,6 +675,7 @@ export class SouscriptionPage {
     if (donnees.etape === 'VERSEMENT' && donnees.montant === null && !this.montant().trim() && initialSimule > 0) {
       // CU-548 / CU-555 : versement initial simulé, modifiable ; une saisie déjà faite (brouillon) reste prioritaire.
       this.montant.set(String(initialSimule).replace('.', ','));
+      this.montantSimule.set(true);
     }
     if (donnees.etape === 'SIGNEE') {
       this.brouillons.oublier(this.produit);

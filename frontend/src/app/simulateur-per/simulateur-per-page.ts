@@ -1,23 +1,17 @@
-import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
-import { Subject, catchError, debounceTime, of, switchMap } from 'rxjs';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FiscaliteService } from '../fiscalite/fiscalite';
 import { euros } from '../livret-a/parametres';
-import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
+import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { ProfilGestion } from '../simulateur-av/simulateur-av';
-import { DELAI_RECALCUL_MS, Mode, PROFILS, taux } from '../simulateur-av/simulateur-av-page';
+import { ComparaisonOffres, LigneComparaison } from '../simulateurs/comparaison-offres';
 import { EntetePublique } from '../simulateurs/entete-publique';
 import { BarreCapital, GraphiqueCapital } from '../simulateurs/graphique-capital';
+import { PageSimulateur, STYLE_COMPARAISON, texte } from '../simulateurs/page-simulateur';
+import { SaisieChiffres } from '../simulateurs/saisie-chiffres';
 import { STYLE_SIMULATEUR } from '../simulateurs/style-simulateur';
-import { lireMontant } from '../souscription/souscription-page';
-import {
-  DemandePer, GestionPer, HypothesesPer, ResultatPer, SimulateurPerService, TypeSortie, garderSimulationPer,
-} from './simulateur-per';
+import { lireMontant } from '../souscription/souscription';
+import { DemandePer, HypothesesPer, ResultatPer, SimulateurPerService, TypeSortie, garderSimulationPer } from './simulateur-per';
 
-const CHARGEMENT_IMPOSSIBLE = 'Le simulateur n’a pas pu être chargé. Réessayez.';
-const CALCUL_IMPOSSIBLE = 'La simulation n’a pas pu être calculée. Réessayez dans un instant.';
 export const SITUATION_NON_REPRISE = 'Votre situation fiscale n’a pas pu être reprise : saisissez votre plafond.';
 const SOUSCRIPTION = '/souscrire?produit=PER';
 /** Plafonds reportés proposés à la saisie : ceux des années encore utilisables cette année (au plus 5 ans). */
@@ -41,8 +35,6 @@ export function palier(liste: string, cle: number): number {
   return valeur;
 }
 
-const texte = (n: number): string => String(n).replace('.', ',');
-const valeur = (event: Event): string => (event.target as HTMLInputElement).value;
 const entier = (saisie: string): number => (/^\d{1,3}$/.test(saisie.trim()) ? Number(saisie.trim()) : Number.NaN);
 /** Vrai si la valeur est un nombre compris entre min et max (bornes incluses). */
 const entre = (v: number, min: number, max: number): boolean => v >= min && v <= max;
@@ -59,43 +51,29 @@ function erreurVersement(libelle: string, saisie: string, max: number): string {
 // CU-555 (PER-27), CU-556 (PER-28), CU-557 (PER-29) : simulateur PER, un seul composant pour deux entrées (BA,
 // 17/12/2026) : /simulateur-per pour un visiteur sans session (carte de la landing page) et la même adresse dans l'espace
 // (rubrique Simulateurs, lien « Simuler » de Découvrir le PER), pré-remplie avec « Ma situation fiscale ». Même socle
-// que le simulateur d'assurance vie : recalcul DELAI_RECALCUL_MS après la dernière saisie, en-tête, graphique et mise
-// en page communs ; une saisie hors limites affiche son message et aucun résultat.
+// que le simulateur d'assurance vie (PageSimulateur, CU-708) : calcul au clic sur « Simuler », comparaison avec les frais
+// d'une autre banque, en-tête, graphique et mise en page communs.
 @Component({
   selector: 'app-simulateur-per-page',
-  imports: [EntetePublique, ErreurChamp, GraphiqueCapital],
+  imports: [ComparaisonOffres, EntetePublique, ErreurChamp, GraphiqueCapital, SaisieChiffres],
   templateUrl: './simulateur-per-page.html',
-  styles: STYLE_SIMULATEUR,
+  styles: [STYLE_SIMULATEUR, STYLE_COMPARAISON],
 })
-export class SimulateurPerPage {
-  private readonly service = inject(SimulateurPerService);
+export class SimulateurPerPage extends PageSimulateur<HypothesesPer, DemandePer, ResultatPer> {
+  protected override readonly service = inject(SimulateurPerService);
   private readonly fiscalite = inject(FiscaliteService);
-  private readonly router = inject(Router);
-
-  protected readonly dansEspace = inject(ActivatedRoute).snapshot.data['dansEspace'] === true;
-  protected readonly profils = PROFILS;
   protected readonly sorties = SORTIES;
-  protected readonly euros = euros;
-  protected readonly taux = taux;
-  protected readonly id = idErreur;
-  protected readonly valeur = valeur;
 
-  protected readonly chargement = signal(true);
-  protected readonly erreurPage = signal('');
-  protected readonly hypotheses = signal<HypothesesPer | null>(null);
-  protected readonly resultat = signal<ResultatPer | null>(null);
-  protected readonly calcul = signal(false);
-  protected readonly erreursServeur = signal<Record<string, string>>({});
   /** Espace : plafond et TMI repris de « Ma situation fiscale » (modifiables). */
   protected readonly situationReprise = signal(false);
   /** Espace : « Ma situation fiscale » indisponible ou vide (recette 17/12/2026) : la cliente saisit son plafond. */
   protected readonly situationNonReprise = signal(false);
 
-  protected readonly ageActuel = signal('40');
+  protected readonly ageActuel = signal('');
   protected readonly ageDepart = signal('');
-  protected readonly versementInitial = signal('5000');
-  protected readonly versementMensuel = signal('100');
-  protected readonly versementAnnuel = signal('0');
+  protected readonly versementInitial = signal('');
+  protected readonly versementMensuel = signal('');
+  protected readonly versementAnnuel = signal('');
   protected readonly plafondAnnee = signal('');
   protected readonly plafondsDetailles = signal(false);
   protected readonly reports = signal<Record<number, string>>({});
@@ -107,23 +85,10 @@ export class SimulateurPerPage {
   protected readonly modePrecis = signal(false);
   protected readonly revenuImposable = signal('');
   protected readonly parts = signal('1');
-  protected readonly mode = signal<Mode>('EQUILIBRE');
-  protected readonly partLibre = signal(50);
-  protected readonly rendementFondsEuros = signal('');
-  protected readonly rendementUc = signal('');
-  protected readonly fraisFondsEuros = signal('');
-  protected readonly fraisUc = signal('');
   protected readonly sortie = signal<TypeSortie>('CAPITAL');
   protected readonly partCapital = signal('40');
   protected readonly tmiRetraite = signal(11);
 
-  protected readonly gestion = computed<GestionPer | null>(() => {
-    const h = this.hypotheses();
-    const mode = this.mode();
-    return !h ? null : mode === 'LIBRE' ? h.gestionLibre : (h.profils.find((p) => p.profil === mode) ?? null);
-  });
-  protected readonly libelleGestion = computed(() =>
-    this.mode() === 'LIBRE' ? 'gestion libre' : `gestion pilotée, profil ${PROFILS[this.mode() as ProfilGestion]}`);
   /** Grille de sécurisation du profil choisi, du palier le plus éloigné du départ au plus proche. */
   protected readonly grilleProfil = computed(() => {
     const paliers = (this.hypotheses()?.grille ?? []).filter((g) => g.profil === this.mode()).sort((a, b) => b.anneesMin - a.anneesMin);
@@ -148,20 +113,19 @@ export class SimulateurPerPage {
     return annees;
   });
 
-  protected readonly erreurs = computed<Record<string, string>>(() => {
+  protected override readonly erreurs = computed<Record<string, string>>(() => {
     const h = this.hypotheses();
     if (!h) {
       return {};
     }
-    const e: Record<string, string> = {};
+    const e = this.erreursTaux();
     this.erreursAges(e, h.limites);
     this.erreursMontants(e, h.limites);
     this.erreursOptions(e, h.limites);
     return e;
   });
 
-
-  protected readonly demande = computed<DemandePer | null>(() => {
+  protected override readonly demande = computed<DemandePer | null>(() => {
     if (!this.hypotheses() || Object.keys(this.erreurs()).length) {
       return null;
     }
@@ -189,10 +153,7 @@ export class SimulateurPerPage {
       parts: this.modePrecis() ? lireMontant(this.parts()) : null,
       profil: libre ? null : (this.mode() as ProfilGestion),
       partFondsEurosPct: libre ? this.partLibre() : null,
-      rendementFondsEurosPct: lireMontant(this.rendementFondsEuros()),
-      rendementUcPct: lireMontant(this.rendementUc()),
-      fraisFondsEurosPct: lireMontant(this.fraisFondsEuros()),
-      fraisUcPct: lireMontant(this.fraisUc()),
+      ...this.lireTaux(),
       sortie: this.sortie(),
       partCapitalPct: this.sortie() === 'MIXTE' ? lireMontant(this.partCapital()) : null,
       tmiRetraite: this.tmiRetraite(),
@@ -211,59 +172,41 @@ export class SimulateurPerPage {
   /** Messages du calcul, sauf « Détailler mes plafonds » : ce lien est déjà sous le champ du plafond (précision 2). */
   protected readonly messages = computed(() => (this.resultat()?.messages ?? []).filter((m) => m.code !== 'DETAILLER_PLAFONDS'));
 
-  private readonly demandes = new Subject<DemandePer | null>();
+  /** CU-708 : le montant net dépend de la sortie choisie (capital, rente par mois, ou les deux). */
+  protected readonly lignes = computed<LigneComparaison[]>(() => {
+    const c = this.comparaison();
+    if (!c) {
+      return [];
+    }
+    const { avecVosValeurs: vous, avecNosFrais: nous } = c;
+    const lignes = [
+      { cle: 'capital', libelle: `Capital estimé à ${this.demande()?.ageDepart} ans`, vous: vous.capital, nous: nous.capital },
+      { cle: 'verse', libelle: 'Versements cumulés', vous: vous.versementsCumules, nous: nous.versementsCumules },
+      { cle: 'investi', libelle: 'Montant investi', vous: vous.montantInvesti, nous: nous.montantInvesti },
+      { cle: 'frais', libelle: 'Frais estimés (gestion et versement)', vous: vous.fraisEstimes, nous: nous.fraisEstimes },
+    ];
+    if (vous.sortie.capital && nous.sortie.capital) {
+      const part = this.demande()?.partCapitalPct;
+      const libelle = `Capital net après impôt${typeof part === 'number' ? ` (partie en capital, ${texte(part)}\u00a0%)` : ''}`;
+      lignes.push({ cle: 'capital-net', libelle, vous: vous.sortie.capital.capitalNet, nous: nous.sortie.capital.capitalNet });
+    }
+    if (vous.sortie.rente && nous.sortie.rente) {
+      lignes.push({ cle: 'rente-nette', libelle: 'Rente nette par mois', vous: vous.sortie.rente.renteNetteMensuelle, nous: nous.sortie.rente.renteNetteMensuelle });
+    }
+    return lignes;
+  });
 
   constructor() {
-    this.demandes
-      .pipe(
-        debounceTime(DELAI_RECALCUL_MS),
-        switchMap((d) => {
-          this.calcul.set(!!d);
-          return !d ? of(null) : this.service.simuler(d).pipe(catchError((refus: HttpErrorResponse) => {
-            this.erreursServeur.set(refus.error?.champs ?? {});
-            if (!Object.keys(refus.error?.champs ?? {}).length) {
-              this.erreurPage.set(refus.error?.message ?? CALCUL_IMPOSSIBLE);
-            }
-            return of(null);
-          }));
-        }),
-        takeUntilDestroyed(),
-      )
-      .subscribe((r) => {
-        this.calcul.set(false);
-        this.resultat.set(r);
-      });
-    effect(() => {
-      const d = this.demande();
-      this.erreursServeur.set({});
-      this.erreurPage.set('');
-      if (!d) {
-        this.resultat.set(null);
-      }
-      this.demandes.next(d);
-    });
+    super();
     this.charger();
   }
 
-  protected charger(): void {
-    this.chargement.set(true);
-    this.erreurPage.set('');
-    this.service.hypotheses().subscribe({
-      next: (h) => {
-        this.hypotheses.set(h);
-        this.ageDepart.set(String(h.limites.ageDepartDefaut));
-        this.plafondAnnee.set(texte(h.plafondMinimum));
-        this.valeursParDefaut();
-        this.chargement.set(false);
-        if (this.dansEspace) {
-          this.reprendreSituationFiscale();
-        }
-      },
-      error: (refus: HttpErrorResponse) => {
-        this.erreurPage.set(refus.error?.message ?? CHARGEMENT_IMPOSSIBLE);
-        this.chargement.set(false);
-      },
-    });
+  protected override chargee(h: HypothesesPer): void {
+    this.ageDepart.set(String(h.limites.ageDepartDefaut));
+    this.plafondAnnee.set(texte(h.plafondMinimum));
+    if (this.dansEspace) {
+      this.reprendreSituationFiscale();
+    }
   }
 
   /** PER-28 règle 8 : cliente connectée, plafond disponible et TMI de « Ma situation fiscale », modifiables. */
@@ -288,27 +231,6 @@ export class SimulateurPerPage {
     });
   }
 
-  protected valeursParDefaut(): void {
-    const h = this.hypotheses();
-    const g = this.gestion();
-    if (!h || !g) {
-      return;
-    }
-    this.rendementFondsEuros.set(texte(h.rendementFondsEurosPct));
-    this.fraisFondsEuros.set(texte(h.fraisFondsEurosPct));
-    this.rendementUc.set(texte(g.rendementUcPct));
-    this.fraisUc.set(texte(g.fraisUcPct));
-  }
-
-  protected choisirMode(mode: Mode): void {
-    this.mode.set(mode);
-    const g = this.gestion();
-    if (g) {
-      this.rendementUc.set(texte(g.rendementUcPct));
-      this.fraisUc.set(texte(g.fraisUcPct));
-    }
-  }
-
   /** Précision 2 (BA, 17/12/2026) : détailler les plafonds année par année, comme sur l'avis d'imposition. */
   protected detailler(): void {
     this.plafondsDetailles.set(true);
@@ -316,31 +238,16 @@ export class SimulateurPerPage {
   }
 
   protected changerReport(annee: number, event: Event): void {
-    this.reports.update((r) => ({ ...r, [annee]: valeur(event) }));
+    this.reports.update((r) => ({ ...r, [annee]: this.valeur(event) }));
   }
 
-  protected erreur(champ: string): string {
-    return this.erreurs()[champ] ?? this.erreursServeur()[champ] ?? '';
-  }
-
-  protected simulerMaintenant(event: Event): void {
-    event.preventDefault();
-    const d = this.demande();
-    if (d) {
-      this.calcul.set(true);
-      this.service.simuler(d).subscribe({ next: (r) => { this.calcul.set(false); this.resultat.set(r); }, error: () => this.calcul.set(false) });
-    }
-  }
-
-  /** « Ouvrir mon PER » : simulation gardée dans ce navigateur, puis connexion (ou ouverture de compte) et souscription. */
+  /** « Ouvrir mon PER », CU-708 : versements et âge de départ gardés dans ce navigateur, puis connexion et souscription. */
   protected ouvrir(): void {
     const d = this.demande();
-    const r = this.resultat();
-    if (!d || !r) {
-      return;
+    if (d) {
+      garderSimulationPer({ versementInitial: d.versementInitial, versementMensuel: d.versementMensuel, versementAnnuel: d.versementAnnuel, ageDepart: d.ageDepart });
+      this.allerSouscrire(SOUSCRIPTION);
     }
-    garderSimulationPer({ versementInitial: d.versementInitial, versementMensuel: d.versementMensuel, ageDepart: d.ageDepart, capital: r.capital });
-    void this.router.navigateByUrl(this.dansEspace ? SOUSCRIPTION : `/connexion?suite=${encodeURIComponent(SOUSCRIPTION)}`);
   }
 
   private erreursAges(e: Record<string, string>, l: HypothesesPer['limites']): void {
@@ -383,10 +290,6 @@ export class SimulateurPerPage {
     if (this.sortie() === 'MIXTE' && !entre(lireMontant(this.partCapital()), 0, 100)) {
       e['partCapitalPct'] = 'La part en capital doit être comprise entre 0 et 100 %.';
     }
-    this.limite(e, 'rendementFondsEurosPct', this.rendementFondsEuros(), l.rendementMaxPct, false);
-    this.limite(e, 'rendementUcPct', this.rendementUc(), l.rendementMaxPct, false);
-    this.limite(e, 'fraisFondsEurosPct', this.fraisFondsEuros(), l.fraisMaxPct, true);
-    this.limite(e, 'fraisUcPct', this.fraisUc(), l.fraisMaxPct, true);
   }
 
   private erreursModePrecis(e: Record<string, string>): void {
@@ -407,12 +310,4 @@ export class SimulateurPerPage {
     }
   }
 
-  private limite(e: Record<string, string>, champ: string, saisie: string, max: number, frais: boolean): void {
-    const v = lireMontant(saisie);
-    if (saisie.trim() === '' || Number.isNaN(v) || v < 0) {
-      e[champ] = `${frais ? 'Les frais doivent être compris' : 'Le rendement doit être compris'} entre 0 et ${taux(max)}.`;
-    } else if (v > max) {
-      e[champ] = `${frais ? 'Les frais maximum sont' : 'Le rendement maximum est'} de ${taux(max)}.`;
-    }
-  }
 }

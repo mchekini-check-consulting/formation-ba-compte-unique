@@ -2,6 +2,7 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
+import { Comparaison } from '../simulateurs/comparaison-offres';
 
 // CU-548 (AV-18) / CU-549 (AV-19) : simulateur d'assurance vie. Le backend fait tous les calculs (moteur unique,
 // réutilisé par les simulateurs suivants) ; l'écran saisit, contrôle les limites et affiche. Rien n'est enregistré.
@@ -36,8 +37,8 @@ export interface HypothesesAv {
   profils: GestionAv[];
   gestionLibre: GestionAv;
   rendementsUcProvisoires: boolean;
-  /** Frais sur versement de l'assurance vie (« 0 % ») ; vide : non affiché. */
-  fraisVersementPct: number | null;
+  /** Nos frais sur versement. */
+  fraisVersementPct: number;
   limites: {
     versementInitialMin: number;
     versementMax: number;
@@ -45,6 +46,7 @@ export interface HypothesesAv {
     dureeMaxAns: number;
     rendementMaxPct: number;
     fraisMaxPct: number;
+    fraisVersementMaxPct: number;
   };
   fiscalite: FiscaliteAv;
   mentions: string[];
@@ -61,14 +63,19 @@ export interface DemandeAv {
   rendementUcPct: number;
   fraisFondsEurosPct: number;
   fraisUcPct: number;
+  fraisVersementPct: number;
   couple: boolean;
 }
 
 /** Montants en euros entiers. */
 export interface ResultatAv {
+  /** Frais sur versement compris. */
   versementsCumules: number;
+  /** Versements moins les frais sur versement. */
+  montantInvesti: number;
   capital: number;
   gains: number;
+  /** Frais de gestion et frais sur versement. */
   fraisEstimes: number;
   partFondsEurosPct: number;
   annees: { annee: number; verse: number; gains: number; capital: number }[];
@@ -76,6 +83,10 @@ export interface ResultatAv {
     ancienneteAns: number;
     gainsFondsEuros: number;
     gainsUc: number;
+    /** Frais sur versement, déduits des gains. */
+    fraisVersement: number;
+    /** Base des prélèvements sociaux à la sortie. */
+    gainsSoumis: number;
     /** Vide avant l'ancienneté de référence (8 ans). */
     abattement: number | null;
     impot: number;
@@ -96,14 +107,15 @@ export class SimulateurAvService {
     return this.http.get<HypothesesAv>(this.url);
   }
 
-  simuler(demande: DemandeAv): Observable<ResultatAv> {
-    return this.http.post<ResultatAv>(`${this.url}/simulations`, demande);
+  simuler(demande: DemandeAv): Observable<Comparaison<ResultatAv>> {
+    return this.http.post<Comparaison<ResultatAv>>(`${this.url}/simulations`, demande);
   }
 }
 
 // « Ouvrir mon assurance vie » (BA, 17/12/2026) : la simulation est gardée dans ce navigateur seulement (localStorage),
 // 24 heures au plus, pour être retrouvée à la souscription après la connexion ou l'ouverture de compte ; effacée après
-// la souscription ou à l'expiration. Seulement les paramètres de la simulation, aucune donnée d'identité.
+// la souscription ou à l'expiration. CU-708 : seulement les versements, la fréquence et la durée ; ni frais, ni rendement, ni
+// capital, ni donnée d'identité (le capital gardé par l'ancienne version est ignoré).
 
 const CLE = 'simulation-assurance-vie';
 export const CONSERVATION_MS = 24 * 60 * 60 * 1000;
@@ -114,7 +126,6 @@ export interface SimulationGardee {
   versementProgramme: number;
   frequence: Frequence;
   dureeAns: number;
-  capital: number;
 }
 
 export function garderSimulation(s: SimulationGardee, maintenant = Date.now()): void {
@@ -129,10 +140,10 @@ export function garderSimulation(s: SimulationGardee, maintenant = Date.now()): 
 export function lireSimulation(maintenant = Date.now()): SimulationGardee | null {
   try {
     const s = JSON.parse(localStorage.getItem(CLE) ?? 'null');
-    const nombres = s && ['versementInitial', 'versementProgramme', 'dureeAns', 'capital', 'expireLe']
+    const nombres = s && ['versementInitial', 'versementProgramme', 'dureeAns', 'expireLe']
       .every((c) => typeof s[c] === 'number' && Number.isFinite(s[c]));
     if (nombres && ['MENSUELLE', 'TRIMESTRIELLE', 'AUCUNE'].includes(s.frequence) && s.expireLe > maintenant) {
-      return { versementInitial: s.versementInitial, versementProgramme: s.versementProgramme, frequence: s.frequence, dureeAns: s.dureeAns, capital: s.capital };
+      return { versementInitial: s.versementInitial, versementProgramme: s.versementProgramme, frequence: s.frequence, dureeAns: s.dureeAns };
     }
   } catch {
     // Valeur illisible : traitée comme absente.

@@ -12,7 +12,7 @@ const VERSIONS: VersionsSimulateurAv = {
   simulateur: [{
     debutValidite: '2026-01-01', rendementUcPrudentPct: 3, rendementUcEquilibrePct: 4, rendementUcDynamiquePct: 5, rendementUcLibrePct: 4,
     fraisFondsEurosDefautPct: 0.65, versementInitialMin: 100, versementMax: 10000000, dureeMinAns: 1, dureeMaxAns: 30,
-    rendementMaxPct: 8, fraisMaxPct: 3, valideConformite: false,
+    rendementMaxPct: 8, fraisMaxPct: 5, fraisVersementMaxPct: 5, valideConformite: false,
   }],
 };
 
@@ -44,11 +44,12 @@ describe('Paramètres du simulateur d’assurance vie (/test/parametres)', () =>
     const formulaire = page.querySelector<HTMLFormElement>('[data-test="ajout-hypotheses"]')!;
     formulaire.querySelector<HTMLInputElement>('[name="debutValidite"]')!.value = '2027-01-01';
     formulaire.querySelector<HTMLInputElement>('[name="rendementUcPrudentPct"]')!.value = '2,5';
+    formulaire.querySelector<HTMLInputElement>('[name="fraisVersementMaxPct"]')!.value = '4,5';
     formulaire.querySelector<HTMLInputElement>('[name="valideConformite"]')!.checked = true;
     formulaire.dispatchEvent(new Event('submit'));
 
     const ajout = http.expectOne(`${URL}/hypotheses`);
-    expect(ajout.request.body).toMatchObject({ debutValidite: '2027-01-01', rendementUcPrudentPct: 2.5, rendementUcEquilibrePct: 4, fraisFondsEurosDefautPct: 0.65, valideConformite: true });
+    expect(ajout.request.body).toMatchObject({ debutValidite: '2027-01-01', rendementUcPrudentPct: 2.5, rendementUcEquilibrePct: 4, fraisFondsEurosDefautPct: 0.65, fraisVersementMaxPct: 4.5, valideConformite: true });
     ajout.flush({});
     http.expectOne(URL).flush(VERSIONS);
     await rafraichir();
@@ -72,7 +73,7 @@ describe('Paramètres du simulateur PER (/test/parametres)', () => {
     simulateur: [{
       debutValidite: '2026-01-01', rendementUcPrudentPct: 3, rendementUcEquilibrePct: 4, rendementUcDynamiquePct: 5, rendementUcLibrePct: 4,
       tauxConversionParAge: '60=3.6;62=3.8;64=4.0', ageActuelMin: 18, ageActuelMax: 75, ageDepartMin: 62, ageDepartMax: 75, ageDepartDefaut: 64,
-      versementMax: 10000000, rendementMaxPct: 8, fraisMaxPct: 3, valideConformite: false,
+      versementMax: 10000000, rendementMaxPct: 8, fraisMaxPct: 5, fraisVersementMaxPct: 5, valideConformite: false,
     }],
   };
 

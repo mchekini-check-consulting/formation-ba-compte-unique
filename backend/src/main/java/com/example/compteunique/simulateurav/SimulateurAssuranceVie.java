@@ -72,7 +72,8 @@ public class SimulateurAssuranceVie {
 	/** Saisie ; profil vide : gestion libre, partFondsEurosPct choisie. Taux et frais en %. */
 	public record Demande(BigDecimal versementInitial, BigDecimal versementProgramme, Frequence frequence,
 			Integer dureeAns, ProfilGestion profil, BigDecimal partFondsEurosPct, BigDecimal rendementFondsEurosPct,
-			BigDecimal rendementUcPct, BigDecimal fraisFondsEurosPct, BigDecimal fraisUcPct, Boolean couple) {
+			BigDecimal rendementUcPct, BigDecimal fraisFondsEurosPct, BigDecimal fraisUcPct, BigDecimal fraisVersementPct,
+			Boolean couple) {
 	}
 
 	/** Valeurs par défaut d'un mode de gestion ; profil et part vides en gestion libre. */
@@ -81,12 +82,12 @@ public class SimulateurAssuranceVie {
 	}
 
 	public record Limites(BigDecimal versementInitialMin, BigDecimal versementMax, int dureeMinAns, int dureeMaxAns,
-			BigDecimal rendementMaxPct, BigDecimal fraisMaxPct) {
+			BigDecimal rendementMaxPct, BigDecimal fraisMaxPct, BigDecimal fraisVersementMaxPct) {
 	}
 
 	/**
-	 * Hypothèses affichées et valeurs pré-remplies. fraisVersementPct : frais sur versement de l'assurance vie (vide : non
-	 * affiché). Provisoires : rendements des unités de compte non validés par la conformité, frais du fonds en euros
+	 * Hypothèses affichées et valeurs pré-remplies. fraisVersementPct : frais sur versement de l'assurance vie (0 %
+	 * si le paramètre est vide : le contrat investit tout le versement). Provisoires : rendements des unités de compte non validés par la conformité, frais du fonds en euros
 	 * absents des conditions tarifaires.
 	 */
 	public record Hypotheses(BigDecimal rendementFondsEurosPct, LocalDate dateTauxFondsEuros,
@@ -102,14 +103,24 @@ public class SimulateurAssuranceVie {
 	/**
 	 * AV-19 : rachat total à la fin de la durée. abattement : vide avant l'ancienneté de référence ; anneesRestantes et
 	 * economieImpot : vides à partir de cette ancienneté (impôt des mêmes gains si la sortie attendait jusque-là).
+	 * CU-708 : fraisVersement, déduits des gains ; gainsSoumis, base des prélèvements sociaux à la sortie.
 	 */
-	public record Sortie(int ancienneteAns, BigDecimal gainsFondsEuros, BigDecimal gainsUc, BigDecimal abattement,
+	public record Sortie(int ancienneteAns, BigDecimal gainsFondsEuros, BigDecimal gainsUc, BigDecimal fraisVersement,
+			BigDecimal gainsSoumis, BigDecimal abattement,
 			BigDecimal impot, BigDecimal prelevementsSociaux, BigDecimal capitalNet, Integer anneesRestantes,
 			BigDecimal economieImpot) {
 	}
 
-	public record Resultat(BigDecimal versementsCumules, BigDecimal capital, BigDecimal gains, BigDecimal fraisEstimes,
+	/** montantInvesti : versements moins les frais sur versement ; fraisEstimes : frais de gestion et sur versement. */
+	public record Resultat(BigDecimal versementsCumules, BigDecimal montantInvesti, BigDecimal capital, BigDecimal gains, BigDecimal fraisEstimes,
 			BigDecimal partFondsEurosPct, List<Annee> annees, Sortie sortie) {
+	}
+
+	/** CU-708 : mêmes saisies, seuls les frais changent ; ecart : différence des deux capitaux arrondis, sans signe. */
+	public record Comparaison(Resultat avecVosValeurs, Resultat avecNosFrais, BigDecimal ecart) {
+	}
+
+	private record Frais(BigDecimal fondsEurosPct, BigDecimal ucPct, BigDecimal versementPct) {
 	}
 
 	/** Saisie hors limites : un message par champ (400) ; aucun résultat. */
@@ -141,48 +152,76 @@ public class SimulateurAssuranceVie {
 						fraisUc(q.getProfil())))
 				.toList();
 		Limites limites = new Limites(p.versementInitialMin(), p.versementMax(), p.dureeMinAns(), p.dureeMaxAns(),
-				p.rendementMaxPct(), p.fraisMaxPct());
+				p.rendementMaxPct(), p.fraisMaxPct(), p.fraisVersementMaxPct());
 		List<String> mentions = MENTIONS.stream().map(vue.mentions()::get).filter(Objects::nonNull).toList();
 		return new Hypotheses(rendementFondsEuros(vue), vue.fondsEurosAv().dateMiseAJour(),
-				fraisEurosTarif == null ? p.fraisFondsEurosDefautPct() : fraisEurosTarif, fraisEurosTarif == null,
+				fraisFondsEuros(p), fraisEurosTarif == null,
 				profils, new Gestion(null, null, p.rendementUcPct(null), fraisUc(null)), !p.valideConformite(),
-				vue.fraisEntreePct().get(Produit.AV), limites, fiscalite.enVigueur(), mentions);
+				fraisVersement(vue), limites, fiscalite.enVigueur(), mentions);
 	}
 
 	@Transactional(readOnly = true)
 	@LogMetier(message = "simulation d'assurance vie calculée", messageEchec = "simulation d'assurance vie refusée")
-	public Resultat simuler(Demande d) {
+	public Comparaison simuler(Demande d) {
 		exigerActive();
 		ParametresSimulateurAv.Valeurs p = parametres.enVigueur();
 		valider(d, p);
+		Resultat saisi = resultat(d, new Frais(d.fraisFondsEurosPct(), d.fraisUcPct(), d.fraisVersementPct()));
+		Resultat nous = resultat(d, new Frais(fraisFondsEuros(p), fraisUc(d.profil()), fraisVersement(publics.lire())));
+		return new Comparaison(saisi, nous, saisi.capital().subtract(nous.capital()).abs());
+	}
+
+	/**
+	 * CU-708 : capital estimé avec les frais et les hypothèses de la banque, en gestion pilotée (encadré « Votre
+	 * simulation » de la souscription) : ni les frais ni les rendements saisis par la personne.
+	 */
+	@Transactional(readOnly = true)
+	public BigDecimal estimer(BigDecimal versementInitial, BigDecimal versementProgramme, Frequence frequence,
+			Integer dureeAns, ProfilGestion profil) {
+		exigerActive();
+		ParametresSimulateurAv.Valeurs p = parametres.enVigueur();
+		ParametresPublics.Vue vue = publics.lire();
+		Demande d = new Demande(versementInitial, versementProgramme, frequence, dureeAns, profil, null,
+				rendementFondsEuros(vue), p.rendementUcPct(profil), fraisFondsEuros(p), fraisUc(profil),
+				fraisVersement(vue), false);
+		valider(d, p);
+		return resultat(d, new Frais(d.fraisFondsEurosPct(), d.fraisUcPct(), d.fraisVersementPct())).capital();
+	}
+
+	private Resultat resultat(Demande d, Frais frais) {
 		FiscaliteAssuranceVie.Valeurs f = fiscalite.enVigueur();
 		BigDecimal partPct = d.profil() == null ? d.partFondsEurosPct() : partFondsEuros(d.profil());
 		var entree = new CalculAssuranceVie.Entree(d.versementInitial().doubleValue(), programme(d),
 				d.frequence() == null ? Frequence.AUCUNE : d.frequence(), d.dureeAns(), fraction(partPct),
-				fraction(d.rendementFondsEurosPct()), fraction(d.rendementUcPct()), fraction(d.fraisFondsEurosPct()),
-				fraction(d.fraisUcPct()), fraction(f.tauxPrelevementsSociauxPct()));
+				fraction(d.rendementFondsEurosPct()), fraction(d.rendementUcPct()), fraction(frais.fondsEurosPct()),
+				fraction(frais.ucPct()), fraction(frais.versementPct()), fraction(f.tauxPrelevementsSociauxPct()));
 		Projection projection = CalculAssuranceVie.projeter(entree);
 		double sansFrais = CalculAssuranceVie.projeter(entree.sansFrais()).capital();
 		List<Annee> annees = projection.annees().stream()
 				.map(a -> new Annee(a.annee(), arrondi(a.verse()), arrondi(a.capital() - a.verse()), arrondi(a.capital())))
 				.toList();
-		return new Resultat(arrondi(projection.verse()), arrondi(projection.capital()),
+		return new Resultat(arrondi(projection.verse()), arrondi(projection.investi()), arrondi(projection.capital()),
 				arrondi(projection.capital() - projection.verse()), arrondi(sansFrais - projection.capital()), partPct,
 				annees, sortie(projection, d.dureeAns(), Boolean.TRUE.equals(d.couple()), f));
 	}
 
-	/** AV-19 : impôt et prélèvements sociaux d'un rachat total à la fin de la durée (ancienneté = durée). */
+	/**
+	 * AV-19 : impôt et prélèvements sociaux d'un rachat total à la fin de la durée (ancienneté = durée). CU-708 : les gains
+	 * imposables se calculent sur les versements, frais sur versement compris (BOI-RPPM-RCM-20-10-20-50, I-A).
+	 */
 	static Sortie sortie(Projection projection, int dureeAns, boolean couple, FiscaliteAssuranceVie.Valeurs f) {
 		double gains = projection.capital() - projection.verse();
 		BigDecimal impot = arrondi(f.impot(gains, projection.verse(), dureeAns, couple));
-		// Prélèvements sociaux des seuls gains en unités de compte, ceux du fonds en euros étant déjà retirés chaque
-		// année ; jamais plus que les gains du contrat.
-		BigDecimal prelevements = arrondi(f.prelevementsSociaux(Math.min(projection.gainsUc(), gains)));
+		// Prélèvements sociaux des gains du contrat moins les intérêts du fonds en euros (nets), déjà soumis chaque année.
+		// Sans frais sur versement : les gains en unités de compte, jamais plus que les gains du contrat.
+		double gainsSoumis = Math.max(0, gains - Math.max(0, projection.gainsFondsEuros()));
+		BigDecimal prelevements = arrondi(f.prelevementsSociaux(gainsSoumis));
 		boolean avantReference = dureeAns < f.ancienneteAns();
 		BigDecimal economie = avantReference
 				? impot.subtract(arrondi(f.impot(gains, projection.verse(), f.ancienneteAns(), couple)))
 				: null;
 		return new Sortie(dureeAns, arrondi(projection.gainsFondsEuros()), arrondi(projection.gainsUc()),
+				arrondi(projection.verse()).subtract(arrondi(projection.investi())), arrondi(gainsSoumis),
 				avantReference ? null : f.abattement(couple), impot, prelevements,
 				arrondi(projection.capital()).subtract(impot).subtract(prelevements),
 				avantReference ? f.ancienneteAns() - dureeAns : null, economie);
@@ -200,7 +239,7 @@ public class SimulateurAssuranceVie {
 		}
 		boolean programme = d.frequence() != null && d.frequence() != Frequence.AUCUNE;
 		if (programme && (!montant(d.versementProgramme()) || d.versementProgramme().signum() <= 0)) {
-			champs.put("versementProgramme", "Saisissez un versement programmé supérieur à 0 €, ou choisissez « Aucun ».");
+			champs.put("versementProgramme", "Saisissez un versement programmé supérieur à 0 €, ou choisissez « Aucune ».");
 		} else if (programme && d.versementProgramme().compareTo(p.versementMax()) > 0) {
 			champs.put("versementProgramme", "Le versement programmé ne doit pas dépasser " + euros(p.versementMax()) + ".");
 		}
@@ -214,20 +253,18 @@ public class SimulateurAssuranceVie {
 		limite(champs, "rendementUcPct", d.rendementUcPct(), p.rendementMaxPct(), false);
 		limite(champs, "fraisFondsEurosPct", d.fraisFondsEurosPct(), p.fraisMaxPct(), true);
 		limite(champs, "fraisUcPct", d.fraisUcPct(), p.fraisMaxPct(), true);
+		limite(champs, "fraisVersementPct", d.fraisVersementPct(), p.fraisVersementMaxPct(), true);
 		if (!champs.isEmpty()) {
 			throw new SimulationRefusee(champs);
 		}
 	}
 
-	/** Scénario 4 : le message indique le maximum (« Le rendement maximum est de 8 % »). */
+	/** Scénario 4, CU-708 : le message rappelle les limites (« Les frais doivent être compris entre 0 et 5 % »). */
 	private static void limite(Map<String, String> champs, String champ, BigDecimal valeur, BigDecimal max,
 			boolean frais) {
-		if (valeur == null || valeur.signum() < 0 || valeur.stripTrailingZeros().scale() > 2) {
+		if (!taux(valeur, max)) {
 			champs.put(champ, (frais ? "Les frais doivent être compris" : "Le rendement doit être compris")
 					+ " entre 0 et " + pourcent(max) + ".");
-		} else if (valeur.compareTo(max) > 0) {
-			champs.put(champ, (frais ? "Les frais maximum sont" : "Le rendement maximum est") + " de " + pourcent(max)
-					+ ".");
 		}
 	}
 
@@ -244,6 +281,16 @@ public class SimulateurAssuranceVie {
 		return gestion.quotas().stream().filter(q -> q.getProfil() == profil).findFirst()
 				.map(QuotaNonCoteAv::getPartFondsEurosPct)
 				.orElseThrow(() -> new IllegalStateException("Part du fonds en euros absente : " + profil));
+	}
+
+	private BigDecimal fraisFondsEuros(ParametresSimulateurAv.Valeurs p) {
+		BigDecimal tarif = tarifs.taux(Produit.AV, TypeFrais.FONDS_EUROS);
+		return tarif == null ? p.fraisFondsEurosDefautPct() : tarif;
+	}
+
+	private static BigDecimal fraisVersement(ParametresPublics.Vue vue) {
+		BigDecimal taux = vue.fraisEntreePct().get(Produit.AV);
+		return taux == null ? BigDecimal.ZERO : taux;
 	}
 
 	/** Gestion libre : frais des unités de compte ; profil (gestion pilotée) : plus le surcoût de gestion pilotée. */

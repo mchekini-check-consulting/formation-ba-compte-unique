@@ -1,6 +1,6 @@
 import { CONSERVATION_MS, SimulationGardee, effacerSimulation, garderSimulation, lireSimulation } from './simulateur-av';
 
-const SIMULATION: SimulationGardee = { versementInitial: 10000, versementProgramme: 100, frequence: 'MENSUELLE', dureeAns: 8, capital: 22000 };
+const SIMULATION: SimulationGardee = { versementInitial: 10000, versementProgramme: 100, frequence: 'MENSUELLE', dureeAns: 8 };
 
 // CU-548 scénario 6 (BA, 17/12/2026) : simulation gardée dans ce navigateur 24 heures au plus, sans donnée d'identité.
 describe('Simulation d’assurance vie gardée dans le navigateur', () => {
@@ -10,7 +10,7 @@ describe('Simulation d’assurance vie gardée dans le navigateur', () => {
     garderSimulation(SIMULATION, 1_000);
 
     expect(Object.keys(JSON.parse(localStorage.getItem('simulation-assurance-vie')!)).sort()).toEqual(
-      ['capital', 'dureeAns', 'expireLe', 'frequence', 'versementInitial', 'versementProgramme']);
+      ['dureeAns', 'expireLe', 'frequence', 'versementInitial', 'versementProgramme']);
     expect(lireSimulation(1_000 + CONSERVATION_MS - 1)).toEqual(SIMULATION);
     expect(lireSimulation(1_000 + CONSERVATION_MS)).toBeNull();
     expect(localStorage.getItem('simulation-assurance-vie')).toBeNull();
@@ -43,5 +43,10 @@ describe('Simulation d’assurance vie gardée dans le navigateur', () => {
     expect(lireSimulation()).toBeNull();
     lire.mockRestore();
     retirer.mockRestore();
+  });
+
+  it('CU-708 : simulation gardée par l’ancienne version → lue sans son capital', () => {
+    localStorage.setItem('simulation-assurance-vie', JSON.stringify({ ...SIMULATION, capital: 22000, expireLe: Date.now() + 1000 }));
+    expect(lireSimulation()).toEqual(SIMULATION);
   });
 });

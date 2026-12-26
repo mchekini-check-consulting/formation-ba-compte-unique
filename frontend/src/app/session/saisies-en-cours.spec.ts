@@ -48,8 +48,8 @@ describe('Saisies en cours et fermeture de session', () => {
   }
 
   function simuler() {
-    garderSimulation({ versementInitial: 5000, versementProgramme: 0, frequence: 'AUCUNE', dureeAns: 8, capital: 6000 });
-    garderSimulationPer({ versementInitial: 3000, versementMensuel: 0, ageDepart: 64, capital: 7000 });
+    garderSimulation({ versementInitial: 5000, versementProgramme: 0, frequence: 'AUCUNE', dureeAns: 8 });
+    garderSimulationPer({ versementInitial: 3000, versementMensuel: 0, versementAnnuel: 0, ageDepart: 64 });
   }
 
   function saisir() {

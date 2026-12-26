@@ -18,7 +18,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import com.example.compteunique.beneficiaire.DemandeRefusee;
 import com.example.compteunique.fiscalite.FiscalitePer;
 import com.example.compteunique.simulateurav.LimiteDeDebit;
-import com.example.compteunique.simulateurper.SimulateurPer.Resultat;
+import com.example.compteunique.simulateurper.SimulateurPer.Comparaison;
 import com.example.compteunique.simulateurper.SimulateurPer.SimulationRefusee;
 
 // CU-555 : routes du simulateur PER (limite par adresse IP, refus) et outils de recette de /test/parametres.
@@ -33,8 +33,7 @@ class SimulateurPerControllerTest {
 	void routes() {
 		MockHttpServletRequest requete = new MockHttpServletRequest();
 		requete.setRemoteAddr("203.0.113.7");
-		Resultat resultat = new Resultat(null, null, null, null, null, null, null, null, null, List.of(), List.of(),
-				List.of(), null);
+		Comparaison resultat = new Comparaison(null, null, null);
 		when(simulateur.simuler(null)).thenReturn(resultat);
 		when(limite.autoriser(eq("203.0.113.7"), anyLong())).thenReturn(true);
 		assertThat(controleur.simuler(null, requete).getBody()).isSameAs(resultat);

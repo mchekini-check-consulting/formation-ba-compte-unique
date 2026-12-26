@@ -102,7 +102,8 @@ public class SimulateurPer {
 			BigDecimal revenuProfessionnel, Boolean utiliserPlafondConjoint, BigDecimal plafondConjoint,
 			Integer ageConjoint, Integer tmi, Boolean modePrecis, BigDecimal revenuImposable, BigDecimal parts,
 			ProfilGestion profil, BigDecimal partFondsEurosPct, BigDecimal rendementFondsEurosPct,
-			BigDecimal rendementUcPct, BigDecimal fraisFondsEurosPct, BigDecimal fraisUcPct, TypeSortie sortie,
+			BigDecimal rendementUcPct, BigDecimal fraisFondsEurosPct, BigDecimal fraisUcPct, BigDecimal fraisVersementPct,
+			TypeSortie sortie,
 			BigDecimal partCapitalPct, Integer tmiRetraite) {
 	}
 
@@ -115,7 +116,8 @@ public class SimulateurPer {
 	}
 
 	public record Limites(int ageActuelMin, int ageActuelMax, int ageDepartMin, int ageDepartMax, int ageDepartDefaut,
-			BigDecimal versementMax, BigDecimal rendementMaxPct, BigDecimal fraisMaxPct) {
+			BigDecimal versementMax, BigDecimal rendementMaxPct, BigDecimal fraisMaxPct,
+			BigDecimal fraisVersementMaxPct) {
 	}
 
 	/** Hypothèses affichées et valeurs pré-remplies ; provisoires : rendements des UC et taux de conversion. */
@@ -163,11 +165,22 @@ public class SimulateurPer {
 	public record ImpotPremiereAnnee(int annee, BigDecimal impotAvant, BigDecimal impotApres) {
 	}
 
-	/** impotPremiereAnnee : vide hors mode précis. */
+	/**
+	 * impotPremiereAnnee : vide hors mode précis. montantInvesti : versements moins les frais sur versement ; fraisEstimes :
+	 * frais de gestion et sur versement (CU-708).
+	 */
 	public record Resultat(BigDecimal versementsCumules, BigDecimal versementsDeduits, BigDecimal versementsNonDeduits,
-			BigDecimal capital, BigDecimal gains, BigDecimal fraisEstimes, BigDecimal economiesImpot,
+			BigDecimal montantInvesti, BigDecimal capital, BigDecimal gains, BigDecimal fraisEstimes,
+			BigDecimal economiesImpot,
 			BigDecimal effortReel, ImpotPremiereAnnee impotPremiereAnnee, List<Annee> annees,
 			List<Plafond> plafondsRestants, List<Message> messages, Sortie sortie) {
+	}
+
+	/** CU-708 : mêmes saisies, seuls les frais changent ; ecart : différence des deux capitaux arrondis, sans signe. */
+	public record Comparaison(Resultat avecVosValeurs, Resultat avecNosFrais, BigDecimal ecart) {
+	}
+
+	private record Frais(BigDecimal fondsEurosPct, BigDecimal ucPct, BigDecimal versementPct) {
 	}
 
 	/** Saisie hors limites : un message par champ (400) ; aucun résultat. */
@@ -206,25 +219,53 @@ public class SimulateurPer {
 		Map<Integer, BigDecimal> conversion = Paliers
 				.lire(p.tauxConversionParAge()).enListe();
 		Limites limites = new Limites(p.ageActuelMin(), p.ageActuelMax(), p.ageDepartMin(), p.ageDepartMax(),
-				p.ageDepartDefaut(), p.versementMax(), p.rendementMaxPct(), p.fraisMaxPct());
+				p.ageDepartDefaut(), p.versementMax(), p.rendementMaxPct(), p.fraisMaxPct(), p.fraisVersementMaxPct());
 		List<String> mentions = MENTIONS.stream().map(vue.mentions()::get).filter(Objects::nonNull).toList();
 		return new Hypotheses(annee, rendementFondsEuros(vue), vue.fondsEurosPer().dateMiseAJour(),
-				nonVide(tarifs.taux(Produit.PER, TypeFrais.FONDS_EUROS)), profils,
+				fraisFondsEuros(), profils,
 				new Gestion(null, null, p.rendementUcPct(null), fraisUc(null)), paliers, !p.valideConformite(),
-				conversion, arrondi(f.plafond(annee, null)), tmis(), vue.fraisEntreePct().get(Produit.PER), limites, f,
+				conversion, arrondi(f.plafond(annee, null)), tmis(), fraisVersement(vue), limites, f,
 				mentions);
 	}
 
 	@Transactional(readOnly = true)
 	@LogMetier(message = "simulation PER calculée", messageEchec = "simulation PER refusée")
-	public Resultat simuler(Demande d) {
+	public Comparaison simuler(Demande d) {
 		exigerActive();
 		ParametresSimulateurPer.Valeurs p = parametres.enVigueur();
-		FiscalitePer.Valeurs f = fiscalite.enVigueur();
-		List<Integer> tmis = tmis();
 		LocalDate aujourdhui = dateMetier.aujourdhui();
+		valider(d, p, tmis(), aujourdhui.getYear());
+		Resultat saisi = resultat(d, p, aujourdhui,
+				new Frais(d.fraisFondsEurosPct(), d.fraisUcPct(), d.fraisVersementPct()));
+		Resultat nous = resultat(d, p, aujourdhui,
+				new Frais(fraisFondsEuros(), fraisUc(d.profil()), fraisVersement(publics.lire())));
+		return new Comparaison(saisi, nous, saisi.capital().subtract(nous.capital()).abs());
+	}
+
+	/**
+	 * CU-708 : capital estimé au départ avec les frais et les hypothèses de la banque, en gestion pilotée (encadré « Votre
+	 * simulation » de la souscription). L'impôt ne change pas le capital : plafond et TMI à 0.
+	 */
+	@Transactional(readOnly = true)
+	public BigDecimal estimer(int ageActuel, Integer ageDepart, BigDecimal versementInitial,
+			BigDecimal versementMensuel, BigDecimal versementAnnuel, ProfilGestion profil) {
+		exigerActive();
+		ParametresSimulateurPer.Valeurs p = parametres.enVigueur();
+		ParametresPublics.Vue vue = publics.lire();
+		LocalDate aujourdhui = dateMetier.aujourdhui();
+		Integer tmi = tmis().getFirst();
+		Demande d = new Demande(ageActuel, ageDepart, versementInitial, versementMensuel, versementAnnuel,
+				BigDecimal.ZERO, false, null, null, false, null, null, tmi, false, null, null, profil, null,
+				rendementFondsEuros(vue), p.rendementUcPct(profil), fraisFondsEuros(), fraisUc(profil),
+				fraisVersement(vue), TypeSortie.CAPITAL, null, tmi);
+		valider(d, p, tmis(), aujourdhui.getYear());
+		return resultat(d, p, aujourdhui, new Frais(d.fraisFondsEurosPct(), d.fraisUcPct(), d.fraisVersementPct()))
+				.capital();
+	}
+
+	private Resultat resultat(Demande d, ParametresSimulateurPer.Valeurs p, LocalDate aujourdhui, Frais frais) {
+		FiscalitePer.Valeurs f = fiscalite.enVigueur();
 		int anneeDebut = aujourdhui.getYear();
-		valider(d, p, tmis, anneeDebut);
 		List<GrilleHorizonPer> grille = gestion.grille();
 		boolean pilotee = d.profil() != null;
 		double partLibre = pilotee ? 0 : fraction(d.partFondsEurosPct());
@@ -242,7 +283,7 @@ public class SimulateurPer {
 				conjointPossible ? d.plafondConjoint().doubleValue() : 0, annee -> f.plafond(annee, revenuPro),
 				f::dureeReport, economie(d), r -> pilotee ? partSecurisee(grille, d.profil(), r) / POURCENT : partLibre,
 				pilotee, fraction(d.rendementFondsEurosPct()), fraction(d.rendementUcPct()),
-				fraction(d.fraisFondsEurosPct()), fraction(d.fraisUcPct()));
+				fraction(frais.fondsEurosPct()), fraction(frais.ucPct()), fraction(frais.versementPct()));
 		CalculPer.Projection projection = CalculPer.projeter(entree);
 		double sansFrais = CalculPer.capitalSansFrais(entree);
 		List<Annee> annees = projection.annees().stream().map(a -> new Annee(a.annee(), a.age(), arrondi(a.verse()),
@@ -255,7 +296,8 @@ public class SimulateurPer {
 		Sortie sortie = sortie(projection, d.sortie() == null ? TypeSortie.CAPITAL : d.sortie(), partCapital(d),
 				d.tmiRetraite() / POURCENT, d.ageDepart(), p.tauxConversion(d.ageDepart()), f, moisFin);
 		return new Resultat(arrondi(projection.verse()), arrondi(projection.verseDeduit()),
-				arrondi(projection.verseNonDeduit()), arrondi(projection.capital()),
+				arrondi(projection.verseNonDeduit()),
+				arrondi(projection.verse() * (1 - fraction(frais.versementPct()))), arrondi(projection.capital()),
 				arrondi(projection.capital() - projection.verse()), arrondi(sansFrais - projection.capital()),
 				arrondi(projection.economies()), arrondi(projection.verse() - projection.economies()),
 				impotPremiereAnnee(d, projection.annees().getFirst()), annees, restants,
@@ -266,7 +308,9 @@ public class SimulateurPer {
 	 * CU-557 (PER-29) : sortie au départ. Capital : versements déduits × TMI retraite, versements non déduits exonérés,
 	 * gains au taux forfaitaire + prélèvements sociaux. Rente : capital × taux de conversion, répartie au prorata des
 	 * deux compteurs ; part déduite imposée après abattement, part non déduite sur la fraction selon l'âge ;
-	 * prélèvements sociaux sur la fraction selon l'âge de toute la rente.
+	 * prélèvements sociaux sur la fraction selon l'âge de toute la rente. CU-708, contrat en perte : la part perdue n'est pas
+	 * imposée (BOI-RSA-PENS-30-10-20) ; la perte est répartie entre versements déduits et non déduits au prorata de leurs
+	 * montants.
 	 */
 	static Sortie sortie(CalculPer.Projection projection, TypeSortie type, double partCapital, double tmiRetraite,
 			int ageDepart, double tauxConversion, FiscalitePer.Valeurs f, int moisFin) {
@@ -276,7 +320,8 @@ public class SimulateurPer {
 		BigDecimal impotVersements = BigDecimal.ZERO;
 		Double rendement = null;
 		if (type != TypeSortie.RENTE) {
-			double impotV = partCapital * projection.verseDeduit() * tmiRetraite;
+			double partConservee = projection.verse() > 0 ? Math.min(1, capital / projection.verse()) : 1;
+			double impotV = partCapital * projection.verseDeduit() * partConservee * tmiRetraite;
 			double g = partCapital * gains;
 			double net = partCapital * capital - impotV - g * f.tauxForfaitaire() - g * f.tauxPrelevementsSociaux();
 			impotVersements = arrondi(impotV);
@@ -468,6 +513,7 @@ public class SimulateurPer {
 		limite(champs, "rendementUcPct", d.rendementUcPct(), p.rendementMaxPct(), false);
 		limite(champs, "fraisFondsEurosPct", d.fraisFondsEurosPct(), p.fraisMaxPct(), true);
 		limite(champs, "fraisUcPct", d.fraisUcPct(), p.fraisMaxPct(), true);
+		limite(champs, "fraisVersementPct", d.fraisVersementPct(), p.fraisVersementMaxPct(), true);
 		if (d.sortie() == TypeSortie.MIXTE && !taux(d.partCapitalPct(), CENT)) {
 			champs.put("partCapitalPct", "La part en capital doit être comprise entre 0 et 100 %.");
 		}
@@ -485,15 +531,12 @@ public class SimulateurPer {
 		}
 	}
 
-	/** Scénario 6 : le message indique le maximum (« Le rendement maximum est de 8 % »). */
+	/** Scénario 6, CU-708 : le message rappelle les limites (« Les frais doivent être compris entre 0 et 5 % »). */
 	private static void limite(Map<String, String> champs, String champ, BigDecimal valeur, BigDecimal max,
 			boolean frais) {
-		if (valeur == null || valeur.signum() < 0 || valeur.stripTrailingZeros().scale() > 2) {
+		if (!taux(valeur, max)) {
 			champs.put(champ, (frais ? "Les frais doivent être compris" : "Le rendement doit être compris")
 					+ " entre 0 et " + pourcent(max) + ".");
-		} else if (valeur.compareTo(max) > 0) {
-			champs.put(champ, (frais ? "Les frais maximum sont" : "Le rendement maximum est") + " de " + pourcent(max)
-					+ ".");
 		}
 	}
 
@@ -545,6 +588,15 @@ public class SimulateurPer {
 				: Stream.of(TypeFrais.UNITES_DE_COMPTE, TypeFrais.GESTION_PILOTEE);
 		return types.map(t -> tarifs.taux(Produit.PER, t)).filter(Objects::nonNull).reduce(BigDecimal.ZERO,
 				BigDecimal::add);
+	}
+
+	private BigDecimal fraisFondsEuros() {
+		return nonVide(tarifs.taux(Produit.PER, TypeFrais.FONDS_EUROS));
+	}
+
+	/** 0 % si le paramètre est vide : le contrat investit tout le versement (CU-708). */
+	private static BigDecimal fraisVersement(ParametresPublics.Vue vue) {
+		return nonVide(vue.fraisEntreePct().get(Produit.PER));
 	}
 
 	private static BigDecimal rendementFondsEuros(ParametresPublics.Vue vue) {

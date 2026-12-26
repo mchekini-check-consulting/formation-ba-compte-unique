@@ -33,7 +33,8 @@ public class ParametresSimulateurAv {
 	public record Valeurs(LocalDate debutValidite, BigDecimal rendementUcPrudentPct, BigDecimal rendementUcEquilibrePct,
 			BigDecimal rendementUcDynamiquePct, BigDecimal rendementUcLibrePct, BigDecimal fraisFondsEurosDefautPct,
 			BigDecimal versementInitialMin, BigDecimal versementMax, int dureeMinAns, int dureeMaxAns,
-			BigDecimal rendementMaxPct, BigDecimal fraisMaxPct, boolean valideConformite) {
+			BigDecimal rendementMaxPct, BigDecimal fraisMaxPct, BigDecimal fraisVersementMaxPct,
+			boolean valideConformite) {
 
 		/** Rendement des unités de compte d'un profil de gestion pilotée ; null : gestion libre. */
 		public BigDecimal rendementUcPct(ProfilGestion profil) {
@@ -99,7 +100,7 @@ public class ParametresSimulateurAv {
 
 	private static boolean valide(Valeurs v) {
 		if (v == null || v.debutValidite() == null || !pourcentage(v.rendementMaxPct())
-				|| !pourcentage(v.fraisMaxPct())) {
+				|| !pourcentage(v.fraisMaxPct()) || !pourcentage(v.fraisVersementMaxPct())) {
 			return false;
 		}
 		boolean rendements = Stream.of(v.rendementUcPrudentPct(), v.rendementUcEquilibrePct(),

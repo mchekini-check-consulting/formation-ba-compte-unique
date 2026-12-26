@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.example.compteunique.beneficiaire.DemandeRefusee;
 import com.example.compteunique.simulateurav.SimulateurAssuranceVie.Demande;
 import com.example.compteunique.simulateurav.SimulateurAssuranceVie.Hypotheses;
-import com.example.compteunique.simulateurav.SimulateurAssuranceVie.Resultat;
+import com.example.compteunique.simulateurav.SimulateurAssuranceVie.Comparaison;
 import com.example.compteunique.simulateurav.SimulateurAssuranceVie.SimulationRefusee;
 
 // CU-548 (AV-18) / CU-549 (AV-19) : simulateur d'assurance vie, sans connexion (SessionObligatoire.ROUTES_PUBLIQUES).
@@ -52,7 +52,7 @@ public class SimulateurAvController {
 			return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).header("Retry-After", "60")
 					.body(new Refus(TROP_DE_DEMANDES, Map.of()));
 		}
-		Resultat resultat = simulateur.simuler(demande);
+		Comparaison resultat = simulateur.simuler(demande);
 		return ResponseEntity.ok(resultat);
 	}
 

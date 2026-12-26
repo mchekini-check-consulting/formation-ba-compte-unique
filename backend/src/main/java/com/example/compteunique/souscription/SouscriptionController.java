@@ -25,6 +25,9 @@ import com.example.compteunique.gestion.ModeDeGestion.ChoixRefuse;
 import com.example.compteunique.gestion.RepartitionGestionLibre.RepartitionRefusee;
 import com.example.compteunique.souscription.GestionAvantSignature.DemandeGestion;
 import com.example.compteunique.souscription.GestionRefusee.EtapeACorriger;
+import com.example.compteunique.simulateurav.SimulateurAssuranceVie;
+import com.example.compteunique.simulateurper.SimulateurPer;
+import com.example.compteunique.souscription.EstimationSimulation.Estimation;
 import com.example.compteunique.souscription.SouscriptionService.DemandeVersement;
 import com.example.compteunique.souscription.SouscriptionService.Etat;
 import com.example.compteunique.souscription.SouscriptionService.VersionsVues;
@@ -44,10 +47,13 @@ public class SouscriptionController {
 
 	private final SouscriptionService service;
 	private final SouscriptionControlee controlee;
+	private final EstimationSimulation simulation;
 
-	public SouscriptionController(SouscriptionService service, SouscriptionControlee controlee) {
+	public SouscriptionController(SouscriptionService service, SouscriptionControlee controlee,
+			EstimationSimulation simulation) {
 		this.service = service;
 		this.controlee = controlee;
+		this.simulation = simulation;
 	}
 
 	/** CU-539, CU-528 : versions des conditions et de la gestion affichées au récapitulatif. */
@@ -102,6 +108,14 @@ public class SouscriptionController {
 		return service.abandonner(jetonSession, produit(produit), demande == null ? null : demande.souscriptionId());
 	}
 
+	/** CU-708 : encadré « Votre simulation », capital recalculé avec nos frais ; rien n'est enregistré. */
+	@PostMapping("/estimation")
+	public Estimation estimation(@CookieValue(name = COOKIE, required = false) String jetonSession,
+			@PathVariable("produit") String produit, @RequestBody(required = false) EstimationSimulation.Demande demande) {
+		return simulation.estimer(jetonSession, produit(produit),
+				demande != null ? demande : new EstimationSimulation.Demande(null, null, null, null, null, null, null));
+	}
+
 	private static Produit produit(String produit) {
 		Produit connu = PRODUITS.get(produit);
 		if (connu == null) {
@@ -130,6 +144,12 @@ public class SouscriptionController {
 	public ResponseEntity<Refus> illisible() {
 		return ResponseEntity.badRequest()
 				.body(new Refus("Demande illisible : vérifiez les montants et les dates saisis.", null));
+	}
+
+	/** CU-708 : versements ou durée hors des limites du simulateur ; l'encadré s'affiche alors sans capital. */
+	@ExceptionHandler({ SimulateurAssuranceVie.SimulationRefusee.class, SimulateurPer.SimulationRefusee.class })
+	public ResponseEntity<Refus> simulationRefusee(RuntimeException refus) {
+		return ResponseEntity.badRequest().body(new Refus(refus.getMessage(), null));
 	}
 
 	@ExceptionHandler(ClienteNonConnecteeException.class)
