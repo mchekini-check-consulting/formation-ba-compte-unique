@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import { apiBase } from '../api';
 import { ProfilGestion } from '../simulateur-av/simulateur-av';
+import { Comparaison } from '../simulateurs/comparaison-offres';
 
 // CU-555 (PER-27), CU-556 (PER-28), CU-557 (PER-29) : simulateur PER. Le backend fait tous les calculs (moteur unique) ;
 // l'écran saisit, contrôle les limites et affiche. Rien n'est enregistré : revenus et plafonds ne quittent pas le calcul.
@@ -44,7 +45,8 @@ export interface HypothesesPer {
   tauxConversionPct: Record<string, number>;
   plafondMinimum: number;
   tmis: number[];
-  fraisVersementPct: number | null;
+  /** Nos frais sur versement. */
+  fraisVersementPct: number;
   limites: {
     ageActuelMin: number;
     ageActuelMax: number;
@@ -54,6 +56,7 @@ export interface HypothesesPer {
     versementMax: number;
     rendementMaxPct: number;
     fraisMaxPct: number;
+    fraisVersementMaxPct: number;
   };
   fiscalite: FiscalitePer;
   mentions: string[];
@@ -82,6 +85,7 @@ export interface DemandePer {
   rendementUcPct: number;
   fraisFondsEurosPct: number;
   fraisUcPct: number;
+  fraisVersementPct: number;
   sortie: TypeSortie;
   partCapitalPct: number | null;
   tmiRetraite: number;
@@ -105,8 +109,11 @@ export interface ResultatPer {
   versementsCumules: number;
   versementsDeduits: number;
   versementsNonDeduits: number;
+  /** Versements moins les frais sur versement. */
+  montantInvesti: number;
   capital: number;
   gains: number;
+  /** Frais de gestion et frais sur versement. */
   fraisEstimes: number;
   economiesImpot: number;
   effortReel: number;
@@ -134,14 +141,15 @@ export class SimulateurPerService {
     return this.http.get<HypothesesPer>(this.url);
   }
 
-  simuler(demande: DemandePer): Observable<ResultatPer> {
-    return this.http.post<ResultatPer>(`${this.url}/simulations`, demande);
+  simuler(demande: DemandePer): Observable<Comparaison<ResultatPer>> {
+    return this.http.post<Comparaison<ResultatPer>>(`${this.url}/simulations`, demande);
   }
 }
 
 // « Ouvrir mon PER » (comme l'assurance vie, BA 17/12/2026) : la simulation est gardée dans ce navigateur seulement
 // (localStorage), 24 heures au plus, pour l'encadré « Votre simulation » de la souscription PER ; effacée après la
-// signature ou à l'expiration. Seulement les montants simulés : ni revenu, ni plafond, ni donnée d'identité.
+// signature ou à l'expiration. CU-708 : seulement les versements et l'âge de départ ; ni frais, ni rendement, ni capital, ni
+// revenu, ni plafond, ni donnée d'identité.
 
 const CLE = 'simulation-per';
 export const CONSERVATION_MS = 24 * 60 * 60 * 1000;
@@ -149,8 +157,8 @@ export const CONSERVATION_MS = 24 * 60 * 60 * 1000;
 export interface SimulationPerGardee {
   versementInitial: number;
   versementMensuel: number;
+  versementAnnuel: number;
   ageDepart: number;
-  capital: number;
 }
 
 export function garderSimulationPer(s: SimulationPerGardee, maintenant = Date.now()): void {
@@ -164,11 +172,13 @@ export function garderSimulationPer(s: SimulationPerGardee, maintenant = Date.no
 /** Simulation gardée encore valable ; expirée ou illisible, elle est effacée et la souscription s'affiche normalement. */
 export function lireSimulationPer(maintenant = Date.now()): SimulationPerGardee | null {
   try {
-    const s = JSON.parse(localStorage.getItem(CLE) ?? 'null');
-    const nombres = s && ['versementInitial', 'versementMensuel', 'ageDepart', 'capital', 'expireLe']
+    const garde = JSON.parse(localStorage.getItem(CLE) ?? 'null');
+    // Gardée par l'ancienne version : sans versement annuel, et avec un capital qui est ignoré.
+    const s = garde && { versementAnnuel: 0, ...garde };
+    const nombres = s && ['versementInitial', 'versementMensuel', 'versementAnnuel', 'ageDepart', 'expireLe']
       .every((c) => typeof s[c] === 'number' && Number.isFinite(s[c]));
     if (nombres && s.expireLe > maintenant) {
-      return { versementInitial: s.versementInitial, versementMensuel: s.versementMensuel, ageDepart: s.ageDepart, capital: s.capital };
+      return { versementInitial: s.versementInitial, versementMensuel: s.versementMensuel, versementAnnuel: s.versementAnnuel, ageDepart: s.ageDepart };
     }
   } catch {
     // Valeur illisible : traitée comme absente.

@@ -16,6 +16,8 @@ import com.example.compteunique.simulateurav.CalculAssuranceVie;
  * départ. L'âge augmente d'un an au 1er janvier de chaque année simulée.</li>
  * <li>Versements en début de mois ; rendement et frais composés comme l'assurance vie (même taux mensuel). Pas de
  * prélèvements sociaux annuels : ils sont pris à la sortie.</li>
+ * <li>CU-708 : les frais sur versement sont retirés de chaque versement avant son investissement ; la déduction porte sur
+ * le versement, frais compris (BOI-IR-BASE-20-50-10, remarque 3).</li>
  * <li>Chaque versement est déduit dans la limite du plafond disponible (plafond de l'année, puis plafonds reportés du
  * plus ancien au plus récent, puis plafond du conjoint), non déduit au-delà, toujours non déduit à partir de l'âge
  * limite. Deux compteurs suivis jusqu'au bout : capital issu des versements déduits et non déduits.</li>
@@ -38,12 +40,14 @@ public final class CalculPer {
 			double versementInitial, double versementMensuel, double versementAnnuel, double plafondAnnee,
 			boolean plafondsDetailles, List<Report> reports, double plafondConjoint, IntToDoubleFunction plafondFutur,
 			IntUnaryOperator dureeReport, DoubleUnaryOperator economie, IntToDoubleFunction partFondsEuros,
-			boolean pilotee, double rendementFondsEuros, double rendementUc, double fraisFondsEuros, double fraisUc) {
+			boolean pilotee, double rendementFondsEuros, double rendementUc, double fraisFondsEuros, double fraisUc,
+			double fraisVersement) {
 
 		Entree sansFrais() {
 			return new Entree(anneeDebut, moisDebut, ageActuel, ageDepart, ageLimiteDeduction, versementInitial,
 					versementMensuel, versementAnnuel, plafondAnnee, plafondsDetailles, reports, plafondConjoint,
-					plafondFutur, dureeReport, economie, partFondsEuros, pilotee, rendementFondsEuros, rendementUc, 0, 0);
+					plafondFutur, dureeReport, economie, partFondsEuros, pilotee, rendementFondsEuros, rendementUc, 0, 0,
+					0);
 		}
 
 	}
@@ -78,9 +82,10 @@ public final class CalculPer {
 		private double uc;
 		private double verse;
 
-		void verser(double montant, double part) {
-			euros += montant * part;
-			uc += montant * (1 - part);
+		void verser(double montant, double part, double fraisVersement) {
+			double investi = montant * (1 - fraisVersement);
+			euros += investi * part;
+			uc += investi * (1 - part);
 			verse += montant;
 		}
 
@@ -209,8 +214,8 @@ public final class CalculPer {
 		}
 
 		private void mois(double versement, double partDeduite, double part) {
-			deduit.verser(partDeduite, part);
-			nonDeduit.verser(versement - partDeduite, part);
+			deduit.verser(partDeduite, part, e.fraisVersement());
+			nonDeduit.verser(versement - partDeduite, part, e.fraisVersement());
 			deduit.croitre(croissanceEuros, croissanceUc);
 			nonDeduit.croitre(croissanceEuros, croissanceUc);
 			if (versement > 0) {
@@ -236,7 +241,7 @@ public final class CalculPer {
 		}
 	}
 
-	/** Capital sans frais de gestion (frais estimés = capital sans frais − capital avec frais). */
+	/** Capital sans frais de gestion ni frais sur versement (frais estimés = capital sans frais − capital avec frais). */
 	public static double capitalSansFrais(Entree e) {
 		return projeter(e.sansFrais()).capital();
 	}

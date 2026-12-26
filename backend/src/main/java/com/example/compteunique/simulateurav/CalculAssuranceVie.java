@@ -9,6 +9,7 @@ import java.util.List;
  * <ul>
  * <li>chaque versement, en début de mois, est réparti entre fonds en euros et unités de compte ; le versement initial
  * et le premier versement programmé tombent le premier mois ;</li>
+ * <li>CU-708 : les frais sur versement sont retirés de chaque versement avant son investissement ;</li>
  * <li>chaque part croît au taux mensuel (1 + rendement)^(1/12) × (1 − frais)^(1/12) : sur une année pleine,
  * (1 + rendement) × (1 − frais), les frais portent sur toute l'épargne (frais composés) ;</li>
  * <li>à chaque fin d'année du contrat, les prélèvements sociaux sont retirés des intérêts de l'année du fonds en
@@ -33,12 +34,12 @@ public final class CalculAssuranceVie {
 
 	public record Entree(double versementInitial, double versementProgramme, Frequence frequence, int dureeAns,
 			double partFondsEuros, double rendementFondsEuros, double rendementUc, double fraisFondsEuros,
-			double fraisUc, double tauxPrelevementsSociaux) {
+			double fraisUc, double fraisVersement, double tauxPrelevementsSociaux) {
 
-		/** Même projection sans frais de gestion (frais estimés = capital sans frais − capital avec frais). */
+		/** Même projection sans frais de gestion ni frais sur versement (frais estimés = capital sans frais − capital avec frais). */
 		Entree sansFrais() {
 			return new Entree(versementInitial, versementProgramme, frequence, dureeAns, partFondsEuros,
-					rendementFondsEuros, rendementUc, 0, 0, tauxPrelevementsSociaux);
+					rendementFondsEuros, rendementUc, 0, 0, 0, tauxPrelevementsSociaux);
 		}
 
 	}
@@ -47,24 +48,25 @@ public final class CalculAssuranceVie {
 	public record Annee(int annee, double verse, double capital) {
 	}
 
-	public record Projection(double verseFondsEuros, double verseUc, double capitalFondsEuros, double capitalUc,
-			List<Annee> annees) {
+	/** verse : versements, frais compris ; investi : versements moins les frais sur versement (CU-708). */
+	public record Projection(double verse, double investiFondsEuros, double investiUc, double capitalFondsEuros,
+			double capitalUc, List<Annee> annees) {
 
-		public double verse() {
-			return verseFondsEuros + verseUc;
+		public double investi() {
+			return investiFondsEuros + investiUc;
 		}
 
 		public double capital() {
 			return capitalFondsEuros + capitalUc;
 		}
 
-		/** Gains du fonds en euros, nets des prélèvements sociaux déjà retirés chaque année. */
+		/** Gains du montant investi en fonds en euros, nets des prélèvements sociaux déjà retirés chaque année. */
 		public double gainsFondsEuros() {
-			return capitalFondsEuros - verseFondsEuros;
+			return capitalFondsEuros - investiFondsEuros;
 		}
 
 		public double gainsUc() {
-			return capitalUc - verseUc;
+			return capitalUc - investiUc;
 		}
 
 	}
@@ -77,28 +79,32 @@ public final class CalculAssuranceVie {
 		double croissanceUc = mensuel(e.rendementUc(), e.fraisUc());
 		double euros = 0;
 		double uc = 0;
-		double verseEuros = 0;
-		double verseUc = 0;
+		double verse = 0;
+		double investiEuros = 0;
+		double investiUc = 0;
 		List<Annee> annees = new ArrayList<>();
 		for (int annee = 1; annee <= e.dureeAns(); annee++) {
 			double eurosDebut = euros;
-			double verseEurosAnnee = 0;
+			double investiEurosAnnee = 0;
 			for (int mois = 0; mois < MOIS; mois++) {
 				double versement = versement(e, annee, mois);
-				double versementEuros = versement * e.partFondsEuros();
-				euros = (euros + versementEuros) * croissanceEuros;
-				uc = (uc + versement - versementEuros) * croissanceUc;
-				verseEurosAnnee += versementEuros;
-				verseUc += versement - versementEuros;
+				double investi = versement * (1 - e.fraisVersement());
+				double investiMoisEuros = investi * e.partFondsEuros();
+				euros = (euros + investiMoisEuros) * croissanceEuros;
+				uc = (uc + investi - investiMoisEuros) * croissanceUc;
+				verse += versement;
+				investiEurosAnnee += investiMoisEuros;
+				investiUc += investi - investiMoisEuros;
 			}
-			double interets = euros - eurosDebut - verseEurosAnnee;
+			// Intérêts du montant investi : les frais sur versement ne sont pas une perte du fonds en euros.
+			double interets = euros - eurosDebut - investiEurosAnnee;
 			if (interets > 0) {
 				euros -= interets * e.tauxPrelevementsSociaux();
 			}
-			verseEuros += verseEurosAnnee;
-			annees.add(new Annee(annee, verseEuros + verseUc, euros + uc));
+			investiEuros += investiEurosAnnee;
+			annees.add(new Annee(annee, verse, euros + uc));
 		}
-		return new Projection(verseEuros, verseUc, euros, uc, annees);
+		return new Projection(verse, investiEuros, investiUc, euros, uc, annees);
 	}
 
 	private static double versement(Entree e, int annee, int mois) {

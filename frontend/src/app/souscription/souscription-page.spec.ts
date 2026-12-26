@@ -485,13 +485,36 @@ describe('SouscriptionPage : simulation d’assurance vie gardée dans le naviga
   afterEach(() => effacerSimulation());
 
   it('AV : encadré « Votre simulation », versement initial pré-rempli et modifiable, versement programmé rappelé', async () => {
-    garderSimulation({ versementInitial: 10000, versementProgramme: 100, frequence: 'MENSUELLE', dureeAns: 8, capital: 22000 });
-    const { page } = await ouvrirPage(etat({ produit: 'AV' }), 'AV');
+    garderSimulation({ versementInitial: 10000, versementProgramme: 100, frequence: 'MENSUELLE', dureeAns: 8 });
+    const { page, http, rafraichir, base } = await ouvrirPage(etat({ produit: 'AV' }), 'AV');
+    const estimation = http.expectOne(`${base}/estimation`);
+    // CU-708 : ni frais, ni rendement, ni capital envoyés.
+    expect(estimation.request.body).toEqual({ versementInitial: 10000, versementProgramme: 100, frequence: 'MENSUELLE', dureeAns: 8 });
+    estimation.flush({ capital: 22800, profil: 'EQUILIBRE' });
+    await rafraichir();
 
     const encadre = page.querySelector('[data-test="votre-simulation"]')!.textContent!.replace(/\s+/g, ' ');
-    expect(encadre).toContain('Capital estimé dans 8 ans : 22 000 €, avec un versement initial de 10 000 € et 100 € par mois.');
+    expect(encadre).toContain('Capital estimé dans 8 ans : 22 800 €, avec un versement initial de 10 000 € et 100 € par mois. Ce capital est recalculé avec les frais et les hypothèses de Hi-Tech Bank, en gestion pilotée, profil équilibré. Les frais et rendements saisis dans le simulateur ne sont pas repris.');
     expect(page.querySelector('[data-test="programme-indisponible"]')?.textContent).toContain(
       'Le versement programmé n’est pas encore disponible : le capital estimé suppose qu’il sera mis en place.');
+    expect(champ(page, 'montant').value).toBe('10000');
+
+    // CU-708 : l'encadré décrit la simulation, même si le montant du contrat change.
+    champ(page, 'montant').value = '300';
+    champ(page, 'montant').dispatchEvent(new Event('input', { bubbles: true }));
+    await rafraichir();
+    expect(page.querySelector('[data-test="votre-simulation"]')!.textContent!.replace(/\s+/g, ' ')).toBe(encadre);
+  });
+
+  it('CU-708 : recalcul impossible → encadré sans capital, la souscription continue', async () => {
+    garderSimulation({ versementInitial: 10000, versementProgramme: 300, frequence: 'TRIMESTRIELLE', dureeAns: 1 });
+    const { page, http, rafraichir, base } = await ouvrirPage(etat({ produit: 'AV' }), 'AV');
+    http.expectOne(`${base}/estimation`).flush({ message: 'Vérifiez.' }, { status: 400, statusText: 'Bad Request' });
+    await rafraichir();
+
+    const encadre = page.querySelector('[data-test="votre-simulation"]')!.textContent!.replace(/\s+/g, ' ');
+    expect(encadre).toContain('Vous avez simulé un versement initial de 10 000 € et 300 € par trimestre, pendant 1 an. Le capital estimé n’a pas pu être recalculé.');
+    expect(encadre).toContain('Le versement programmé n’est pas encore disponible.');
     expect(champ(page, 'montant').value).toBe('10000');
   });
 
@@ -501,14 +524,14 @@ describe('SouscriptionPage : simulation d’assurance vie gardée dans le naviga
     expect(champ(page, 'montant').value).toBe('');
     TestBed.resetTestingModule();
 
-    garderSimulation({ versementInitial: 10000, versementProgramme: 0, frequence: 'AUCUNE', dureeAns: 8, capital: 13868 });
+    garderSimulation({ versementInitial: 10000, versementProgramme: 0, frequence: 'AUCUNE', dureeAns: 8 });
     const per = await ouvrirPage(etat());
     // La simulation d’assurance vie ne s’affiche pas à la souscription PER.
     expect(per.page.querySelector('[data-test="votre-simulation"]')).toBeNull();
   });
 
   it('contrat d’assurance vie souscrit : la simulation est effacée du navigateur', async () => {
-    garderSimulation({ versementInitial: 10000, versementProgramme: 0, frequence: 'AUCUNE', dureeAns: 8, capital: 13868 });
+    garderSimulation({ versementInitial: 10000, versementProgramme: 0, frequence: 'AUCUNE', dureeAns: 8 });
     await ouvrirPage(etat({ produit: 'AV', etape: 'SIGNEE', numeroContrat: 'AV-1A2B3C4D', montant: 10000 }), 'AV');
     expect(lireSimulation()).toBeNull();
   });
@@ -519,17 +542,19 @@ describe('SouscriptionPage : simulation PER gardée dans le navigateur (CU-555)'
   afterEach(() => effacerSimulationPer());
 
   it('PER : encadré « Votre simulation », versement initial pré-rempli, versement mensuel rappelé', async () => {
-    garderSimulationPer({ versementInitial: 5000, versementMensuel: 100, ageDepart: 64, capital: 52300 });
-    const { page } = await ouvrirPage(etat());
+    garderSimulationPer({ versementInitial: 5000, versementMensuel: 100, versementAnnuel: 1000, ageDepart: 64 });
+    const { page, http, rafraichir, base } = await ouvrirPage(etat());
+    http.expectOne(`${base}/estimation`).flush({ capital: 52300, profil: 'PRUDENT' });
+    await rafraichir();
 
     const encadre = page.querySelector('[data-test="votre-simulation"]')!.textContent!.replace(/\s+/g, ' ');
-    expect(encadre).toContain('Capital estimé à 64 ans : 52 300 €, avec un versement initial de 5 000 € et 100 € par mois.');
+    expect(encadre).toContain('Capital estimé à 64 ans : 52 300 €, avec un versement initial de 5 000 €, 100 € par mois et 1 000 € par an. Ce capital est recalculé');
     expect(page.querySelector('[data-test="programme-indisponible"]')).not.toBeNull();
     expect(champ(page, 'montant').value).toBe('5000');
   });
 
   it('montant déjà saisi (brouillon) : il n’est pas écrasé ; pas de simulation PER à la souscription AV', async () => {
-    garderSimulationPer({ versementInitial: 5000, versementMensuel: 0, ageDepart: 64, capital: 7000 });
+    garderSimulationPer({ versementInitial: 5000, versementMensuel: 0, versementAnnuel: 0, ageDepart: 64 });
     const { page } = await ouvrirPage(etat({ montant: 1200 }));
     expect(champ(page, 'montant').value).not.toBe('5000');
     expect(page.querySelector('[data-test="programme-indisponible"]')).toBeNull();
@@ -540,7 +565,7 @@ describe('SouscriptionPage : simulation PER gardée dans le navigateur (CU-555)'
   });
 
   it('contrat PER souscrit : la simulation PER est effacée du navigateur', async () => {
-    garderSimulationPer({ versementInitial: 5000, versementMensuel: 0, ageDepart: 64, capital: 7000 });
+    garderSimulationPer({ versementInitial: 5000, versementMensuel: 0, versementAnnuel: 0, ageDepart: 64 });
     await ouvrirPage(etat({ etape: 'SIGNEE', numeroContrat: 'PER-1A2B3C4D', montant: 5000 }));
     expect(lireSimulationPer()).toBeNull();
   });
@@ -832,7 +857,7 @@ describe('SouscriptionPage : cliente qui a déjà un contrat (CU-705)', () => {
   });
 
   it('souscription non signée : reprise à son étape, sans la simulation gardée', async () => {
-    garderSimulation({ versementInitial: 10000, versementProgramme: 0, frequence: 'AUCUNE', dureeAns: 8, capital: 13868 });
+    garderSimulation({ versementInitial: 10000, versementProgramme: 0, frequence: 'AUCUNE', dureeAns: 8 });
     const { page, rafraichir } = await ouvrirPage(enSignature({ produit: 'AV', souscriptionId: 7, commenceeLe: '2026-12-20T09:00:00Z', contrats: [AV1] }), 'AV');
     expect(texte(page)).toContain('Vous avez une souscription non signée de 500,00 €, commencée le 20/12/2026.');
     bouton(page, 'reprendre').click();

@@ -34,7 +34,8 @@ public class ParametresSimulateurPer {
 	public record Valeurs(LocalDate debutValidite, BigDecimal rendementUcPrudentPct, BigDecimal rendementUcEquilibrePct,
 			BigDecimal rendementUcDynamiquePct, BigDecimal rendementUcLibrePct, String tauxConversionParAge,
 			int ageActuelMin, int ageActuelMax, int ageDepartMin, int ageDepartMax, int ageDepartDefaut,
-			BigDecimal versementMax, BigDecimal rendementMaxPct, BigDecimal fraisMaxPct, boolean valideConformite) {
+			BigDecimal versementMax, BigDecimal rendementMaxPct, BigDecimal fraisMaxPct, BigDecimal fraisVersementMaxPct,
+			boolean valideConformite) {
 
 		public BigDecimal rendementUcPct(ProfilGestion profil) {
 			if (profil == null) {
@@ -104,7 +105,7 @@ public class ParametresSimulateurPer {
 
 	private static boolean valide(Valeurs v) {
 		if (v == null || v.debutValidite() == null || !pourcentage(v.rendementMaxPct())
-				|| !pourcentage(v.fraisMaxPct()) || Paliers.lire(v.tauxConversionParAge()) == null) {
+				|| !pourcentage(v.fraisMaxPct()) || !pourcentage(v.fraisVersementMaxPct()) || Paliers.lire(v.tauxConversionParAge()) == null) {
 			return false;
 		}
 		boolean rendements = Stream.of(v.rendementUcPrudentPct(), v.rendementUcEquilibrePct(),

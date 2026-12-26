@@ -32,7 +32,7 @@ class SimulateurAvIT {
 
 	private static final String SCENARIO_2 = """
 			{"versementInitial": 10000, "frequence": "AUCUNE", "dureeAns": 10, "partFondsEurosPct": 0,
-			 "rendementFondsEurosPct": 2.9, "rendementUcPct": 4, "fraisFondsEurosPct": 0.65, "fraisUcPct": 0.65}""";
+			 "rendementFondsEurosPct": 2.9, "rendementUcPct": 4, "fraisFondsEurosPct": 0.65, "fraisUcPct": 0.65, "fraisVersementPct": 0}""";
 
 	@Autowired
 	private MockMvc mvc;
@@ -47,13 +47,29 @@ class SimulateurAvIT {
 				.andExpect(jsonPath("$.profils[1].partFondsEurosPct", is(50.0)))
 				.andExpect(jsonPath("$.profils[1].fraisUcPct", is(0.85)))
 				.andExpect(jsonPath("$.limites.dureeMaxAns", is(30)))
+				.andExpect(jsonPath("$.limites.fraisMaxPct", is(5.0)))
+				.andExpect(jsonPath("$.limites.fraisVersementMaxPct", is(5.0)))
+				.andExpect(jsonPath("$.limites.rendementMaxPct", is(8.0)))
 				.andExpect(jsonPath("$.fiscalite.abattementSeul", is(4600.0)))
 				.andExpect(jsonPath("$.mentions[0]", is("Estimation non contractuelle.")));
 
 		mvc.perform(post("/simulateur-av/simulations").contentType(MediaType.APPLICATION_JSON).content(SCENARIO_2)
 				.with(r -> { r.setRemoteAddr("10.1.2.3"); return r; }))
-				.andExpect(status().isOk()).andExpect(jsonPath("$.capital", is(13868)))
-				.andExpect(jsonPath("$.fraisEstimes", is(934)));
+				.andExpect(status().isOk()).andExpect(jsonPath("$.avecVosValeurs.capital", is(13868)))
+				.andExpect(jsonPath("$.avecVosValeurs.fraisEstimes", is(934)))
+				.andExpect(jsonPath("$.avecNosFrais.capital", is(13868))).andExpect(jsonPath("$.ecart", is(0)));
+
+		// CU-708 : 5 % acceptés, 5,01 % refusés par un appel direct ; nos frais lus par le serveur dans la même réponse.
+		mvc.perform(post("/simulateur-av/simulations").contentType(MediaType.APPLICATION_JSON)
+				.content(SCENARIO_2.replace("\"fraisVersementPct\": 0", "\"fraisVersementPct\": 5"))
+				.with(r -> { r.setRemoteAddr("10.1.2.4"); return r; })).andExpect(status().isOk())
+				.andExpect(jsonPath("$.avecVosValeurs.montantInvesti", is(9500)))
+				.andExpect(jsonPath("$.avecNosFrais.capital", is(13868)));
+		mvc.perform(post("/simulateur-av/simulations").contentType(MediaType.APPLICATION_JSON)
+				.content(SCENARIO_2.replace("\"fraisVersementPct\": 0", "\"fraisVersementPct\": 5.01"))
+				.with(r -> { r.setRemoteAddr("10.1.2.4"); return r; })).andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.champs.fraisVersementPct", is("Les frais doivent être compris entre 0 et 5 %.")));
+
 		mvc.perform(post("/simulateur-av/simulations").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"versementInitial\": 50, \"dureeAns\": 35}")
 				.with(r -> { r.setRemoteAddr("10.1.2.3"); return r; }))

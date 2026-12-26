@@ -40,6 +40,9 @@ class SimulateurPerIT {
 				.andExpect(jsonPath("$.profils[1].rendementUcPct", is(4.0)))
 				.andExpect(jsonPath("$.gestionLibre.rendementUcPct", is(4.0)))
 				.andExpect(jsonPath("$.limites.ageDepartDefaut", is(64)))
+				.andExpect(jsonPath("$.limites.fraisMaxPct", is(5.0)))
+				.andExpect(jsonPath("$.limites.fraisVersementMaxPct", is(5.0)))
+				.andExpect(jsonPath("$.fraisVersementPct", is(0)))
 				.andExpect(jsonPath("$.fiscalite.tauxPrelevementsSociauxPct", is(18.6)))
 				.andExpect(jsonPath("$.mentions", hasSize(4)));
 
@@ -47,10 +50,15 @@ class SimulateurPerIT {
 		mvc.perform(post("/simulateur-per/simulations").contentType(MediaType.APPLICATION_JSON).content("""
 				{"ageActuel": 40, "ageDepart": 64, "versementInitial": 5000, "plafondAnnee": 6000, "tmi": 30,
 				 "partFondsEurosPct": 50, "rendementFondsEurosPct": 2.9, "rendementUcPct": 4, "fraisFondsEurosPct": 0.7,
-				 "fraisUcPct": 0.7, "sortie": "CAPITAL", "tmiRetraite": 11}"""))
+				 "fraisUcPct": 0.7, "fraisVersementPct": 0, "sortie": "CAPITAL", "tmiRetraite": 11}"""))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.economiesImpot", is(1500)))
-				.andExpect(jsonPath("$.effortReel", is(3500)));
+				.andExpect(jsonPath("$.avecVosValeurs.economiesImpot", is(1500)))
+				.andExpect(jsonPath("$.avecVosValeurs.effortReel", is(3500)));
+		// CU-708 : frais sur versement de 5,01 % refusés par un appel direct.
+		mvc.perform(post("/simulateur-per/simulations").contentType(MediaType.APPLICATION_JSON)
+				.content("{\"ageActuel\": 40, \"ageDepart\": 64, \"versementInitial\": 5000, \"fraisVersementPct\": 5.01}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.champs.fraisVersementPct", is("Les frais doivent être compris entre 0 et 5 %.")));
 		mvc.perform(post("/simulateur-per/simulations").contentType(MediaType.APPLICATION_JSON)
 				.content("{\"ageActuel\": 17, \"ageDepart\": 64, \"versementInitial\": 5000}"))
 				.andExpect(status().isBadRequest())

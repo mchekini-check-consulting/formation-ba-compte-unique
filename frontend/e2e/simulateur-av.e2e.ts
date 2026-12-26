@@ -14,7 +14,7 @@ const HYPOTHESES = {
   ],
   gestionLibre: { profil: null, partFondsEurosPct: null, rendementUcPct: 4, fraisUcPct: 0.65 },
   rendementsUcProvisoires: true, fraisVersementPct: 0,
-  limites: { versementInitialMin: 100, versementMax: 10_000_000, dureeMinAns: 1, dureeMaxAns: 30, rendementMaxPct: 8, fraisMaxPct: 3 },
+  limites: { versementInitialMin: 100, versementMax: 10_000_000, dureeMinAns: 1, dureeMaxAns: 30, rendementMaxPct: 8, fraisMaxPct: 5, fraisVersementMaxPct: 5 },
   fiscalite: {
     debutValidite: '2018-01-01', tauxForfaitairePct: 12.8, tauxReduitPct: 7.5, abattementSeul: 4600, abattementCouple: 9200,
     seuilVersements: 150_000, tauxPrelevementsSociauxPct: 17.2, ancienneteAns: 8,
@@ -22,7 +22,7 @@ const HYPOTHESES = {
   mentions: ['Estimation non contractuelle.', 'Taux non garanti.', 'Les unités de compte présentent un risque de perte en capital.'],
 };
 const RESULTAT = {
-  versementsCumules: 19_600, capital: 22_800, gains: 3_200, fraisEstimes: 1_026, partFondsEurosPct: 50,
+  versementsCumules: 19_600, montantInvesti: 19_600, capital: 22_800, gains: 3_200, fraisEstimes: 1_026, partFondsEurosPct: 50,
   annees: Array.from({ length: 8 }, (_, i) => ({ annee: i + 1, verse: 11_200 + i * 1_200, gains: 264 + i * 400, capital: 11_464 + i * 1_620 })),
   sortie: { ancienneteAns: 8, gainsFondsEuros: 1_162, gainsUc: 2_039, abattement: 4_600, impot: 0, prelevementsSociaux: 351,
     capitalNet: 22_449, anneesRestantes: null, economieImpot: null },
@@ -38,9 +38,14 @@ async function simuler(page: Page, connectee: boolean) {
     }
   }
   await page.route('**/api/backend/simulateur-av', (route) => route.fulfill({ status: 200, json: HYPOTHESES }));
-  await page.route('**/api/backend/simulateur-av/simulations', (route) => route.fulfill({ status: 200, json: RESULTAT }));
+  await page.route('**/api/backend/simulateur-av/simulations', (route) => route.fulfill({ status: 200, json: { avecVosValeurs: RESULTAT, avecNosFrais: RESULTAT, ecart: 0 } }));
   await page.goto('/simulateur-assurance-vie');
-  await expect(page.locator('[data-test="capital"]')).toHaveText('22 800 €', { timeout: 30_000 }); // 1er chargement
+  await page.locator('[data-test="versement-initial"]').fill('10000', { timeout: 30_000 }); // 1er chargement
+  await page.locator('[data-test="frequence"]').selectOption('MENSUELLE');
+  await page.locator('[data-test="versement-programme"]').fill('100');
+  await page.locator('[data-test="duree"]').fill('8');
+  await page.locator('[data-test="simuler"]').click();
+  await expect(page.locator('[data-test="vous-capital"]')).toHaveText('22 800 €');
   await page.locator('[data-test="tableau"]').evaluate((t) => t.closest('details')!.setAttribute('open', ''));
 }
 
@@ -70,7 +75,7 @@ async function chevauchements(page: Page) {
 }
 
 for (const connectee of [false, true]) {
-  for (const largeur of [320, 375, 1100, 1440]) {
+  for (const largeur of [320, 375, 768, 1100, 1280, 1440]) {
     test(`${connectee ? 'espace' : 'page publique'}, ${largeur} px : rien ne dépasse, les colonnes ne se chevauchent pas`, async ({ page }) => {
       await page.setViewportSize({ width: largeur, height: 900 });
       await simuler(page, connectee);
@@ -105,6 +110,7 @@ test('page publique : en-tête de la landing page, fond bleu sur toute la largeu
     const r = e.getBoundingClientRect();
     return { x: Math.round(r.x), y: Math.round(r.y), largeur: Math.round(r.width), hauteur: Math.round(r.height) };
   });
+  await page.evaluate(() => scrollTo(0, 0)); // CU-708 : la page a défilé jusqu'au résultat
   const simulateur = { bouton: await apparence('[data-test="me-connecter"]'), logo: await apparence('.barre-site .logo') };
   await page.route('**/api/backend/fonctionnalites', (route) => route.fulfill({ status: 200, json: {} }));
   await page.goto('/');

@@ -1,103 +1,53 @@
-import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
-import { Subject, catchError, debounceTime, of, switchMap } from 'rxjs';
+import { Component, computed, inject, signal } from '@angular/core';
 import { euros } from '../livret-a/parametres';
 import { ErreurChamp, idErreur } from '../pedagogie/erreur-champ';
+import { ComparaisonOffres, LigneComparaison } from '../simulateurs/comparaison-offres';
 import { EntetePublique } from '../simulateurs/entete-publique';
 import { GraphiqueCapital } from '../simulateurs/graphique-capital';
+import { PageSimulateur, STYLE_COMPARAISON } from '../simulateurs/page-simulateur';
+import { SaisieChiffres } from '../simulateurs/saisie-chiffres';
 import { STYLE_SIMULATEUR } from '../simulateurs/style-simulateur';
-import { lireMontant } from '../souscription/souscription-page';
-import {
-  DemandeAv, Frequence, GestionAv, HypothesesAv, ProfilGestion, ResultatAv, SimulateurAvService, garderSimulation,
-} from './simulateur-av';
+import { lireMontant } from '../souscription/souscription';
+import { DemandeAv, Frequence, HypothesesAv, ProfilGestion, ResultatAv, SimulateurAvService, garderSimulation } from './simulateur-av';
 
-/** Délai de recalcul après la dernière saisie (BA, 17/12/2026). */
-export const DELAI_RECALCUL_MS = 400;
-const CHARGEMENT_IMPOSSIBLE = 'Le simulateur n’a pas pu être chargé. Réessayez.';
-const CALCUL_IMPOSSIBLE = 'La simulation n’a pas pu être calculée. Réessayez dans un instant.';
 const SOUSCRIPTION = '/souscrire?produit=AV';
 
-export type Mode = ProfilGestion | 'LIBRE';
-
-export const PROFILS: Record<ProfilGestion, string> = { PRUDENT: 'prudent', EQUILIBRE: 'équilibré', DYNAMIQUE: 'dynamique' };
 export const FREQUENCES: { code: Frequence; libelle: string }[] = [
+  { code: 'AUCUNE', libelle: 'Aucune' },
   { code: 'MENSUELLE', libelle: 'Mensuelle' },
   { code: 'TRIMESTRIELLE', libelle: 'Trimestrielle' },
-  { code: 'AUCUNE', libelle: 'Aucune' },
 ];
-
-/** « 2,90 % », « 0 % ». */
-export function taux(valeur: number): string {
-  return `${Number.isInteger(valeur) ? valeur : valeur.toFixed(2).replace('.', ',')}\u00a0%`;
-}
-
-const texte = (n: number): string => String(n).replace('.', ',');
-const valeur = (event: Event): string => (event.target as HTMLInputElement).value;
 
 // CU-548 (AV-18) et CU-549 (AV-19) : simulateur d'assurance vie, un seul composant pour deux entrées (BA, 17/12/2026) :
 // /simulateur-assurance-vie pour un visiteur sans session (carte de la landing page), et la même adresse dans l'espace
-// (rubrique Simulateurs, lien « Simuler » de Découvrir l'assurance vie), dans le gabarit de l'espace. Recalcul
-// DELAI_RECALCUL_MS après la dernière saisie ; une saisie hors limites affiche son message et aucun résultat.
+// (rubrique Simulateurs, lien « Simuler » de Découvrir l'assurance vie), dans le gabarit de l'espace. CU-708 : comparaison
+// avec les frais d'une autre banque, calcul au clic sur « Simuler » (PageSimulateur).
 @Component({
   selector: 'app-simulateur-av-page',
-  imports: [EntetePublique, ErreurChamp, GraphiqueCapital],
+  imports: [ComparaisonOffres, EntetePublique, ErreurChamp, GraphiqueCapital, SaisieChiffres],
   templateUrl: './simulateur-av-page.html',
-  styles: STYLE_SIMULATEUR,
+  styles: [STYLE_SIMULATEUR, STYLE_COMPARAISON],
 })
-export class SimulateurAvPage {
-  private readonly service = inject(SimulateurAvService);
-  private readonly router = inject(Router);
-
-  /** Affiché dans l'espace (cliente connectée) : gabarit de l'espace ; sinon socle .espace et en-tête public. */
-  protected readonly dansEspace = inject(ActivatedRoute).snapshot.data['dansEspace'] === true;
-  protected readonly profils = PROFILS;
+export class SimulateurAvPage extends PageSimulateur<HypothesesAv, DemandeAv, ResultatAv> {
+  protected override readonly service = inject(SimulateurAvService);
   protected readonly frequences = FREQUENCES;
-  protected readonly euros = euros;
-  protected readonly taux = taux;
   protected readonly id = idErreur;
-  protected readonly valeur = valeur;
 
-  protected readonly chargement = signal(true);
-  protected readonly erreurPage = signal('');
-  protected readonly hypotheses = signal<HypothesesAv | null>(null);
-  protected readonly resultat = signal<ResultatAv | null>(null);
-  protected readonly calcul = signal(false);
-  protected readonly erreursServeur = signal<Record<string, string>>({});
-
-  // Exemple de départ (scénario 1 d'AV-18), modifiable ; les taux et frais viennent des paramètres en vigueur.
-  protected readonly versementInitial = signal('10000');
-  protected readonly versementProgramme = signal('100');
-  protected readonly frequence = signal<Frequence>('MENSUELLE');
-  protected readonly duree = signal('8');
-  protected readonly mode = signal<Mode>('EQUILIBRE');
-  protected readonly partLibre = signal(50);
-  protected readonly rendementFondsEuros = signal('');
-  protected readonly rendementUc = signal('');
-  protected readonly fraisFondsEuros = signal('');
-  protected readonly fraisUc = signal('');
+  protected readonly versementInitial = signal('');
+  protected readonly versementProgramme = signal('');
+  protected readonly frequence = signal<Frequence>('AUCUNE');
+  protected readonly duree = signal('');
   protected readonly couple = signal(false);
 
-  /** Valeurs par défaut du mode choisi (profil de gestion pilotée, ou gestion libre). */
-  protected readonly gestion = computed<GestionAv | null>(() => {
-    const h = this.hypotheses();
-    const mode = this.mode();
-    return !h ? null : mode === 'LIBRE' ? h.gestionLibre : (h.profils.find((p) => p.profil === mode) ?? null);
-  });
-  protected readonly libelleGestion = computed(() =>
-    this.mode() === 'LIBRE' ? 'gestion libre' : `gestion pilotée, profil ${PROFILS[this.mode() as ProfilGestion]}`);
   protected readonly partFondsEuros = computed(() =>
     this.mode() === 'LIBRE' ? this.partLibre() : (this.gestion()?.partFondsEurosPct ?? 0));
 
-  /** Contrôle des limites dans l'écran (mêmes messages que le serveur, qui contrôle aussi). */
-  protected readonly erreurs = computed<Record<string, string>>(() => {
-    const h = this.hypotheses();
-    if (!h) {
+  protected override readonly erreurs = computed<Record<string, string>>(() => {
+    const l = this.hypotheses()?.limites;
+    if (!l) {
       return {};
     }
-    const l = h.limites;
-    const e: Record<string, string> = {};
+    const e = this.erreursTaux();
     const initial = lireMontant(this.versementInitial());
     if (!(initial >= l.versementInitialMin)) {
       e['versementInitial'] = `Le versement initial doit être d’au moins ${euros(l.versementInitialMin)}.`;
@@ -106,23 +56,18 @@ export class SimulateurAvPage {
     }
     const programme = lireMontant(this.versementProgramme());
     if (this.frequence() !== 'AUCUNE' && !(programme > 0)) {
-      e['versementProgramme'] = 'Saisissez un versement programmé supérieur à 0 €, ou choisissez « Aucun ».';
+      e['versementProgramme'] = 'Saisissez un versement programmé supérieur à 0 €, ou choisissez « Aucune ».';
     } else if (this.frequence() !== 'AUCUNE' && programme > l.versementMax) {
       e['versementProgramme'] = `Le versement programmé ne doit pas dépasser ${euros(l.versementMax)}.`;
     }
-    const duree = /^\d{1,3}$/.test(this.duree().trim()) ? Number(this.duree().trim()) : Number.NaN;
+    const duree = Number(this.duree() || Number.NaN);
     if (!(duree >= l.dureeMinAns && duree <= l.dureeMaxAns)) {
       e['dureeAns'] = `La durée doit être comprise entre ${l.dureeMinAns} et ${l.dureeMaxAns} ans.`;
     }
-    this.limite(e, 'rendementFondsEurosPct', this.rendementFondsEuros(), l.rendementMaxPct, false);
-    this.limite(e, 'rendementUcPct', this.rendementUc(), l.rendementMaxPct, false);
-    this.limite(e, 'fraisFondsEurosPct', this.fraisFondsEuros(), l.fraisMaxPct, true);
-    this.limite(e, 'fraisUcPct', this.fraisUc(), l.fraisMaxPct, true);
     return e;
   });
 
-  /** Demande envoyée au calcul ; null tant qu'un champ est hors limites (aucun résultat). */
-  protected readonly demande = computed<DemandeAv | null>(() => {
+  protected override readonly demande = computed<DemandeAv | null>(() => {
     if (!this.hypotheses() || Object.keys(this.erreurs()).length) {
       return null;
     }
@@ -131,122 +76,41 @@ export class SimulateurAvPage {
       versementInitial: lireMontant(this.versementInitial()),
       versementProgramme: this.frequence() === 'AUCUNE' ? 0 : lireMontant(this.versementProgramme()),
       frequence: this.frequence(),
-      dureeAns: Number(this.duree().trim()),
+      dureeAns: Number(this.duree()),
       profil: libre ? null : (this.mode() as ProfilGestion),
       partFondsEurosPct: libre ? this.partLibre() : null,
-      rendementFondsEurosPct: lireMontant(this.rendementFondsEuros()),
-      rendementUcPct: lireMontant(this.rendementUc()),
-      fraisFondsEurosPct: lireMontant(this.fraisFondsEuros()),
-      fraisUcPct: lireMontant(this.fraisUc()),
+      ...this.lireTaux(),
       couple: this.couple(),
     };
   });
 
-  private readonly demandes = new Subject<DemandeAv | null>();
+  protected readonly lignes = computed<LigneComparaison[]>(() => {
+    const c = this.comparaison();
+    if (!c) {
+      return [];
+    }
+    const { avecVosValeurs: vous, avecNosFrais: nous } = c;
+    const ans = vous.sortie.ancienneteAns;
+    return [
+      { cle: 'capital', libelle: `Capital estimé dans ${ans} an${ans > 1 ? 's' : ''}`, vous: vous.capital, nous: nous.capital },
+      { cle: 'verse', libelle: 'Versements cumulés', vous: vous.versementsCumules, nous: nous.versementsCumules },
+      { cle: 'investi', libelle: 'Montant investi', vous: vous.montantInvesti, nous: nous.montantInvesti },
+      { cle: 'frais', libelle: 'Frais estimés (gestion et versement)', vous: vous.fraisEstimes, nous: nous.fraisEstimes },
+      { cle: 'capital-net', libelle: 'Capital net après impôt', vous: vous.sortie.capitalNet, nous: nous.sortie.capitalNet },
+    ];
+  });
 
   constructor() {
-    this.demandes
-      .pipe(
-        debounceTime(DELAI_RECALCUL_MS),
-        switchMap((d) => {
-          this.calcul.set(!!d);
-          return !d ? of(null) : this.service.simuler(d).pipe(catchError((refus: HttpErrorResponse) => {
-            this.erreursServeur.set(refus.error?.champs ?? {});
-            if (!Object.keys(refus.error?.champs ?? {}).length) {
-              this.erreurPage.set(refus.error?.message ?? CALCUL_IMPOSSIBLE);
-            }
-            return of(null);
-          }));
-        }),
-        takeUntilDestroyed(),
-      )
-      .subscribe((r) => {
-        this.calcul.set(false);
-        this.resultat.set(r);
-      });
-    effect(() => {
-      const d = this.demande();
-      this.erreursServeur.set({});
-      this.erreurPage.set('');
-      if (!d) {
-        this.resultat.set(null);
-      }
-      this.demandes.next(d);
-    });
+    super();
     this.charger();
   }
 
-  protected charger(): void {
-    this.chargement.set(true);
-    this.erreurPage.set('');
-    this.service.hypotheses().subscribe({
-      next: (h) => {
-        this.hypotheses.set(h);
-        this.valeursParDefaut();
-        this.chargement.set(false);
-      },
-      error: (refus: HttpErrorResponse) => {
-        this.erreurPage.set(refus.error?.message ?? CHARGEMENT_IMPOSSIBLE);
-        this.chargement.set(false);
-      },
-    });
-  }
-
-  /** Scénario 4 : « Revenir aux valeurs par défaut » remet les 4 taux et frais en vigueur (selon le mode choisi). */
-  protected valeursParDefaut(): void {
-    const h = this.hypotheses();
-    const g = this.gestion();
-    if (!h || !g) {
-      return;
-    }
-    this.rendementFondsEuros.set(texte(h.rendementFondsEurosPct));
-    this.fraisFondsEuros.set(texte(h.fraisFondsEurosPct));
-    this.rendementUc.set(texte(g.rendementUcPct));
-    this.fraisUc.set(texte(g.fraisUcPct));
-  }
-
-  /** Scénario 3 : changer de mode reprend la part en fonds en euros, le rendement et les frais des unités de compte. */
-  protected choisirMode(mode: Mode): void {
-    this.mode.set(mode);
-    const g = this.gestion();
-    if (g) {
-      this.rendementUc.set(texte(g.rendementUcPct));
-      this.fraisUc.set(texte(g.fraisUcPct));
-    }
-  }
-
-  /** Message à afficher sous un champ : contrôle de l'écran, sinon refus du serveur. */
-  protected erreur(champ: string): string {
-    return this.erreurs()[champ] ?? this.erreursServeur()[champ] ?? '';
-  }
-
-  /** Simuler (bouton ou touche Entrée) : calcul immédiat, sans attendre le délai. */
-  protected simulerMaintenant(event: Event): void {
-    event.preventDefault();
-    const d = this.demande();
-    if (d) {
-      this.calcul.set(true);
-      this.service.simuler(d).subscribe({ next: (r) => { this.calcul.set(false); this.resultat.set(r); }, error: () => this.calcul.set(false) });
-    }
-  }
-
-  /** Scénario 6 : la simulation est gardée dans ce navigateur, puis connexion (ou ouverture de compte) et souscription. */
+  /** Scénario 6, CU-708 : versements, fréquence et durée gardés dans ce navigateur, puis connexion et souscription. */
   protected ouvrir(): void {
     const d = this.demande();
-    const r = this.resultat();
-    if (!d || !r) {
-      return;
-    }
-    garderSimulation({ versementInitial: d.versementInitial, versementProgramme: d.versementProgramme, frequence: d.frequence, dureeAns: d.dureeAns, capital: r.capital });
-    void this.router.navigateByUrl(this.dansEspace ? SOUSCRIPTION : `/connexion?suite=${encodeURIComponent(SOUSCRIPTION)}`);
-  }
-
-  private limite(e: Record<string, string>, champ: string, saisie: string, max: number, frais: boolean): void {
-    const v = lireMontant(saisie);
-    if (saisie.trim() === '' || Number.isNaN(v) || v < 0) {
-      e[champ] = `${frais ? 'Les frais doivent être compris' : 'Le rendement doit être compris'} entre 0 et ${taux(max)}.`;
-    } else if (v > max) {
-      e[champ] = `${frais ? 'Les frais maximum sont' : 'Le rendement maximum est'} de ${taux(max)}.`;
+    if (d) {
+      garderSimulation({ versementInitial: d.versementInitial, versementProgramme: d.versementProgramme, frequence: d.frequence, dureeAns: d.dureeAns });
+      this.allerSouscrire(SOUSCRIPTION);
     }
   }
 }

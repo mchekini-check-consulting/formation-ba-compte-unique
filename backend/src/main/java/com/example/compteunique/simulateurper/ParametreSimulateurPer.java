@@ -47,6 +47,8 @@ class ParametreSimulateurPer {
 
 	private BigDecimal fraisMaxPct;
 
+	private BigDecimal fraisVersementMaxPct;
+
 	private boolean valideConformite;
 
 	private OffsetDateTime creeLe;
@@ -69,6 +71,7 @@ class ParametreSimulateurPer {
 		this.versementMax = v.versementMax();
 		this.rendementMaxPct = v.rendementMaxPct();
 		this.fraisMaxPct = v.fraisMaxPct();
+		this.fraisVersementMaxPct = v.fraisVersementMaxPct();
 		this.valideConformite = v.valideConformite();
 		this.creeLe = creeLe;
 	}
@@ -76,7 +79,7 @@ class ParametreSimulateurPer {
 	ParametresSimulateurPer.Valeurs valeurs() {
 		return new ParametresSimulateurPer.Valeurs(debutValidite, rendementUcPrudentPct, rendementUcEquilibrePct,
 				rendementUcDynamiquePct, rendementUcLibrePct, tauxConversionParAge, ageActuelMin, ageActuelMax,
-				ageDepartMin, ageDepartMax, ageDepartDefaut, versementMax, rendementMaxPct, fraisMaxPct,
+				ageDepartMin, ageDepartMax, ageDepartDefaut, versementMax, rendementMaxPct, fraisMaxPct, fraisVersementMaxPct,
 				valideConformite);
 	}
 

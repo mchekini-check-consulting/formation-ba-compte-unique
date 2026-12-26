@@ -15,36 +15,33 @@
       <div class="colonnes">
         <section class="carte">
           <h2>Mon épargne</h2>
-          <form (submit)="simulerMaintenant($event)" novalidate data-test="formulaire">
+          <form (submit)="simulerMaintenant($event)" (change)="toucher($event)" novalidate data-test="formulaire">
             <label for="versementInitial">Versement initial (€)
-              <input id="versementInitial" inputmode="decimal" autocomplete="off" data-test="versement-initial" [value]="versementInitial()"
-                (input)="versementInitial.set(valeur($event))" [attr.aria-invalid]="!!erreur('versementInitial')"
-                [attr.aria-describedby]="erreur('versementInitial') ? id('versementInitial') : 'aide-initial'" />
+              <input id="versementInitial" appChiffres="montant" inputmode="decimal" autocomplete="off" data-test="versement-initial" [value]="versementInitial()" (input)="versementInitial.set(valeur($event))"
+                [attr.aria-invalid]="!!erreur('versementInitial')" [attr.aria-describedby]="decrit('versementInitial')" />
             </label>
-            <p class="aide" id="aide-initial">À partir de {{ euros(h.limites.versementInitialMin) }}.</p>
+            <p class="aide" id="aide-versementInitial">Exemple : 10 000. De {{ euros(h.limites.versementInitialMin) }} à {{ euros(h.limites.versementMax) }}.</p>
             <app-erreur-champ pour="versementInitial" [message]="erreur('versementInitial')" />
 
-            <div class="ligne">
-              <label for="versementProgramme">Versement programmé (€)
-                <input id="versementProgramme" inputmode="decimal" autocomplete="off" data-test="versement-programme" [value]="versementProgramme()"
-                  [disabled]="frequence() === 'AUCUNE'" (input)="versementProgramme.set(valeur($event))"
-                  [attr.aria-invalid]="!!erreur('versementProgramme')" [attr.aria-describedby]="erreur('versementProgramme') ? id('versementProgramme') : null" />
-              </label>
-              <label for="frequence">Fréquence
-                <select id="frequence" data-test="frequence" (change)="frequence.set($any($event.target).value)">
-                  @for (f of frequences; track f.code) {
-                    <option [value]="f.code" [selected]="frequence() === f.code">{{ f.libelle }}</option>
-                  }
-                </select>
-              </label>
-            </div>
-            <app-erreur-champ pour="versementProgramme" [message]="erreur('versementProgramme')" />
+            <label for="frequence">Fréquence des versements programmés
+              <select id="frequence" data-test="frequence" (change)="frequence.set($any($event.target).value)">
+                @for (f of frequences; track f.code) {
+                  <option [value]="f.code" [selected]="frequence() === f.code">{{ f.libelle }}</option>
+                }
+              </select>
+            </label>
+            <label for="versementProgramme">Versement programmé (€)
+              <input id="versementProgramme" appChiffres="montant" inputmode="decimal" autocomplete="off" data-test="versement-programme" [disabled]="frequence() === 'AUCUNE'" [value]="versementProgramme()" (input)="versementProgramme.set(valeur($event))"
+                [attr.aria-invalid]="!!erreur('versementProgramme')" [attr.aria-describedby]="decrit('versementProgramme')" />
+            </label>
+            <p class="aide" id="aide-versementProgramme">{{ frequence() === 'AUCUNE' ? 'Choisissez une fréquence pour saisir un montant.' : 'Exemple : 100. Plus de 0 €, jusqu’à ' + euros(h.limites.versementMax) + '.' }}</p>
+            <app-erreur-champ pour="versementProgramme" [message]="frequence() === 'AUCUNE' ? '' : erreur('versementProgramme')" />
 
             <label for="dureeAns">Durée (années)
-              <input id="dureeAns" inputmode="numeric" autocomplete="off" data-test="duree" [value]="duree()" (input)="duree.set(valeur($event))"
-                [attr.aria-invalid]="!!erreur('dureeAns')" [attr.aria-describedby]="erreur('dureeAns') ? id('dureeAns') : 'aide-duree'" />
+              <input id="dureeAns" appChiffres="entier" inputmode="numeric" autocomplete="off" data-test="duree" [value]="duree()" (input)="duree.set(valeur($event))"
+                [attr.aria-invalid]="!!erreur('dureeAns')" [attr.aria-describedby]="decrit('dureeAns')" />
             </label>
-            <p class="aide" id="aide-duree">De {{ h.limites.dureeMinAns }} à {{ h.limites.dureeMaxAns }} ans.</p>
+            <p class="aide" id="aide-dureeAns">Exemple : 8. De {{ h.limites.dureeMinAns }} à {{ h.limites.dureeMaxAns }} ans.</p>
             <app-erreur-champ pour="dureeAns" [message]="erreur('dureeAns')" />
 
             <fieldset data-test="modes">
@@ -69,28 +66,16 @@
             </fieldset>
 
             <fieldset data-test="taux">
-              <legend>Rendements et frais (par an)</legend>
-              <label for="rendementFondsEurosPct">Rendement du fonds en euros, brut de frais de gestion (%)
-                <input id="rendementFondsEurosPct" inputmode="decimal" data-test="rendement-euros" [value]="rendementFondsEuros()" (input)="rendementFondsEuros.set(valeur($event))"
-                  [attr.aria-invalid]="!!erreur('rendementFondsEurosPct')" [attr.aria-describedby]="erreur('rendementFondsEurosPct') ? id('rendementFondsEurosPct') : null" />
-              </label>
-              <app-erreur-champ pour="rendementFondsEurosPct" [message]="erreur('rendementFondsEurosPct')" />
-              <label for="rendementUcPct">Rendement des unités de compte, {{ libelleGestion() }} (%)
-                <input id="rendementUcPct" inputmode="decimal" data-test="rendement-uc" [value]="rendementUc()" (input)="rendementUc.set(valeur($event))"
-                  [attr.aria-invalid]="!!erreur('rendementUcPct')" [attr.aria-describedby]="erreur('rendementUcPct') ? id('rendementUcPct') : null" />
-              </label>
-              <app-erreur-champ pour="rendementUcPct" [message]="erreur('rendementUcPct')" />
-              <label for="fraisFondsEurosPct">Frais de gestion annuels du fonds en euros (%)
-                <input id="fraisFondsEurosPct" inputmode="decimal" data-test="frais-euros" [value]="fraisFondsEuros()" (input)="fraisFondsEuros.set(valeur($event))"
-                  [attr.aria-invalid]="!!erreur('fraisFondsEurosPct')" [attr.aria-describedby]="erreur('fraisFondsEurosPct') ? id('fraisFondsEurosPct') : null" />
-              </label>
-              <app-erreur-champ pour="fraisFondsEurosPct" [message]="erreur('fraisFondsEurosPct')" />
-              <label for="fraisUcPct">Frais de gestion annuels des unités de compte, {{ mode() === 'LIBRE' ? 'gestion libre' : 'gestion pilotée' }} (%)
-                <input id="fraisUcPct" inputmode="decimal" data-test="frais-uc" [value]="fraisUc()" (input)="fraisUc.set(valeur($event))"
-                  [attr.aria-invalid]="!!erreur('fraisUcPct')" [attr.aria-describedby]="erreur('fraisUcPct') ? id('fraisUcPct') : null" />
-              </label>
-              <app-erreur-champ pour="fraisUcPct" [message]="erreur('fraisUcPct')" />
-              <p class="aide">Rendements de 0 à {{ taux(h.limites.rendementMaxPct) }}, frais de 0 à {{ taux(h.limites.fraisMaxPct) }}.</p>
+              <legend>Rendements et frais</legend>
+              <p class="aide">Pour comparer, remplacez nos frais par ceux d’une autre banque ou d’un autre assureur.</p>
+              @for (c of champsTaux(); track c.cle) {
+                <label [for]="c.cle">{{ c.libelle }}
+                  <input [id]="c.cle" appChiffres="montant" inputmode="decimal" autocomplete="off" [attr.data-test]="c.test" [value]="tauxSaisis[c.cle]()" (input)="saisirTaux(c.cle, $event)"
+                    [attr.aria-invalid]="!!erreur(c.cle)" [attr.aria-describedby]="decrit(c.cle)" />
+                </label>
+                <p class="aide" [id]="'aide-' + c.cle">{{ c.aide }}Entre 0 et {{ taux(c.max) }}.</p>
+                <app-erreur-champ [pour]="c.cle" [message]="erreur(c.cle)" />
+              }
               <button type="button" class="lien" data-test="valeurs-par-defaut" (click)="valeursParDefaut()">Revenir aux valeurs par défaut</button>
             </fieldset>
 
@@ -98,25 +83,25 @@
               <input type="checkbox" data-test="couple" [checked]="couple()" (change)="couple.set($any($event.target).checked)" />
               Je suis marié(e) ou pacsé(e)
             </label>
-            <button class="btn p" type="submit" data-test="simuler" [disabled]="!demande()">Simuler</button>
+            <button class="btn p" type="submit" data-test="simuler">Simuler</button>
           </form>
         </section>
 
         <div class="simulateur simulateur-av">
           @if (erreurPage()) {
-            <p class="erreur" role="alert" data-test="erreur-page">{{ erreurPage() }}</p>
+            <p class="erreur" role="alert" tabindex="-1" data-test="erreur-page">{{ erreurPage() }}</p>
           }
+          <p class="etat" role="status" data-test="etat">{{ etat() }}</p>
           @if (resultat(); as r) {
             <section class="carte simulateur simulateur-av" data-test="resultat">
-              <h2>Mon capital estimé dans {{ demande()?.dureeAns }} ans</h2>
-              <p class="capital" aria-live="polite" data-test="capital">{{ euros(r.capital) }}</p>
-              @if (h.fraisVersementPct !== null) {
-                <p class="atout" data-test="frais-versement"><strong>{{ taux(h.fraisVersementPct) }}</strong> de frais sur versement : chaque euro versé est investi.</p>
-              }
+              <h2 class="titre-resultat" tabindex="-1" aria-describedby="ecart" data-test="titre-resultat">Résultat de votre simulation</h2>
+              <app-comparaison-offres [lignes]="lignes()" [ecart]="comparaison()!.ecart" [fraisVersementPct]="h.fraisVersementPct" />
+            </section>
+
+            <section class="carte simulateur simulateur-av" data-test="detail">
+              <h2>Détail avec vos valeurs</h2>
               <dl>
-                <dt>Versements cumulés</dt><dd data-test="verse">{{ euros(r.versementsCumules) }}</dd>
                 <dt>Gains estimés</dt><dd data-test="gains">{{ euros(r.gains) }}</dd>
-                <dt>Frais de gestion estimés sur la durée</dt><dd data-test="frais">{{ euros(r.fraisEstimes) }}</dd>
               </dl>
               <app-graphique-capital [annees]="r.annees" />
               <details>
@@ -136,7 +121,7 @@
             </section>
 
             <section class="carte simulateur simulateur-av" data-test="sortie">
-              <h2>Si je retire tout dans {{ r.sortie.ancienneteAns }} ans</h2>
+              <h2>Si je retire tout dans {{ r.sortie.ancienneteAns }} an{{ r.sortie.ancienneteAns > 1 ? 's' : '' }}, avec vos valeurs</h2>
               <dl>
                 <dt>Gains du fonds en euros</dt><dd>{{ euros(r.sortie.gainsFondsEuros) }} <span class="aide">(prélèvements sociaux déjà retirés chaque année)</span></dd>
                 <dt>Gains des unités de compte</dt><dd>{{ euros(r.sortie.gainsUc) }}</dd>
@@ -153,16 +138,15 @@
               }
               <button class="btn p" type="button" data-test="ouvrir" (click)="ouvrir()">Ouvrir mon assurance vie</button>
             </section>
-          } @else if (calcul()) {
-            <p role="status">Calcul en cours…</p>
           }
 
           <section class="carte" data-test="hypotheses">
             <h2>Hypothèses utilisées</h2>
             <ul>
               <li>Répartition : {{ taux(partFondsEuros()) }} en fonds en euros, {{ taux(100 - partFondsEuros()) }} en unités de compte ({{ libelleGestion() }}).</li>
-              <li>Rendements par an, avant frais : fonds en euros {{ rendementFondsEuros() }} %{{ h.dateTauxFondsEuros ? ' (taux de l’année)' : '' }}, unités de compte {{ rendementUc() }} %.</li>
-              <li>Frais de gestion par an, prélevés sur toute l’épargne : fonds en euros {{ fraisFondsEuros() }} %, unités de compte {{ fraisUc() }} %.</li>
+              <li>Rendements par an, avant frais : fonds en euros {{ tauxSaisis.rendementFondsEurosPct() }} %{{ h.dateTauxFondsEuros ? ' (taux de l’année)' : '' }}, unités de compte {{ tauxSaisis.rendementUcPct() }} %.</li>
+              <li>« Avec vos valeurs » : frais de gestion par an, prélevés sur toute l’épargne, de {{ tauxSaisis.fraisFondsEurosPct() }} % (fonds en euros) et {{ tauxSaisis.fraisUcPct() }} % (unités de compte), frais sur versement de {{ tauxSaisis.fraisVersementPct() }} %.</li>
+              <li data-test="nos-frais">« Avec les frais de Hi-Tech Bank » : frais de gestion par an de {{ taux(h.fraisFondsEurosPct) }} (fonds en euros) et {{ taux(gestion()!.fraisUcPct) }} (unités de compte), frais sur versement de {{ taux(h.fraisVersementPct) }}.</li>
               <li>Versements en début de mois ; {{ taux(h.fiscalite.tauxPrelevementsSociauxPct) }} de prélèvements sociaux retirés chaque année des intérêts du fonds en euros.</li>
               <li>Sortie : impôt de {{ taux(h.fiscalite.tauxForfaitairePct) }} sur les gains avant {{ h.fiscalite.ancienneteAns }} ans ; ensuite abattement de
                 {{ euros(h.fiscalite.abattementSeul) }} ({{ euros(h.fiscalite.abattementCouple) }} pour un couple marié ou pacsé), puis {{ taux(h.fiscalite.tauxReduitPct) }}

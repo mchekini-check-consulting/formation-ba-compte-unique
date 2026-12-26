@@ -61,7 +61,8 @@ export const SECTIONS: Section[] = [
       { cle: 'dureeMinAns', libelle: 'Durée minimum (ans)' },
       { cle: 'dureeMaxAns', libelle: 'Durée maximum (ans)' },
       { cle: 'rendementMaxPct', libelle: 'Rendement maximum (%)' },
-      { cle: 'fraisMaxPct', libelle: 'Frais maximum (%)' },
+      { cle: 'fraisMaxPct', libelle: 'Frais de gestion maximum (%)' },
+      { cle: 'fraisVersementMaxPct', libelle: 'Frais sur versement maximum (%)' },
     ],
   },
 ];
@@ -103,7 +104,8 @@ export const SECTIONS_PER: Section[] = [
       { cle: 'ageDepartDefaut', libelle: 'Âge de départ par défaut' },
       { cle: 'versementMax', libelle: 'Versement maximum (€)' },
       { cle: 'rendementMaxPct', libelle: 'Rendement maximum (%)' },
-      { cle: 'fraisMaxPct', libelle: 'Frais maximum (%)' },
+      { cle: 'fraisMaxPct', libelle: 'Frais de gestion maximum (%)' },
+      { cle: 'fraisVersementMaxPct', libelle: 'Frais sur versement maximum (%)' },
     ],
   },
 ];

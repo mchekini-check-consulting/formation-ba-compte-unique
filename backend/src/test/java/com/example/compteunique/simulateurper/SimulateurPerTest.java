@@ -49,7 +49,7 @@ class SimulateurPerTest {
 	static final ParametresSimulateurPer.Valeurs HYPOTHESES = new ParametresSimulateurPer.Valeurs(
 			LocalDate.of(2026, 1, 1), new BigDecimal("3.00"), new BigDecimal("4.00"), new BigDecimal("5.00"),
 			new BigDecimal("4.00"), "60=3.6;62=3.8;64=4.0;66=4.3;68=4.6;70=5.0;75=5.9", 18, 75, 62, 75, 64,
-			new BigDecimal("10000000"), new BigDecimal("8.00"), new BigDecimal("3.00"), false);
+			new BigDecimal("10000000"), new BigDecimal("8.00"), new BigDecimal("5.00"), new BigDecimal("5.00"), false);
 
 	/** Barème 2025 (revenus) : 0 / 11 % dès 11 601 € / 30 % dès 29 580 € / 41 % dès 84 578 € / 45 % dès 181 918 €. */
 	static final List<Tranche> BAREME = List.of(new Tranche(0, 0), new Tranche(11601, 11), new Tranche(29580, 30),
@@ -164,12 +164,26 @@ class SimulateurPerTest {
 					detailles, reports, decimal(revenuPro), conjoint, decimal(plafondConjoint), ageConjoint, tmi, precis,
 					decimal(revenu), precis ? BigDecimal.ONE : null, profil, profil == null ? new BigDecimal("100") : null,
 					new BigDecimal("2.50"), new BigDecimal(rendementUc), new BigDecimal("0.65"), new BigDecimal("0.50"),
-					sortie, decimal(partCapital), 11);
+					BigDecimal.ZERO, sortie, decimal(partCapital), 11);
 		}
 
 		private static BigDecimal decimal(String valeur) {
 			return valeur == null ? null : new BigDecimal(valeur);
 		}
+	}
+
+	private SimulateurPer.Resultat simuler(Demande d) {
+		return simulateur.simuler(d).avecVosValeurs();
+	}
+
+	/** Même saisie avec d'autres frais (gestion partout, versement) et un versement annuel. */
+	private static Demande avecFrais(Demande d, String gestion, String versement, String annuel) {
+		return new Demande(d.ageActuel(), d.ageDepart(), d.versementInitial(), d.versementMensuel(),
+				new BigDecimal(annuel), d.plafondAnnee(), d.plafondsDetailles(), d.reports(), d.revenuProfessionnel(),
+				d.utiliserPlafondConjoint(), d.plafondConjoint(), d.ageConjoint(), d.tmi(), d.modePrecis(),
+				d.revenuImposable(), d.parts(), d.profil(), d.partFondsEurosPct(), d.rendementFondsEurosPct(),
+				d.rendementUcPct(), new BigDecimal(gestion), new BigDecimal(gestion), new BigDecimal(versement),
+				d.sortie(), d.partCapitalPct(), d.tmiRetraite());
 	}
 
 	private static List<String> codes(SimulateurPer.Resultat r) {
@@ -179,7 +193,7 @@ class SimulateurPerTest {
 	@Test
 	@DisplayName("PER-27 sc. 1 : 5 000 € sous un plafond de 6 000 €, TMI 30 % → économie 1 500 €, effort réel 3 500 €")
 	void versementSousLePlafond() {
-		var r = simulateur.simuler(Saisie.de("5000", "6000", 30).demande());
+		var r = simuler(Saisie.de("5000", "6000", 30).demande());
 
 		assertThat(r.versementsCumules()).isEqualByComparingTo("5000");
 		assertThat(r.versementsDeduits()).isEqualByComparingTo("5000");
@@ -192,7 +206,7 @@ class SimulateurPerTest {
 	@Test
 	@DisplayName("PER-27 sc. 2 : 8 000 € pour un plafond de 6 000 € → 6 000 € déduits, 2 000 € non déduits, 1 800 €")
 	void versementAuDelaDuPlafond() {
-		var r = simulateur.simuler(Saisie.de("8000", "6000", 30).demande());
+		var r = simuler(Saisie.de("8000", "6000", 30).demande());
 
 		assertThat(r.versementsDeduits()).isEqualByComparingTo("6000");
 		assertThat(r.versementsNonDeduits()).isEqualByComparingTo("2000");
@@ -203,7 +217,7 @@ class SimulateurPerTest {
 	@Test
 	@DisplayName("PER-27 sc. 3 : à partir du 70e anniversaire, versements non déduits et sans économie, avec un message")
 	void soixanteDixAns() {
-		var r = simulateur.simuler(Saisie.de("0", "4710", 30).ages(68, 72).mensuel("100").demande());
+		var r = simuler(Saisie.de("0", "4710", 30).ages(68, 72).mensuel("100").demande());
 
 		assertThat(r.annees()).extracting(SimulateurPer.Annee::age).containsExactly(68, 69, 70, 71);
 		var a70 = r.annees().get(2);
@@ -218,7 +232,7 @@ class SimulateurPerTest {
 	@Test
 	@DisplayName("PER-27 sc. 4 : équilibré, départ dans 20 ans → part sécurisée de la grille, 50 % puis 60 % puis 80 %")
 	void securisationProgressive() {
-		var r = simulateur.simuler(Saisie.de("10000", "4710", 30).ages(44, 64).profil(ProfilGestion.EQUILIBRE)
+		var r = simuler(Saisie.de("10000", "4710", 30).ages(44, 64).profil(ProfilGestion.EQUILIBRE)
 				.demande());
 
 		assertThat(r.annees()).hasSize(20);
@@ -233,7 +247,7 @@ class SimulateurPerTest {
 	@Test
 	@DisplayName("PER-27 sc. 5 : TMI à 0 % → économie 0 € et message")
 	void tmiZero() {
-		var r = simulateur.simuler(Saisie.de("5000", "6000", 0).demande());
+		var r = simuler(Saisie.de("5000", "6000", 0).demande());
 
 		assertThat(r.economiesImpot()).isEqualByComparingTo("0");
 		assertThat(codes(r)).contains("TMI_ZERO");
@@ -246,7 +260,7 @@ class SimulateurPerTest {
 				.demande()))
 				.isInstanceOfSatisfying(SimulationRefusee.class, e -> assertThat(e.getChamps())
 						.containsEntry("ageDepart", "L'âge de départ doit être supérieur à votre âge actuel.")
-						.containsEntry("rendementUcPct", "Le rendement maximum est de 8 %."));
+						.containsEntry("rendementUcPct", "Le rendement doit être compris entre 0 et 8 %."));
 	}
 
 	@Test
@@ -265,19 +279,19 @@ class SimulateurPerTest {
 	@Test
 	@DisplayName("PER-28 sc. 1 : mode précis, 1 part, 40 000 €, 5 000 € versés → économie 1 500 € (tranche à 30 %)")
 	void modePrecisUneTranche() {
-		var r = simulateur.simuler(Saisie.de("5000", "6000", 30).precis("40000").demande());
+		var r = simuler(Saisie.de("5000", "6000", 30).precis("40000").demande());
 
 		assertThat(r.economiesImpot()).isEqualByComparingTo("1500");
 		// Recette 17/12/2026 : impôt avant et après le versement de la première année, écart = économie.
 		assertThat(r.impotPremiereAnnee().impotAvant()).isEqualByComparingTo(SimulateurPer.arrondi(FiscalitePer.impotBareme(40000, 1, BAREME)));
 		assertThat(r.impotPremiereAnnee().impotAvant().subtract(r.impotPremiereAnnee().impotApres())).isEqualByComparingTo("1500");
-		assertThat(simulateur.simuler(Saisie.de("5000", "6000", 30).demande()).impotPremiereAnnee()).isNull();
+		assertThat(simuler(Saisie.de("5000", "6000", 30).demande()).impotPremiereAnnee()).isNull();
 	}
 
 	@Test
 	@DisplayName("PER-28 sc. 2 : à cheval sur deux tranches → impôt avant − impôt après, moins de 1 500 €")
 	void modePrecisDeuxTranches() {
-		var r = simulateur.simuler(Saisie.de("5000", "6000", 30).precis("30000").demande());
+		var r = simuler(Saisie.de("5000", "6000", 30).precis("30000").demande());
 
 		double attendu = FiscalitePer.impotBareme(30000, 1, BAREME) - FiscalitePer.impotBareme(25000, 1, BAREME);
 		assertThat(r.economiesImpot()).isEqualByComparingTo(SimulateurPer.arrondi(attendu)).isLessThan(
@@ -291,7 +305,7 @@ class SimulateurPerTest {
 	@Test
 	@DisplayName("PER-28 sc. 3 : 7 000 € → 2026, puis 2023 et 2024 ; reste 1 000 € (2024, 2027) et 3 000 € (2025, 2028)")
 	void ordreImputation() {
-		var r = simulateur.simuler(Saisie.de("7000", "5000", 30).reports(REPORTS).demande());
+		var r = simuler(Saisie.de("7000", "5000", 30).reports(REPORTS).demande());
 
 		assertThat(r.versementsDeduits()).isEqualByComparingTo("7000");
 		assertThat(r.plafondsRestants()).containsExactly(new Plafond(2024, new BigDecimal("1000"), 2027),
@@ -302,7 +316,7 @@ class SimulateurPerTest {
 	@Test
 	@DisplayName("PER-28 sc. 4 : 3 000 € → alerte 1 000 € de plafond 2023 perdus, 2 000 € de 2026 jusqu'en 2031")
 	void plafondPerdu() {
-		var r = simulateur.simuler(Saisie.de("3000", "5000", 30).reports(REPORTS).demande());
+		var r = simuler(Saisie.de("3000", "5000", 30).reports(REPORTS).demande());
 
 		assertThat(r.messages()).contains(new Message("PLAFOND_PERDU",
 				"1 000 € de plafond 2023 seront perdus au 31/12/2026."));
@@ -312,11 +326,11 @@ class SimulateurPerTest {
 	@Test
 	@DisplayName("PER-28 sc. 5 : conjoint de 70 ans → message, son plafond n'est pas utilisé")
 	void conjointDeSoixanteDixAns() {
-		var r = simulateur.simuler(Saisie.de("8000", "6000", 30).conjoint("5000", 70).demande());
+		var r = simuler(Saisie.de("8000", "6000", 30).conjoint("5000", 70).demande());
 
 		assertThat(codes(r)).contains("CONJOINT_AGE_LIMITE");
 		assertThat(r.versementsNonDeduits()).isEqualByComparingTo("2000");
-		var jeune = simulateur.simuler(Saisie.de("8000", "6000", 30).conjoint("5000", 69).demande());
+		var jeune = simuler(Saisie.de("8000", "6000", 30).conjoint("5000", 69).demande());
 		assertThat(jeune.versementsDeduits()).isEqualByComparingTo("8000");
 	}
 
@@ -332,15 +346,15 @@ class SimulateurPerTest {
 	@Test
 	@DisplayName("Précision 1 : plafond total en un seul montant → cette année seulement ; ensuite revenu ou 10 % du PASS")
 	void plafondTotalCetteAnneeSeulement() {
-		var sansRevenu = simulateur.simuler(Saisie.de("0", "20000", 30).mensuel("1000").demande());
+		var sansRevenu = simuler(Saisie.de("0", "20000", 30).mensuel("1000").demande());
 		assertThat(sansRevenu.annees().getFirst().deduit()).isEqualByComparingTo("1000");
 		assertThat(sansRevenu.annees().get(1).deduit()).as("2027 : 10 % du PASS 2026, pas le reste de 19 000 €")
 				.isEqualByComparingTo("4806");
 
-		var avecRevenu = simulateur.simuler(Saisie.de("0", "20000", 30).mensuel("1000").revenuPro("100000").demande());
+		var avecRevenu = simuler(Saisie.de("0", "20000", 30).mensuel("1000").revenuPro("100000").demande());
 		assertThat(avecRevenu.annees().get(1).deduit()).isEqualByComparingTo("10000");
 
-		var detaille = simulateur.simuler(Saisie.de("0", "5000", 30).mensuel("1000").reports(List.of()).demande());
+		var detaille = simuler(Saisie.de("0", "5000", 30).mensuel("1000").reports(List.of()).demande());
 		assertThat(detaille.annees().get(1).deduit()).as("plafond 2026 détaillé : son reste de 4 000 € est reporté")
 				.isEqualByComparingTo("8806");
 	}
@@ -348,7 +362,7 @@ class SimulateurPerTest {
 	@Test
 	@DisplayName("Précisions 2 et 3 : plafonds non détaillés → lien, pas d'alerte ; reste de plafond 2026 → message")
 	void messagesDesPlafonds() {
-		var r = simulateur.simuler(Saisie.de("1000", "6000", 30).demande());
+		var r = simuler(Saisie.de("1000", "6000", 30).demande());
 
 		assertThat(r.messages()).contains(new Message("RESTE_ANNEE",
 				"Il vous reste jusqu'au 31/12/2026 pour utiliser votre plafond 2026."));
@@ -426,7 +440,7 @@ class SimulateurPerTest {
 	@Test
 	@DisplayName("Simulation complète : sortie mixte, rendement net annuel calculé, résultat cohérent")
 	void simulationComplete() {
-		var r = simulateur.simuler(Saisie.de("10000", "6000", 30).mensuel("200").profil(ProfilGestion.DYNAMIQUE)
+		var r = simuler(Saisie.de("10000", "6000", 30).mensuel("200").profil(ProfilGestion.DYNAMIQUE)
 				.sortie(TypeSortie.MIXTE, "50").demande());
 
 		assertThat(r.capital()).isGreaterThan(r.versementsCumules());
@@ -471,6 +485,88 @@ class SimulateurPerTest {
 		return new CalculPer.Projection(verseDeduit, verseNonDeduit, capitalDeduit, capitalNonDeduit, economies,
 				List.of(), List.of(), List.of(), 0,
 				List.<double[]>of(new double[] { 0, -(verseDeduit + verseNonDeduit) }));
+	}
+
+	@Test
+	@DisplayName("CU-708 : nos frais → deux résultats identiques, 0 € d'écart")
+	void memesFrais() {
+		var c = simulateur.simuler(Saisie.de("5000", "6000", 30).mensuel("100").demande());
+
+		assertThat(c.avecVosValeurs()).usingRecursiveComparison().withComparatorForType(BigDecimal::compareTo,
+				BigDecimal.class).isEqualTo(c.avecNosFrais());
+		assertThat(c.ecart()).isEqualByComparingTo("0");
+		assertThat(c.avecNosFrais().montantInvesti()).isEqualByComparingTo(c.avecNosFrais().versementsCumules());
+	}
+
+	@Test
+	@DisplayName("CU-708 : 3 % sur versement initial, mensuel et annuel ; déduction et plafond sur le montant versé")
+	void fraisDUneAutreBanque() {
+		var c = simulateur.simuler(avecFrais(Saisie.de("5000", "5500", 30).ages(62, 64).mensuel("100").demande(), "2",
+				"3", "1000"));
+		var r = c.avecVosValeurs();
+
+		// Décembre 2026 : 5 000 + 100 + 1 000 ; 2027 : 12 × 100 + 1 000.
+		assertThat(r.versementsCumules()).isEqualByComparingTo("8300");
+		assertThat(r.montantInvesti()).isEqualByComparingTo("8051");
+		assertThat(r.annees().getFirst().deduit()).as("plafond de 5 500 € sur 6 100 € versés").isEqualByComparingTo("5500");
+		assertThat(r.economiesImpot()).isEqualByComparingTo(c.avecNosFrais().economiesImpot());
+		assertThat(c.ecart()).isPositive()
+				.isEqualByComparingTo(c.avecNosFrais().capital().subtract(r.capital()));
+		assertThat(r.fraisEstimes()).as("frais sur versement compris").isGreaterThan(new BigDecimal("249"));
+	}
+
+	@Test
+	@DisplayName("CU-708 : sortie en capital, en rente et mixte → les deux résultats ont leur montant net")
+	void sortiesDesDeuxResultats() {
+		for (TypeSortie type : TypeSortie.values()) {
+			var c = simulateur.simuler(avecFrais(Saisie.de("20000", "6000", 30).sortie(type, "40").demande(), "2", "3", "0"));
+			if (type != TypeSortie.RENTE) {
+				assertThat(c.avecVosValeurs().sortie().capital().capitalNet()).isPositive()
+						.isLessThan(c.avecNosFrais().sortie().capital().capitalNet());
+			}
+			if (type != TypeSortie.CAPITAL) {
+				assertThat(c.avecVosValeurs().sortie().rente().renteNetteMensuelle()).isPositive()
+						.isLessThan(c.avecNosFrais().sortie().rente().renteNetteMensuelle());
+			}
+		}
+	}
+
+	@Test
+	@DisplayName("CU-708 : PER en perte, 10 000 € déduits, capital 9 500 €, TMI 11 % → impôt 1 045 € ; perte au prorata")
+	void contratEnPerte() {
+		var s = SimulateurPer.sortie(projection(10_000, 0, 9_500, 0, 0), TypeSortie.CAPITAL, 1, 0.11, 64, 0.04, FISCALITE,
+				12);
+		assertThat(s.capital().impotVersements()).isEqualByComparingTo("1045");
+		assertThat(s.capital().impotGains()).isEqualByComparingTo("0");
+		assertThat(s.capital().capitalNet()).isEqualByComparingTo("8455");
+
+		var avecNonDeduits = SimulateurPer.sortie(projection(6_000, 4_000, 5_700, 3_800, 0), TypeSortie.CAPITAL, 1, 0.11,
+				64, 0.04, FISCALITE, 12);
+		assertThat(avecNonDeduits.capital().impotVersements()).as("6 000 − 300 = 5 700 € imposés")
+				.isEqualByComparingTo("627");
+	}
+
+	@Test
+	@DisplayName("CU-708 : 5 % acceptés, 5,01 % refusés, pour les frais de gestion et sur versement")
+	void limitesDesFrais() {
+		Demande d = Saisie.de("5000", "6000", 30).demande();
+		assertThat(simuler(avecFrais(d, "5", "5", "0")).capital()).isPositive();
+		var trop = avecFrais(d, "5.01", "5.01", "0");
+		String message = "Les frais doivent être compris entre 0 et 5 %.";
+		assertThatThrownBy(() -> simulateur.simuler(trop)).isInstanceOfSatisfying(SimulationRefusee.class,
+				e -> assertThat(e.getChamps()).containsOnly(Map.entry("fraisFondsEurosPct", message),
+						Map.entry("fraisUcPct", message), Map.entry("fraisVersementPct", message)));
+	}
+
+	@Test
+	@DisplayName("CU-708 : estimation de la souscription = nos frais et nos hypothèses, à l'âge réel")
+	void estimation() {
+		var c = simulateur.simuler(Saisie.de("5000", "6000", 30).mensuel("100").profil(ProfilGestion.EQUILIBRE).demande());
+
+		assertThat(simulateur.estimer(40, 64, new BigDecimal("5000"), new BigDecimal("100"), null,
+				ProfilGestion.EQUILIBRE)).isEqualByComparingTo(c.avecNosFrais().capital());
+		assertThatThrownBy(() -> simulateur.estimer(64, 64, BigDecimal.TEN, null, null, ProfilGestion.EQUILIBRE))
+				.isInstanceOf(SimulationRefusee.class);
 	}
 
 }

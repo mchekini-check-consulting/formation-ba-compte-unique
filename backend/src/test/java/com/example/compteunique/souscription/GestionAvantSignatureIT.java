@@ -69,19 +69,24 @@ import com.example.compteunique.ordres.OrdresService;
 import com.example.compteunique.profil.ProfilClientService;
 import com.example.compteunique.profil.ProfilKyc;
 import com.example.compteunique.profil.Reponses;
+import com.example.compteunique.simulateurav.CalculAssuranceVie.Frequence;
+import com.example.compteunique.simulateurav.SimulateurAssuranceVie;
+import com.example.compteunique.simulateurper.SimulateurPer;
 import com.example.compteunique.souscription.GestionAvantSignature.DemandeGestion;
 import com.example.compteunique.souscription.GestionRefusee.EtapeACorriger;
 import com.example.compteunique.souscription.SouscriptionService.DemandeVersement;
 import com.example.compteunique.souscription.SouscriptionService.Etape;
 import com.example.compteunique.souscription.SouscriptionService.Etat;
 import com.example.compteunique.souscription.SouscriptionService.VersionsVues;
+import com.example.compteunique.tarifs.TauxDuContrat;
 import com.example.compteunique.tarifs.TypeFrais;
 import com.example.compteunique.versement.RemboursementVersements;
 
 // SOU-02 (CU-528) contre un vrai PostgreSQL : migration V69 conforme aux entités ; contrat créé dans le mode choisi avant
 // la signature, ordres du premier versement, dernière répartition validée ; refus à la signature avec leur message, sans
 // contrat, débit ni ordre. Modules Gestion, Catalogue, Ordres et Conformité réels ; SMS, profil et sanctions simulés.
-@SpringBootTest(properties = { "FONCTIONNALITE_REPARTITION_GESTION_LIBRE=true" })
+@SpringBootTest(properties = { "FONCTIONNALITE_REPARTITION_GESTION_LIBRE=true",
+		"app.fonctionnalites.simulateur-av=true", "app.fonctionnalites.simulateur-per=true" })
 @Testcontainers
 class GestionAvantSignatureIT {
 
@@ -115,6 +120,10 @@ class GestionAvantSignatureIT {
 	private CompteRepository comptesEnBase;
 	@Autowired
 	private JdbcTemplate sql;
+	@Autowired
+	private SimulateurAssuranceVie simulateurAv;
+	@Autowired
+	private TauxDuContrat taux;
 
 	@MockitoBean
 	private CompteService comptes;
@@ -235,6 +244,44 @@ class GestionAvantSignatureIT {
 		assertThat(compter("select count(*) from gestion.reequilibrage where numero_contrat = ?", contrat)).isZero();
 		assertThat(compter("select count(*) from ordres.ordre where numero_contrat = ? and type <> 'VERSEMENT'", contrat))
 				.isZero();
+	}
+
+	/** CU-708 : simulation avec les frais d'une autre banque, puis souscription : estimation et contrat avec nos frais. */
+	@ParameterizedTest
+	@EnumSource(Produit.class)
+	void fraisSimulesJamaisReprisDansLeContrat(Produit produit) {
+		BigDecimal quatre = new BigDecimal("4");
+		BigDecimal initial = new BigDecimal("10000");
+		BigDecimal cent = new BigDecimal("100");
+		if (produit == Produit.AV) {
+			var c = simulateurAv.simuler(new SimulateurAssuranceVie.Demande(initial, cent, Frequence.MENSUELLE, 8,
+					ProfilGestion.EQUILIBRE, null, new BigDecimal("2.90"), quatre, quatre, quatre, quatre, false));
+			assertThat(c.avecVosValeurs().capital()).isLessThan(c.avecNosFrais().capital());
+			var estimation = routes.estimation(JETON, "av",
+					new EstimationSimulation.Demande(initial, cent, Frequence.MENSUELLE, 8, null, null, null));
+			assertThat(estimation.capital()).isEqualByComparingTo("22800").isEqualByComparingTo(c.avecNosFrais().capital());
+			assertThat(estimation.profil()).isEqualTo(ProfilGestion.EQUILIBRE);
+		} else {
+			assertThat(routes.estimation(JETON, "per",
+					new EstimationSimulation.Demande(initial, null, null, null, cent, null, 64)).capital())
+					.isGreaterThan(initial);
+			assertThatThrownBy(() -> routes.estimation(JETON, "per",
+					new EstimationSimulation.Demande(initial, null, null, null, cent, null, 30)))
+					.as("âge de départ déjà atteint").isInstanceOf(SimulateurPer.SimulationRefusee.class);
+		}
+		verser(produit, "10000");
+		choisir(produit, ModeGestion.PILOTEE, ProfilGestion.EQUILIBRE, null);
+
+		Etat signee = signer(produit);
+
+		String contrat = signee.numeroContrat();
+		assertThat(compter("select sum(montant) from ordres.ordre where numero_contrat = ?", contrat))
+				.as("tout le versement est investi").isEqualTo(10_000);
+		assertThat(signee.frais()).isNotEmpty().allSatisfy(f -> {
+			assertThat(f.tauxPct()).isLessThan(BigDecimal.ONE);
+			assertThat(taux.taux(contrat, f.type())).hasValueSatisfying(
+					t -> assertThat(t).isEqualByComparingTo(f.tauxPct()));
+		});
 	}
 
 	@ParameterizedTest
