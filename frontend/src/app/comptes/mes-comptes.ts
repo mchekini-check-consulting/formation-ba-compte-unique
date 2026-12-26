@@ -96,7 +96,7 @@ const COULEURS: Partial<Record<TypeProduit, string>> = { COMPTE_COURANT: 'blue',
     li { display: grid; min-width: 0; scroll-margin-top: 90px; }
     .card h2 { margin: 0; font-size: 20px; letter-spacing: -.01em; }
     .reference { overflow-wrap: anywhere; }
-    .card .body .montant { color: var(--navy); font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .card .body .montant { color: var(--navy); font-size: clamp(18px, 6vw, 24px); overflow-wrap: anywhere; font-weight: 800; font-variant-numeric: tabular-nums; }
     .card .body .indisponible, .indisponible { font-weight: 700; color: var(--muted); }
   `,
 })

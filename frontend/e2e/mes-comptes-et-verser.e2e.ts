@@ -44,6 +44,16 @@ async function simuler(page: Page, modif: Partial<Serveur> = {}, connectee = tru
 
 const el = (page: Page, nom: string) => page.locator(`[data-test="${nom}"]`);
 
+// La police dépend de l'appareil : avec une police large, un grand montant ne doit pas sortir de sa carte.
+test('CU-709 : 320 px et police large : les grands montants tiennent dans leur carte', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await simuler(page, { comptes: { status: 200, json: { livretAIndisponible: false, contratsIndisponibles: false, cartes: [COURANT, contrat('AV', 'AV-TEST-00000001', { montant: 1_234_567.89 })] } } });
+  await page.goto('/comptes');
+  await expect(page.locator('.card.compte')).toHaveCount(2, { timeout: 30_000 });
+  await page.addStyleTag({ content: '.espace, .espace * { font-family: Verdana, "DejaVu Sans", sans-serif !important; }' });
+  expect(await page.locator('.card.compte').evaluateAll((cartes) => cartes.map((c) => c.scrollWidth - c.clientWidth))).toEqual([0, 0]);
+});
+
 for (const largeur of [320, 768, 1280]) {
   test.describe(`${largeur} px`, () => {
     test.beforeEach(({ page }) => page.setViewportSize({ width: largeur, height: 800 }));
