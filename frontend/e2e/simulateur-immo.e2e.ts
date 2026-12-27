@@ -43,6 +43,8 @@ async function ouvrir(page: Page, connectee: boolean) {
 async function remplirAuClavier(page: Page) {
   await page.locator('[data-test="type-bien"]').focus();
   await page.keyboard.press('ArrowDown');
+  // Le département apparaît après ce choix : tapé trop vite, Tab le sauterait et toute la saisie serait décalée d'un champ.
+  await expect(page.locator('[data-test="departement"]')).toBeVisible();
   await page.keyboard.press('Tab');
   await page.keyboard.press('ArrowDown');
   // Département, prix, travaux, frais d'agence ; puis premier achat (non), bouton du notaire, apport, durée.

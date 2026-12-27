@@ -36,7 +36,7 @@ import { Compte, formaterDate, soldeAffichable } from './comptes';
     .msg { margin-top: 22px; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .14); border-radius: 16px; padding: 14px 16px; font-size: 14.5px; line-height: 1.55; color: #e6eefb; }
     @media (max-width: 980px) {
       .acct { padding: 26px 22px; }
-      .solde { font-size: 44px; }
+      .solde { font-size: var(--taille-solde, 44px); }
     }
   `,
 })

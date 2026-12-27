@@ -74,7 +74,11 @@ public class DocumentImmobilierController {
 	@GetMapping("/fichiers/{fichier}")
 	public ResponseEntity<byte[]> telecharger(@CookieValue(name = COOKIE, required = false) String jetonSession,
 			@PathVariable long id, @PathVariable long fichier) {
-		Telechargement t = documents.telecharger(jetonSession, id, fichier);
+		return reponse(documents.telecharger(jetonSession, id, fichier));
+	}
+
+	/** Partagé avec les justificatifs de virement (CU-707). */
+	public static ResponseEntity<byte[]> reponse(Telechargement t) {
 		return ResponseEntity.ok().contentType(t.format().type)
 				.header(HttpHeaders.CONTENT_DISPOSITION,
 						ContentDisposition.attachment().filename(t.nom(), StandardCharsets.UTF_8).build().toString())

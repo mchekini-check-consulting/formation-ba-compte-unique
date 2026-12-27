@@ -66,12 +66,15 @@ class VirementServiceTest {
 	private final Beneficiaire beneficiaire = mock(Beneficiaire.class);
 	private final Compte compte = new Compte(3L, CLIENTE, Iban.de("99000000001"), 7L, MAINTENANT.minusDays(30));
 
-	private VirementService service(boolean ibanDeTestAcceptes, long plafond) {
+	private final SeuilsVirement seuils = mock(SeuilsVirement.class);
+	private final DemandeVirementRepository demandes = mock(DemandeVirementRepository.class);
+
+	private VirementService service(boolean ibanDeTestAcceptes) {
 		return new VirementService(compteService, comptes, dossiers, mouvements, virements, beneficiaires, codes,
-				ibanDeTestAcceptes, plafond, HORLOGE);
+				ibanDeTestAcceptes, seuils, demandes, HORLOGE);
 	}
 
-	private final VirementService service = service(true, 0);
+	private final VirementService service = service(true);
 
 	@BeforeEach
 	void clienteAvecSoldeEtBeneficiaireAncien() {
@@ -157,11 +160,99 @@ class VirementServiceTest {
 		assertEquals(100_000L, compte.getSoldeCentimes());
 	}
 
+	// CU-707 : gros virements, règle des seuils dans SeuilsVirementTest.
+
+	private static final SeuilAtteint ATTEINT = new SeuilAtteint(HttpStatus.CONFLICT, SeuilAtteint.Seuil.JOUR, 1_800_000,
+			1_000_000, true);
+
+	private DemandeVirement demandeAutorisee() {
+		DemandeVirement demande = new DemandeVirement(UUID.randomUUID(),
+				new VirementService.Saisie(compte, beneficiaire, 90_000, "Voiture"), "Achat", ATTEINT, "Conseiller", MAINTENANT,
+				MAINTENANT);
+		ReflectionTestUtils.setField(demande, "id", 31L);
+		demande.decider(true, "Vu", MAINTENANT);
+		when(demandes.verrouiller(31L)).thenReturn(Optional.of(demande));
+		when(virements.demandeDe(21L, 5L)).thenReturn(Optional.of(31L));
+		Virement virement = Virement.autorise(demande, 5L, beneficiaire, CodesSms.hacher(CODE), MAINTENANT);
+		ReflectionTestUtils.setField(virement, "id", 21L);
+		when(virements.verrouiller(21L, 5L)).thenReturn(Optional.of(virement));
+		return demande;
+	}
+
 	@Test
-	void critere5_unMontantSuperieurAuPlafondEstRefuseEtSansPlafondIlPasse() {
-		refus(HttpStatus.UNPROCESSABLE_CONTENT, "Montant supérieur au plafond de virement",
-				() -> service(true, 50_000).preparer(JETON, 8L, "500,01", "Loyer"));
-		assertEquals(50_001L, service.preparer(JETON, 8L, "500,01", "Loyer").montantCentimes());
+	void cu707_unSeuilAtteintALaPreparationNEnvoieAucunCode() {
+		when(seuils.atteint(5L, 60_000, MAINTENANT, HttpStatus.UNPROCESSABLE_CONTENT, false)).thenReturn(Optional.of(ATTEINT));
+
+		assertThrows(SeuilAtteint.class, () -> service.preparer(JETON, 8L, "600", "Loyer"));
+		verify(codes, never()).envoyer(any(), any());
+		verify(virements, never()).save(any());
+	}
+
+	@Test
+	void cu707_laLimiteDe500EurosEtLeSoldePassentAvantLesSeuils() {
+		when(seuils.atteint(any(), org.mockito.ArgumentMatchers.anyLong(), any(), any(),
+				org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(Optional.of(ATTEINT));
+		refus(HttpStatus.UNPROCESSABLE_CONTENT, "Solde insuffisant", () -> service.preparer(JETON, 8L, "22900", "Voiture"));
+		when(beneficiaire.getAjouteLe()).thenReturn(MAINTENANT.minusHours(23));
+		refus(HttpStatus.UNPROCESSABLE_CONTENT, VirementService.PREMIER_VIREMENT,
+				() -> service.preparer(JETON, 8L, "22900", "Voiture"));
+	}
+
+	@Test
+	void cu707_unSeuilAtteintALaSignatureAnnuleLeVirementSansDebit() {
+		Virement virement = virementEnAttente(90_000, MAINTENANT, 0);
+		when(seuils.atteint(5L, 90_000, MAINTENANT, HttpStatus.CONFLICT, true)).thenReturn(Optional.of(ATTEINT));
+
+		assertThrows(SeuilAtteint.class, () -> service.signer(JETON, 21L, CODE));
+		assertEquals(Virement.ANNULE, virement.getStatut());
+		assertEquals(100_000L, compte.getSoldeCentimes());
+	}
+
+	@Test
+	void cu707_unVirementAutoriseEstSigneUneSeuleFoisSansRecalculerLesSeuils() {
+		DemandeVirement demande = demandeAutorisee();
+
+		assertEquals(10_000L, service.signer(JETON, 21L, CODE).soldeCentimes());
+		assertEquals(DemandeVirement.Statut.EXECUTE, demande.getStatut());
+		verify(seuils, never()).atteint(any(), org.mockito.ArgumentMatchers.anyLong(), any(), any(),
+				org.mockito.ArgumentMatchers.anyBoolean());
+		refus(HttpStatus.CONFLICT, VirementService.DEMANDE_NON_AUTORISEE, () -> service.preparerAutorise(compte, demande));
+	}
+
+	@Test
+	void cu707_beneficiaireSupprimeOuDemandeAnnuleeAvantLaSignature_rienNEstDebite() {
+		demandeAutorisee();
+		when(beneficiaires.actif(CLIENTE, 8L)).thenThrow(new DemandeRefusee(HttpStatus.NOT_FOUND, "Bénéficiaire introuvable"));
+		refus(HttpStatus.NOT_FOUND, "Bénéficiaire introuvable", () -> service.signer(JETON, 21L, CODE));
+
+		demandeAutorisee().annuler(MAINTENANT);
+		refus(HttpStatus.CONFLICT, VirementService.DEMANDE_NON_AUTORISEE, () -> service.signer(JETON, 21L, CODE));
+		assertEquals(100_000L, compte.getSoldeCentimes());
+	}
+
+	@Test
+	void cu707_troisCodesFauxGardentLAutorisationEtBloquentLesCodes30Minutes() {
+		DemandeVirement demande = demandeAutorisee();
+		refus(HttpStatus.BAD_REQUEST, "Code incorrect", () -> service.signer(JETON, 21L, "000000"));
+
+		// Un nouveau code ne remet pas les essais à zéro.
+		when(virements.findByDemandeIdAndStatut(31L, Virement.EN_ATTENTE_SIGNATURE)).thenReturn(java.util.List.of());
+		service.preparerAutorise(compte, demande);
+		refus(HttpStatus.BAD_REQUEST, "Code incorrect", () -> service.signer(JETON, 21L, "000000"));
+		refus(HttpStatus.BAD_REQUEST, VirementService.CODES_BLOQUES, () -> service.signer(JETON, 21L, "000000"));
+
+		assertEquals(DemandeVirement.Statut.AUTORISE, demande.getStatut());
+		refus(HttpStatus.CONFLICT, "Trois codes incorrects : vous pourrez demander un nouveau code à 10 h 30.",
+				() -> service.preparerAutorise(compte, demande));
+		assertThat(demande.codesBloques(MAINTENANT.plusMinutes(30))).isFalse();
+	}
+
+	@Test
+	void cu707_unVirementFictifNePeutPasEtreRecredite() {
+		Virement fictif = Virement.fictif(5L, beneficiaire, 100, MAINTENANT);
+		when(virements.verrouiller(22L)).thenReturn(Optional.of(fictif));
+		refus(HttpStatus.CONFLICT, VirementService.NON_EXECUTE, () -> service.refuserParBanque(22L, "x"));
+		assertEquals(100_000L, compte.getSoldeCentimes());
 	}
 
 	@Test
@@ -415,7 +506,7 @@ class VirementServiceTest {
 	@Test
 	void critere17_enProductionUnIbanDeTestEstRefuse() {
 		refus(HttpStatus.UNPROCESSABLE_CONTENT, "Ce compte n’a pas pu être trouvé. Vérifiez l’IBAN.",
-				() -> service(false, 0).preparer(JETON, 8L, "10", "Loyer"));
+				() -> service(false).preparer(JETON, 8L, "10", "Loyer"));
 		verify(codes, never()).envoyer(any(), any());
 	}
 

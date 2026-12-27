@@ -22,7 +22,7 @@ public class FichierDocument {
 	public enum Format {
 		PDF(MediaType.APPLICATION_PDF, "pdf"), PNG(MediaType.IMAGE_PNG, "png"), JPEG(MediaType.IMAGE_JPEG, "jpg");
 
-		final MediaType type;
+		public final MediaType type;
 		final String extension;
 
 		Format(MediaType type, String extension) {
@@ -61,7 +61,7 @@ public class FichierDocument {
 	}
 
 	/** Contenu reçu et contrôlé, puis chiffré ; taille : celle du fichier déposé. */
-	record Chiffre(Format format, int taille, int versionCle, byte[] nom, byte[] contenu) {
+	public record Chiffre(Format format, int taille, int versionCle, byte[] nom, byte[] contenu) {
 	}
 
 	FichierDocument(Long documentId, Chiffre c, OffsetDateTime deposeLe) {

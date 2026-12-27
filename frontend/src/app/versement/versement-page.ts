@@ -62,7 +62,9 @@ type Etat = { lu: false } | { lu: true; erreur: boolean; compte: Compte | null }
   `,
   styles: `
     .feature.versement { align-items: start; }
-    .colonne { min-width: 0; }
+    .colonne, app-carte-compte { min-width: 0; }
+    /* Un grand solde tient dans la carte dès 320 px ; 44 px, comme ailleurs, à partir de 467 px. */
+    app-carte-compte { --taille-solde: clamp(20px, 15vw - 26px, 44px); }
   `,
 })
 export class VersementPage {
@@ -103,7 +105,9 @@ export class VersementPage {
       error: (erreur: HttpErrorResponse) => {
         // 401 : retour à la connexion par l'intercepteur sessionFermee (CU-169).
         if (erreur.status !== 401) {
-          this.etat.set({ lu: true, erreur: true, compte: null });
+          // Relecture en échec : la carte dit que le solde est indisponible ; le formulaire et son message restent.
+          const compte = this.compte();
+          this.etat.set(compte ? { lu: true, erreur: false, compte: { ...compte, soldeCentimes: null } } : { lu: true, erreur: true, compte: null });
         }
       },
     });

@@ -1,13 +1,10 @@
 package com.example.compteunique.credit;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -24,7 +21,6 @@ import org.springframework.web.multipart.MultipartFile;
 import com.example.compteunique.alertes.AlertesEquipe;
 import com.example.compteunique.compte.Compte;
 import com.example.compteunique.credit.AccesDocument.Acces;
-import com.example.compteunique.credit.Antivirus.Resultat;
 import com.example.compteunique.credit.DocumentImmobilier.Etat;
 import com.example.compteunique.credit.DocumentImmobilier.TypeDocument;
 import com.example.compteunique.credit.DocumentRefuse.Refus;
@@ -50,14 +46,13 @@ public class DocumentsImmobiliers {
 
 	static final String PLUS_UTILE = "Ce document n'est plus utile pour votre dossier. Vous pouvez le supprimer.";
 
-	private static final int NOM_MAX = 150;
 	private static final DateTimeFormatter JOUR = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
 	private final DossiersImmobiliers acces;
 	private final SituationsDeclarees situations;
 	private final DocumentsDemandes demandes;
 	private final Stockage stockage;
-	private final ControleFichier controle;
+	private final FichiersProteges fichiersProteges;
 	private final Protection protection;
 	private final TraceDocuments trace;
 	private final AlertesEquipe alertes;
@@ -71,7 +66,7 @@ public class DocumentsImmobiliers {
 		this.situations = situations;
 		this.demandes = demandes;
 		this.stockage = stockage;
-		this.controle = controle;
+		this.fichiersProteges = new FichiersProteges(controle, protection);
 		this.protection = protection;
 		this.trace = trace;
 		this.alertes = alertes;
@@ -88,10 +83,10 @@ public class DocumentsImmobiliers {
 	@Component
 	static class Protection {
 
-		private final ChiffrementDocuments chiffrement;
-		private final Antivirus antivirus;
+		final ChiffrementDocuments chiffrement;
+		final Antivirus antivirus;
 		private final Long limiteTotaleMo;
-		private final boolean outilsTest;
+		final boolean outilsTest;
 
 		Protection(ChiffrementDocuments chiffrement, ObjectProvider<Antivirus> antivirus,
 				@Value("${app.documents.limite-totale-mo:}") Long limiteTotaleMo,
@@ -211,11 +206,9 @@ public class DocumentsImmobiliers {
 			DocumentImmobilier document = stockage.documents().findById(p.documentId())
 					.orElseThrow(() -> new DocumentRefuse(Refus.INTROUVABLE));
 			String contexte = contexte(id, document.getType(), document.getReference());
-			ChiffrementDocuments chiffrement = protection.chiffrement;
-			byte[] contenu = chiffrement.dechiffrer(f.getVersionCle(), contexte + ":contenu", f.getContenu());
-			String nom = texte(chiffrement.dechiffrer(f.getVersionCle(), contexte + ":nom", f.getNom()));
+			Telechargement lu = fichiersProteges.lire(contexte, f.getFormat(), f.getVersionCle(), f.getNom(), f.getContenu());
 			trace.reussi(Acces.TELECHARGEMENT, id, p.type());
-			return new Telechargement(avecExtension(nom, f.getFormat()), f.getFormat(), contenu);
+			return lu;
 		});
 	}
 
@@ -345,34 +338,7 @@ public class DocumentsImmobiliers {
 	}
 
 	private Chiffre preparer(Compte compte, long id, Cle cle, List<MultipartFile> envoi) {
-		if (envoi == null || envoi.size() != 1) {
-			throw new DocumentRefuse(Refus.UN_SEUL_FICHIER);
-		}
-		MultipartFile fichier = envoi.get(0);
-		if (fichier.getSize() > ControleFichier.TAILLE_MAX) {
-			throw new DocumentRefuse(Refus.TROP_LOURD);
-		}
-		String nom = nettoyer(fichier.getOriginalFilename());
-		byte[] contenu = octets(fichier);
-		Format format = controle.controler(nom, contenu);
-		Resultat resultat = antivirus(compte, contenu);
-		if (resultat != Resultat.AUCUN_VIRUS) {
-			throw new DocumentRefuse(resultat == Resultat.VIRUS_TROUVE ? Refus.VIRUS : Refus.ANTIVIRUS_INDISPONIBLE);
-		}
-		ChiffrementDocuments chiffrement = protection.chiffrement;
-		int version = chiffrement.version();
-		String contexte = contexte(id, cle.type(), cle.reference());
-		return new Chiffre(format, contenu.length, version,
-				chiffrement.chiffrer(version, contexte + ":nom", nom.getBytes(StandardCharsets.UTF_8)),
-				chiffrement.chiffrer(version, contexte + ":contenu", contenu));
-	}
-
-	private Resultat antivirus(Compte compte, byte[] contenu) {
-		try {
-			return protection.antivirus.controler(compte.getCustomerId(), contenu);
-		} catch (RuntimeException panne) {
-			return Resultat.INDISPONIBLE;
-		}
+		return fichiersProteges.preparer(compte.getCustomerId(), contexte(id, cle.type(), cle.reference()), envoi);
 	}
 
 	/** Les anciens fichiers d'un document « À remplacer » partent avec l'arrivée du nouveau, et ne comptent plus dans la place. */
@@ -477,8 +443,8 @@ public class DocumentsImmobiliers {
 
 	private String nom(long dossierId, DocumentImmobilier document, FichierDocumentRepository.Resume f) {
 		try {
-			return avecExtension(texte(protection.chiffrement.dechiffrer(f.versionCle(),
-					contexte(dossierId, document.getType(), document.getReference()) + ":nom", f.nom())), f.format());
+			return fichiersProteges.nom(contexte(dossierId, document.getType(), document.getReference()), f.format(),
+					f.versionCle(), f.nom());
 		} catch (DocumentRefuse illisible) {
 			return null;
 		}
@@ -486,31 +452,6 @@ public class DocumentsImmobiliers {
 
 	private static String contexte(long dossierId, TypeDocument type, long reference) {
 		return dossierId + ":" + Cle.ecrire(type, reference);
-	}
-
-	private static String texte(byte[] octets) {
-		return new String(octets, StandardCharsets.UTF_8);
-	}
-
-	/** Sans dossier du poste ni caractère invisible ; la fin du nom est gardée. */
-	private static String nettoyer(String nom) {
-		String propre = (nom == null ? "" : nom).replaceAll(".*[/\\\\]", "").replaceAll("[\\p{Cntrl}\\p{Cf}]", "").strip();
-		return propre.length() <= NOM_MAX ? propre : propre.substring(propre.length() - NOM_MAX);
-	}
-
-	/** Une photo nommée .png qui est en réalité un JPEG est rendue en .jpg. */
-	private static String avecExtension(String nom, Format format) {
-		String fin = nom.substring(nom.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
-		return fin.equals(format.extension) || format == Format.JPEG && "jpeg".equals(fin) ? nom
-				: nom.substring(0, nom.lastIndexOf('.') + 1) + format.extension;
-	}
-
-	private static byte[] octets(MultipartFile fichier) {
-		try {
-			return fichier.getBytes();
-		} catch (IOException e) {
-			throw new DocumentRefuse(Refus.ABIME);
-		}
 	}
 
 	private OffsetDateTime maintenant() {

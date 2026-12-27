@@ -18,7 +18,7 @@ import org.apache.pdfbox.pdmodel.encryption.AccessPermission;
 import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 
 /** CU-604 : fichiers fictifs, fabriqués par les tests. */
-final class FichiersFictifs {
+public final class FichiersFictifs {
 
 	private FichiersFictifs() {
 	}
@@ -44,7 +44,7 @@ final class FichiersFictifs {
 		}
 	}
 
-	static byte[] pdf() {
+	public static byte[] pdf() {
 		return pdf(1, null, CompressParameters.DEFAULT_COMPRESSION);
 	}
 

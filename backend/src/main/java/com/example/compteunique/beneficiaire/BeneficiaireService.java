@@ -3,6 +3,7 @@ package com.example.compteunique.beneficiaire;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -181,10 +182,17 @@ public class BeneficiaireService {
 	}
 
 	/** CU-147 : bénéficiaire actif de la cliente, sinon « Bénéficiaire introuvable » (autre cliente, supprimé). */
-	@Transactional(readOnly = true)
+	// Un refus n'annule pas l'opération appelante : la signature d'un virement autorisé doit enregistrer son annulation (CU-707).
+	@Transactional(readOnly = true, noRollbackFor = DemandeRefusee.class)
 	public Beneficiaire actif(UUID customerId, Long id) {
 		return beneficiaires.findByIdAndCustomerIdAndStatut(id, customerId, Beneficiaire.ACTIF)
 				.orElseThrow(() -> new DemandeRefusee(HttpStatus.NOT_FOUND, BENEFICIAIRE_INTROUVABLE));
+	}
+
+	/** CU-707, recette : bénéficiaire d'un virement passé fictif. */
+	@Transactional(readOnly = true)
+	public Optional<Beneficiaire> premierActif(UUID customerId) {
+		return beneficiaires.findFirstByCustomerIdAndStatutOrderById(customerId, Beneficiaire.ACTIF);
 	}
 
 	private void controlerDoublonEtMaximum(UUID customerId, String iban) {

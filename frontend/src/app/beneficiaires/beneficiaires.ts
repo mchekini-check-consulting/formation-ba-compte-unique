@@ -34,7 +34,8 @@ export interface Refus {
 
 /** Message d'un refus du backend, ou défaut si l'appel n'a pas abouti (réseau, erreur imprévue). */
 export function refusDe(erreur: HttpErrorResponse, defaut: string): Refus {
-  const texte: unknown = erreur.error?.message;
+  // Statut 0 : pas de réponse du serveur ; error porte alors le message technique du navigateur (« Failed to fetch »).
+  const texte: unknown = erreur.status === 0 ? null : erreur.error?.message;
   return typeof texte === 'string'
     ? { texte, termine: erreur.error?.termine === true }
     : { texte: defaut, termine: false };

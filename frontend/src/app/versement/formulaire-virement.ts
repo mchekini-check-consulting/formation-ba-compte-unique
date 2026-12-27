@@ -1,32 +1,38 @@
 import { ErreurChamp } from '../pedagogie/erreur-champ';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, computed, inject, output, signal } from '@angular/core';
+import { Component, ElementRef, Injector, OnInit, afterNextRender, computed, inject, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Beneficiaire, BeneficiairesService, refusDe } from '../beneficiaires/beneficiaires';
 import { formaterSolde } from '../comptes/comptes';
 import { montantEnCentimes } from './virements-test';
-import { Recapitulatif, VirementsService } from './virements';
+import { DemandeAccord } from './demande-accord';
+import { DemandesConseiller } from './demandes-conseiller';
+import { DemandeVirement, Recapitulatif, SeuilAtteint, VirementsService } from './virements';
 
 /** Lot 7 : champ = id du champ concerné ; le message d'erreur s'affiche alors juste sous lui (composant commun). */
 type Message = { texte: string; erreur: boolean; champ?: string };
 type Liste = { lue: false } | { lue: true; erreur: boolean; beneficiaires: Beneficiaire[] };
 
 const INDISPONIBLE = 'Le virement est momentanément indisponible. Veuillez réessayer plus tard.';
+const CONNEXION_COUPEE =
+  'La connexion a été coupée. Votre virement est peut-être déjà parti : vérifiez l’historique de vos mouvements avant de recommencer.';
 const LIBELLE_MAX = 140;
 
 // CU-147 (US-21) : « Faire un virement » vers un de mes bénéficiaires (CU-146), sur la page Virement.
 // 1. Choix d'un bénéficiaire de la liste : son nom et son IBAN masqué sont affichés, jamais ressaisis (critère 2).
 // 2. Montant et libellé ; contrôles immédiats (montant, libellé), puis ceux du backend (solde, premier virement...).
+// CU-707 : un seuil est atteint -> motif et justificatif pour le conseiller (DemandeAccord), sans code SMS ; les demandes
+//    et la signature d'un virement autorisé sont sous le formulaire (DemandesConseiller).
 // 3. Récapitulatif et code reçu par SMS : le virement n'est exécuté qu'avec le bon code (critères 9 à 12).
 @Component({
   selector: 'app-formulaire-virement',
-  imports: [RouterLink, ErreurChamp],
+  imports: [RouterLink, ErreurChamp, DemandeAccord, DemandesConseiller],
   template: `
     <section class="virement" aria-label="Virement vers un bénéficiaire">
       <h3>Virement vers un bénéficiaire</h3>
       @if (message(); as m) {
         @if (!m.champ) {
-          <p class="message" [class.ko]="m.erreur" [attr.role]="m.erreur ? 'alert' : 'status'">{{ m.texte }}</p>
+          <p class="message" tabindex="-1" [class.ko]="m.erreur" [attr.role]="m.erreur ? 'alert' : 'status'">{{ m.texte }}</p>
         }
       }
       @if (liste(); as l) {
@@ -38,6 +44,8 @@ const LIBELLE_MAX = 140;
           <p class="vide">
             Aucun bénéficiaire enregistré. <a routerLink="/beneficiaires">Ajoutez un bénéficiaire</a> pour lui faire un virement.
           </p>
+        } @else if (accord(); as a) {
+          <app-demande-accord [demande]="a.demande" [beneficiaire]="a.beneficiaire" [seuil]="a.seuil" (envoyee)="demandeEnvoyee($event)" (inutile)="fermerAccord($event)" (retour)="fermerAccord('')" />
         } @else if (recap(); as r) {
           <form class="signature" (submit)="signer($event, code.value)">
             <dl class="recap">
@@ -68,11 +76,11 @@ const LIBELLE_MAX = 140;
               <p class="verifie">{{ b.nomVerifie }} · {{ b.ibanMasque }}</p>
             }
             <label for="vir-montant">Montant (€)</label>
-            <input #montant id="vir-montant" name="montant" inputmode="decimal" autocomplete="off"
+            <input #montant id="vir-montant" name="montant" inputmode="decimal" autocomplete="off" [value]="reprise()?.montant ?? ''"
               [attr.aria-invalid]="!!erreurDe('vir-montant')" [attr.aria-describedby]="erreurDe('vir-montant') ? 'vir-montant-erreur' : null" />
             <app-erreur-champ pour="vir-montant" [message]="erreurDe('vir-montant')" />
             <label for="vir-libelle">Libellé</label>
-            <input #libelle id="vir-libelle" name="libelle" autocomplete="off"
+            <input #libelle id="vir-libelle" name="libelle" autocomplete="off" [value]="reprise()?.libelle ?? ''"
               [attr.aria-invalid]="!!erreurDe('vir-libelle')" [attr.aria-describedby]="erreurDe('vir-libelle') ? 'vir-libelle-erreur' : null" />
             <app-erreur-champ pour="vir-libelle" [message]="erreurDe('vir-libelle')" />
             <app-erreur-champ pour="vir-saisie" [message]="erreurDe('vir-saisie')" />
@@ -81,6 +89,7 @@ const LIBELLE_MAX = 140;
         }
       }
     </section>
+    <app-demandes-conseiller [actualisation]="actualisation()" (code)="signerDemande($event)" />
   `,
   styles: `
     .virement { background: #fff; border: 1px solid #e5eaf3; border-radius: 20px; padding: 24px; margin-bottom: 20px; }
@@ -102,7 +111,7 @@ const LIBELLE_MAX = 140;
   `,
 })
 export class FormulaireVirement implements OnInit {
-  /** Virement exécuté : la page recharge le solde et les mouvements. */
+  /** Virement exécuté, ou peut-être exécuté (connexion coupée) : la page recharge le solde et les mouvements. */
   readonly execute = output<void>();
 
   private readonly beneficiaires = inject(BeneficiairesService);
@@ -111,6 +120,14 @@ export class FormulaireVirement implements OnInit {
   protected readonly liste = signal<Liste>({ lue: false });
   protected readonly choixId = signal<number | null>(null);
   protected readonly recap = signal<Recapitulatif | null>(null);
+  /** CU-707 : virement à soumettre au conseiller. */
+  protected readonly accord = signal<{ demande: DemandeVirement; beneficiaire: Beneficiaire; seuil: SeuilAtteint } | null>(null);
+  /** Saisie remise dans le formulaire au retour de la demande au conseiller ; vidée dès que le virement avance. */
+  protected readonly reprise = signal<DemandeVirement | null>(null);
+  protected readonly actualisation = signal(0);
+  private derniere: { demande: DemandeVirement; beneficiaire: Beneficiaire } | null = null;
+  private readonly element = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injecteur = inject(Injector);
   protected readonly envoi = signal(false);
   protected readonly message = signal<Message | null>(null);
   protected readonly euros = formaterSolde;
@@ -157,9 +174,12 @@ export class FormulaireVirement implements OnInit {
     }
     this.envoi.set(true);
     this.message.set(null);
-    this.virements.preparer({ beneficiaireId: beneficiaire.id, montant, libelle }).subscribe({
+    const demande = { beneficiaireId: beneficiaire.id, montant, libelle };
+    this.derniere = { demande, beneficiaire };
+    this.virements.preparer(demande).subscribe({
       next: (recap) => {
         this.envoi.set(false);
+        this.reprise.set(null);
         this.recap.set(recap);
       },
       error: (erreur: HttpErrorResponse) => this.refus(erreur, 'vir-saisie'),
@@ -179,11 +199,23 @@ export class FormulaireVirement implements OnInit {
         this.envoi.set(false);
         this.recap.set(null);
         this.message.set({ texte: execution.message, erreur: false });
+        this.actualisation.update((n) => n + 1);
         this.execute.emit();
       },
       error: (erreur: HttpErrorResponse) => {
+        // Pas de réponse : le serveur a peut-être débité. La saisie se ferme et tout est relu, sans rien renvoyer.
+        if (erreur.status === 0) {
+          this.envoi.set(false);
+          this.recap.set(null);
+          this.message.set({ texte: CONNEXION_COUPEE, erreur: true });
+          this.focus('.message');
+          this.actualisation.update((n) => n + 1);
+          this.execute.emit();
+          return;
+        }
         if (this.refus(erreur, 'vir-code')?.termine) {
           this.recap.set(null);
+          this.actualisation.update((n) => n + 1);
         }
       },
     });
@@ -192,6 +224,36 @@ export class FormulaireVirement implements OnInit {
   protected annuler(): void {
     this.recap.set(null);
     this.message.set(null);
+  }
+
+  protected demandeEnvoyee(texte: string): void {
+    this.reprise.set(null);
+    this.accord.set(null);
+    this.actualisation.update((n) => n + 1);
+    this.message.set({ texte, erreur: false });
+    this.focus('.message');
+  }
+
+  /** texte : raison donnée par le serveur (accord devenu inutile), vide si la cliente revient en arrière. */
+  protected fermerAccord(texte: string): void {
+    this.reprise.set(this.accord()?.demande ?? null);
+    this.accord.set(null);
+    this.message.set(texte ? { texte, erreur: false } : null);
+    this.focus(texte ? '.message' : '#vir-montant');
+  }
+
+  /** Virement autorisé par le conseiller : le code vient d'être envoyé. */
+  protected signerDemande(recap: Recapitulatif): void {
+    this.derniere = null;
+    this.reprise.set(null);
+    this.accord.set(null);
+    this.message.set(null);
+    this.recap.set(recap);
+    this.focus('#vir-code');
+  }
+
+  private focus(selecteur: string): void {
+    afterNextRender(() => this.element.nativeElement.querySelector<HTMLElement>(selecteur)?.focus(), { injector: this.injecteur });
   }
 
   /** Message d'erreur du champ, vide sinon. */
@@ -206,6 +268,11 @@ export class FormulaireVirement implements OnInit {
     // 401 : retour à la connexion par l'intercepteur sessionFermee (CU-169).
     if (erreur.status === 401) {
       return null;
+    }
+    if (erreur.error?.seuil && this.derniere) {
+      this.message.set(null);
+      this.accord.set({ ...this.derniere, seuil: erreur.error as SeuilAtteint });
+      return { termine: true };
     }
     const refus = refusDe(erreur, INDISPONIBLE);
     this.message.set({ texte: refus.texte, erreur: true, champ: refus.termine ? undefined : champ });

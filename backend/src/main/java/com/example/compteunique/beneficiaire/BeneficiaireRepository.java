@@ -18,4 +18,6 @@ public interface BeneficiaireRepository extends JpaRepository<Beneficiaire, Long
 	/** CU-146 critère 17 : un bénéficiaire seulement s'il appartient à la cliente. */
 	Optional<Beneficiaire> findByIdAndCustomerIdAndStatut(Long id, UUID customerId, String statut);
 
+	Optional<Beneficiaire> findFirstByCustomerIdAndStatutOrderById(UUID customerId, String statut);
+
 }

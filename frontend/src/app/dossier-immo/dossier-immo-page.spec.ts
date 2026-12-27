@@ -1,6 +1,7 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { AccueilDossiers, Dossier } from './dossier-immo';
 import { SaisiesEnCours } from '../session/saisies-en-cours';
 import { EnsemblePlan } from './plan';
@@ -8,6 +9,8 @@ import { Situation } from './situation';
 import { DossierImmoPage } from './dossier-immo-page';
 
 const URL = '/api/backend/dossiers-credit-immo';
+/** L'estimation part 300 ms après la dernière saisie, plus tard si le poste est chargé : on attend la demande, pas une durée. */
+const ATTENTE_ESTIMATION = { timeout: 4000, interval: 50 };
 const DEPARTEMENTS = [{ code: '33', nom: 'Gironde' }];
 const ACCUEIL: AccueilDossiers = { dossiers: [], simuleeLe: null, compteRequis: null, departements: DEPARTEMENTS };
 const VIDE: Dossier = {
@@ -172,8 +175,7 @@ describe('Mon dossier de prêt immobilier', () => {
     expect(texte('frais-a-completer')).toContain('ancienne simulation');
     await saisir('prix', '250 000');
     el<HTMLInputElement>('proprietaire-non')!.dispatchEvent(new Event('change'));
-    await new Promise((r) => setTimeout(r, 350));
-    const estimation = http.expectOne('/api/backend/simulateur-credit-immo/frais-notaire');
+    const estimation = await vi.waitFor(() => http.expectOne('/api/backend/simulateur-credit-immo/frais-notaire'), ATTENTE_ESTIMATION);
     expect(estimation.request.body).toEqual({ typeBien: 'ANCIEN', usage: 'RESIDENCE_PRINCIPALE', prix: 250000, departement: '33', proprietaireRecent: false });
     estimation.flush({ total: 20119.95 });
     await rafraichir();
@@ -197,8 +199,7 @@ describe('Mon dossier de prêt immobilier', () => {
     TestBed.resetTestingModule();
     const plan = await ouvrir({}, { ...COUT, bien: { ...BIEN, natureBien: 'SUR_PLAN', departement: null } });
     await plan.saisir('prix', '250000');
-    await new Promise((r) => setTimeout(r, 350));
-    const demande = plan.http.expectOne('/api/backend/simulateur-credit-immo/frais-notaire');
+    const demande = await vi.waitFor(() => plan.http.expectOne('/api/backend/simulateur-credit-immo/frais-notaire'), ATTENTE_ESTIMATION);
     expect(demande.request.body.typeBien).toBe('NEUF');
     demande.flush({ message: 'Indisponible.' }, { status: 409, statusText: 'Refus' });
     await plan.rafraichir();

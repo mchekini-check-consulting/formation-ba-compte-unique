@@ -14,6 +14,39 @@ export type ResultatControle = 'NORMAL' | 'PPE' | 'GEL' | 'SANS_REPONSE';
 
 /** CU-619 : justificatifs du prêt immobilier. */
 export type ResultatAntivirus = 'AUCUN_VIRUS' | 'VIRUS_TROUVE' | 'INDISPONIBLE';
+/** CU-707 : gros virement, vu par le conseiller fictif. */
+export interface VirementAValider {
+  id: number;
+  cliente: string;
+  montantCentimes: number;
+  nomBeneficiaire: string;
+  ibanMasque: string;
+  seuil: 'JOUR' | 'SEMAINE' | 'MOIS';
+  totalCentimes: number;
+  seuilCentimes: number;
+  motif: string;
+  echeance: string;
+  conseiller: string;
+  justificatifOuvert: boolean;
+  statut: 'BLOQUE' | 'AUTORISE' | 'REFUSE' | 'ANNULE' | 'EXECUTE';
+  decidePar: string | null;
+  decideLe: string | null;
+  motifDecision: string | null;
+}
+
+export interface VirementsAValider {
+  enAttente: VirementAValider[];
+  decidees: VirementAValider[];
+}
+
+/** Totaux comptés aujourd'hui pour les seuils ; fictifs : nombre de virements passés fictifs. */
+export interface TotauxVirements {
+  fictifs: number;
+  jourCentimes: number;
+  semaineCentimes: number;
+  moisCentimes: number;
+}
+
 export type RaisonRemplacement = 'ILLISIBLE' | 'INCOMPLET' | 'TROP_ANCIEN' | 'MAUVAIS_DOCUMENT';
 
 export interface DocumentTest {
@@ -386,6 +419,35 @@ export class RecetteService {
 
   ppe(): Observable<EtatPpe> {
     return this.http.get<EtatPpe>(`${this.base}/ppe`);
+  }
+
+  virementsAValider(): Observable<VirementsAValider> {
+    return this.http.get<VirementsAValider>(`${this.base}/virements-a-valider`);
+  }
+
+  /** L'ouverture est notée par le serveur : obligatoire avant de décider. */
+  ouvrirJustificatif(id: number): Observable<Blob> {
+    return this.http.post(`${this.base}/virements-a-valider/${id}/justificatif`, null, { responseType: 'blob' });
+  }
+
+  deciderVirement(id: number, accord: boolean, motif: string): Observable<VirementsAValider> {
+    return this.http.post<VirementsAValider>(`${this.base}/virements-a-valider/${id}/decision`, { accord, motif });
+  }
+
+  retarderVirement(id: number): Observable<VirementsAValider> {
+    return this.http.post<VirementsAValider>(`${this.base}/virements-a-valider/${id}/retard`, null);
+  }
+
+  totauxVirements(identifiant: string): Observable<TotauxVirements> {
+    return this.http.get<TotauxVirements>(`${this.base}/virements-a-valider/fictifs`, { params: { identifiant } });
+  }
+
+  ajouterVirementFictif(identifiant: string, le: string, montant: string): Observable<TotauxVirements> {
+    return this.http.post<TotauxVirements>(`${this.base}/virements-a-valider/fictifs`, { identifiant, le, montant });
+  }
+
+  effacerVirementsFictifs(identifiant: string): Observable<TotauxVirements> {
+    return this.http.delete<TotauxVirements>(`${this.base}/virements-a-valider/fictifs`, { params: { identifiant } });
   }
 
   deciderPpe(id: number, accord: boolean, responsable: string, motif: string): Observable<DemandePpe> {
