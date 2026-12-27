@@ -268,32 +268,7 @@ public class VirementService {
 				.filter(Virement::isEnAttenteDeSignature)
 				.orElseThrow(() -> new DemandeRefusee(HttpStatus.GONE, CODE_EXPIRE, true));
 		OffsetDateTime maintenant = maintenant();
-		switch (CodesSms.controler(virement.getCodeHache(), virement.getCodeEnvoyeLe(),
-				demande == null ? virement.getCodesFaux() : demande.getCodesFaux(), code, maintenant)) {
-			case EXPIRE -> {
-				virement.annuler(CODE_EXPIRE);
-				throw new DemandeRefusee(HttpStatus.GONE, CODE_EXPIRE, true);
-			}
-			case INCORRECT -> {
-				virement.codeFaux();
-				if (demande != null) {
-					demande.codeFaux();
-				}
-				throw new DemandeRefusee(HttpStatus.BAD_REQUEST, CODE_INCORRECT);
-			}
-			case INCORRECT_DERNIER -> {
-				virement.codeFaux();
-				virement.annuler(TROIS_CODES_FAUX);
-				if (demande != null) {
-					demande.bloquerCodes(maintenant.plus(ATTENTE_CODES_FAUX));
-					throw new DemandeRefusee(HttpStatus.BAD_REQUEST, CODES_BLOQUES, true);
-				}
-				throw new DemandeRefusee(HttpStatus.BAD_REQUEST, VIREMENT_ANNULE, true);
-			}
-			case CORRECT -> {
-				// suite ci-dessous
-			}
-		}
+		controlerCode(virement, demande, code, maintenant);
 		// Comptes relus verrouillés : un autre virement signé en même temps attend la fin de celui-ci. CU-250 :
 		// le compte du bénéficiaire, s'il est dans la banque, est verrouillé aussi, toujours dans l'ordre des
 		// identifiants (deux virements croisés A -> B et B -> A ne s'attendent pas mutuellement).
@@ -336,6 +311,36 @@ public class VirementService {
 			return verserEnInterne(virement, compte, destinataire, maintenant);
 		}
 		return new Execution(VIREMENT_EXECUTE, compte.getSoldeCentimes());
+	}
+
+	/** Code expiré ou faux : essai compté, virement annulé si besoin, puis refus. demande : null pour un virement ordinaire. */
+	private static void controlerCode(Virement virement, DemandeVirement demande, String code, OffsetDateTime maintenant) {
+		switch (CodesSms.controler(virement.getCodeHache(), virement.getCodeEnvoyeLe(),
+				demande == null ? virement.getCodesFaux() : demande.getCodesFaux(), code, maintenant)) {
+			case EXPIRE -> {
+				virement.annuler(CODE_EXPIRE);
+				throw new DemandeRefusee(HttpStatus.GONE, CODE_EXPIRE, true);
+			}
+			case INCORRECT -> {
+				virement.codeFaux();
+				if (demande != null) {
+					demande.codeFaux();
+				}
+				throw new DemandeRefusee(HttpStatus.BAD_REQUEST, CODE_INCORRECT);
+			}
+			case INCORRECT_DERNIER -> {
+				virement.codeFaux();
+				virement.annuler(TROIS_CODES_FAUX);
+				if (demande != null) {
+					demande.bloquerCodes(maintenant.plus(ATTENTE_CODES_FAUX));
+					throw new DemandeRefusee(HttpStatus.BAD_REQUEST, CODES_BLOQUES, true);
+				}
+				throw new DemandeRefusee(HttpStatus.BAD_REQUEST, VIREMENT_ANNULE, true);
+			}
+			case CORRECT -> {
+				// la signature continue
+			}
+		}
 	}
 
 	/** CU-707 : l'autorisation sert une seule fois, même si la banque du bénéficiaire refuse ensuite le virement. */

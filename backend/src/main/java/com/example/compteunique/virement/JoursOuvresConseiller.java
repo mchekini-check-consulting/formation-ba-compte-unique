@@ -36,7 +36,7 @@ final class JoursOuvresConseiller {
 	}
 
 	static boolean ouvre(LocalDate jour) {
-		return jour.getDayOfWeek() != DayOfWeek.SATURDAY && jour.getDayOfWeek() != DayOfWeek.SUNDAY
+		return !DayOfWeek.SATURDAY.equals(jour.getDayOfWeek()) && !DayOfWeek.SUNDAY.equals(jour.getDayOfWeek())
 				&& !FERIES_FIXES.contains(MonthDay.from(jour))
 				&& !APRES_PAQUES.contains(jour.toEpochDay() - paques(jour.getYear()).toEpochDay());
 	}

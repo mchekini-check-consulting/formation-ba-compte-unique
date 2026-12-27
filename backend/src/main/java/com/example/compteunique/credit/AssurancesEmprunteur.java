@@ -71,21 +71,21 @@ public class AssurancesEmprunteur {
 	private final FinancementDossier financement;
 	private final SituationsDeclarees situations;
 	private final DocumentsImmobiliers documents;
-	private final FicheAssurance fiche;
+	private final FicheAssurance ficheAssurance;
 	private final Assureur assureur;
 	private final Messagerie messagerie;
 	private final DateMetier dateMetier;
 	private final TransactionTemplate transaction;
 
 	public AssurancesEmprunteur(DossiersImmobiliers dossiers, Stockage stockage, FinancementDossier financement,
-			SituationsDeclarees situations, DocumentsImmobiliers documents, FicheAssurance fiche,
+			SituationsDeclarees situations, DocumentsImmobiliers documents, FicheAssurance ficheAssurance,
 			ObjectProvider<Assureur> assureur, Messagerie messagerie, DateMetier dateMetier, TransactionTemplate transaction) {
 		this.dossiers = dossiers;
 		this.stockage = stockage;
 		this.financement = financement;
 		this.situations = situations;
 		this.documents = documents;
-		this.fiche = fiche;
+		this.ficheAssurance = ficheAssurance;
 		this.assureur = assureur.getIfAvailable(() -> (cliente, numero) -> new Reponse(Decision.INDISPONIBLE, null));
 		this.messagerie = messagerie;
 		this.dateMetier = dateMetier;
@@ -148,7 +148,7 @@ public class AssurancesEmprunteur {
 			ouverte(dossiers.lire(compte, id));
 			stockage.dossiers().verrouiller(id, compte.getCustomerId()).ifPresent(d -> d.ouvrirLaFiche(maintenant()));
 		});
-		return fiche.lire();
+		return ficheAssurance.lire();
 	}
 
 	/** Sans question de santé si les deux conditions sont remplies ; sinon la demande part chez l'assureur, une seule fois. */

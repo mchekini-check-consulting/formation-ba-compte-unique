@@ -96,18 +96,23 @@ export class DemandeAccord {
     this.erreur.set(null);
   }
 
+  /** Première réponse manquante ou à corriger, null si tout y est. */
+  private manque(motif: string): { champ: string; texte: string } | null {
+    if (!motif.trim()) {
+      return { champ: 'acc-motif', texte: 'Indiquez le motif de votre virement.' };
+    }
+    if (!this.fichier) {
+      return { champ: 'acc-fichier', texte: 'Ajoutez un justificatif.' };
+    }
+    return this.fichier.size > TAILLE_MAX ? { champ: 'acc-fichier', texte: 'Fichier trop lourd : 10 Mo maximum.' } : null;
+  }
+
   protected envoyer(evenement: Event, motif: string): void {
     evenement.preventDefault();
     if (this.envoi()) {
       return;
     }
-    const manque = !motif.trim()
-      ? { champ: 'acc-motif', texte: 'Indiquez le motif de votre virement.' }
-      : !this.fichier
-        ? { champ: 'acc-fichier', texte: 'Ajoutez un justificatif.' }
-        : this.fichier.size > TAILLE_MAX
-          ? { champ: 'acc-fichier', texte: 'Fichier trop lourd : 10 Mo maximum.' }
-          : null;
+    const manque = this.manque(motif);
     this.erreur.set(manque);
     if (manque) {
       document.getElementById(manque.champ)?.focus();
